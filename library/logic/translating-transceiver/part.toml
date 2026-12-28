@@ -73,7 +73,7 @@ pads = { 1 = "VCCA", 2 = "A1", 3 = "A2", 4 = "GND", 5 = "DIR", 6 = "B2", 7 = "B1
 when = [{ logic = ["8T245"], id = ["*AXC8T245*"] }]
 
 [[match.package]]
-footprint = ["*QFN*", "*RJW*"]
+footprint = ["*UQFN*", "*RJW*"]
 datasheet = "SCES875 (SN74AXC8T245)"
 page = 3
 source = "figure 4-3, RJW package, and the second column of table 4-1"

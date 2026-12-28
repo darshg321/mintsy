@@ -85,6 +85,19 @@ fn too_much_voltage_on_the_output_of_an_unknown_regulator_is_not_known_to_be_tru
     let limits =
         |parts| blamed(parts).into_iter().filter(|(kind, _)| *kind == Kind::Limits).map(|(_, cause)| cause).collect::<Vec<_>>();
     assert_eq!(limits(vec![leak(), regulator]), [Some("U2".into())]);
+    // a processor that nobody knows takes far more than what leaks in there; without it the leak is what the board does
+    let taker = || PartSpec {
+        takes: vec!["VDD".into()],
+        ..unknown("U4", &[("VDD", "+3V3"), ("GND", "GND"), ("IO", "/IO")], &[("IO", Gives::Signal)])
+    };
+    let through = |ohms: f64| {
+        let resistor = part("R1", "Resistor", &[("1", "+5V"), ("2", "+3V3")]);
+        PartSpec { params: [("ohms".to_owned(), ohms.into())].into_iter().collect(), ..resistor }
+    };
+    assert_eq!(limits(vec![through(4700.0), taker()]), [Some("U4".into())]);
+    assert_ne!(limits(vec![through(4700.0)]), [Some("U4".into())]);
+    // what is really tied to 5 V stays there
+    assert_ne!(limits(vec![through(0.01), taker()]), [Some("U4".into())]);
     // one that gets nothing itself is not to blame, so this is a mistake of the board
     let dead = unknown("U2", &[("IN", "/VIN"), ("GND", "GND"), ("OUT", "+3V3")], &[("OUT", Gives::Power)]);
     let found = limits(vec![leak(), dead]);

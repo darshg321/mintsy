@@ -2,7 +2,7 @@
 use crate::app::App;
 use crate::glance::plain;
 use crate::link::{Asked, Link};
-use crate::live::Board;
+use crate::live::{Board, Now, Plug};
 use crate::theme;
 use crate::tools::feed;
 use crate::widgets::{caption, dim};
@@ -21,21 +21,31 @@ pub struct Connect {
     /// Contact and pin.
     wires: Vec<(String, Option<String>)>,
     volts: f64,
+    amps: Option<f64>,
     failed: Option<String>,
 }
 
 /// Whether something can be plugged in there by hand.
-pub fn fits(board: &Board, part: &str) -> bool {
+pub fn fits(board: &Board, now: &Now, part: &str) -> bool {
     let is_connector =
         board.part(part).is_some_and(|part| !part.external && ["Connector", "UsbConnector"].contains(&part.model.as_str()));
-    is_connector && !board.plugs.iter().any(|plug| plug.at.first().is_some_and(|at| at == part))
+    // what is only offered for it leaves room for something else
+    let is_taken = |plug: &Plug| now.is_in(&plug.name) && plug.at.first().is_some_and(|at| at == part);
+    is_connector && !board.plugs.iter().any(is_taken)
 }
+
+/// What its button is called: where something definite is offered already, it is the second choice.
+pub fn words(board: &Board, part: &str) -> &'static str {
+    let is_offered = board.plugs.iter().any(|plug| plug.at.first().is_some_and(|at| at == part));
+    if is_offered { ELSE } else { "Plug something in" }
+}
+pub const ELSE: &str = "Plug something else in";
 
 impl Connect {
     pub fn new(link: &Link, at: &str) -> Self {
         // what most connectors without a plug of their own are for
-        let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Battery" })));
-        Self { at: at.to_owned(), asked, reads: Value::Null, wires: Vec::new(), volts: 5.0, failed: None }
+        let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Supply" })));
+        Self { at: at.to_owned(), asked, reads: Value::Null, wires: Vec::new(), volts: 5.0, amps: None, failed: None }
     }
     fn catch_up(&mut self, board: &Board) {
         let Some(answer) = self.asked.as_ref().and_then(Asked::take) else { return };
@@ -49,7 +59,9 @@ impl Connect {
                 let net = reads["pins"].as_array().into_iter().flatten().find(|own| own["pin"].as_str() == plus);
                 let named = net.and_then(|own| feed::volts_of(own["net"].as_str()?));
                 // the value of a connector is often what goes in there
-                self.volts = named.or_else(|| feed::volts_of(&board.part(&self.at)?.value)).unwrap_or(5.0);
+                let usual = || reads["figures"]["volts"].as_f64();
+                self.volts = named.or_else(|| feed::volts_of(&board.part(&self.at)?.value)).or_else(usual).unwrap_or(5.0);
+                self.amps = reads["figures"]["amps_max"].as_f64();
                 self.reads = reads;
             }
             Err(why) => self.failed = Some(why),
@@ -124,13 +136,18 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
             list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("{contact} {says}")));
         });
     }
-    ui.horizontal(|ui| {
-        if gives_power {
+    if gives_power {
+        ui.horizontal(|ui| {
             let text = dim(ui, "Voltage");
             caption(ui, NAMES, text);
             ui.add(DragValue::new(&mut own.volts).range(0.5..=60.0).speed(0.1).max_decimals(2).suffix(" V"));
-        }
-    });
+            if let Some(amps) = &mut own.amps {
+                let text = dim(ui, "at most");
+                ui.label(text);
+                ui.add(DragValue::new(amps).range(0.05..=30.0).speed(0.05).max_decimals(2).suffix(" A"));
+            }
+        });
+    }
     if let Some(failed) = &own.failed {
         ui.add(Label::new(RichText::new(crate::glance::sentence(failed)).color(theme::of(ui).warning)).wrap());
     }
@@ -154,7 +171,10 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         let wires: Map<String, Value> =
             own.wires.iter().filter_map(|(contact, pin)| Some((contact.clone(), json!(pin.as_ref()?)))).collect();
         let is = things().find(|(_, other)| *other == model).map_or(model, |(is, _)| is);
-        let params = if gives_power { json!({ "volts": own.volts }) } else { json!({}) };
+        let mut params = if gives_power { json!({ "volts": own.volts }) } else { json!({}) };
+        if let Some(amps) = own.amps.filter(|_| gives_power) {
+            params["amps_max"] = json!(amps);
+        }
         app.tell("plug", json!({ "part": name, "model": model, "wires": wires, "params": params, "called": is }));
         return;
     }

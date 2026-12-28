@@ -1,4 +1,4 @@
-//! Part number patterns: `*` is any text, `{name}` captures a number ("AMS1117-{volts}*"), `{name<limit}` only one below the
+//! Part number patterns: `*` is any text, `{name}` captures a number ("AMS1117-{volts}*", "X3225{mhz}M*", "ECS-{mhz_tenths}-*"), `{name<limit}` only one below the
 //! limit, for data sheets with other figures for the versions with a low output ("LP5912-{volts<3.3}*"). Case is ignored.
 
 pub type Captures = Vec<(String, serde_json::Value)>;

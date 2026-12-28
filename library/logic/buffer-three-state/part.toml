@@ -57,7 +57,7 @@ quote = ["1OE 1", "14 VCC", "1Y 3", "2A 5", "2Y 6", "GND 7", "8 3Y", "3A", "10 3
 pads = { 1 = "1OE", 2 = "1A", 3 = "1Y", 4 = "2OE", 5 = "2A", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3OE", 11 = "4Y", 12 = "4A", 13 = "4OE", 14 = "VCC" }
 
 [[match]]
-when = [{ logic = ["1G125"], pins = 5 }]
+when = [{ logic = ["1G125"], pins = 5 }, { logic = ["1G125"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
@@ -66,6 +66,14 @@ page = 3
 source = "pin functions"
 quote = ["OE 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match.package]]
+footprint = ["*SON*6*", "*DFN*6*", "*QFN*6*", "*DRY*", "*DSF*"]
+datasheet = "SCES223 (SN74LVC1G125)"
+page = 3
+source = "drawings of the DRY and DSF packages, 6 pads without leads"
+quote = ["OE 1", "A 2", "GND 3", "4 Y", "5 N.C.", "6 VCC"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "NC", 6 = "VCC" }
 
 [[match]]
 when = [{ logic = ["2G125"], pins = 8 }]
@@ -100,7 +108,7 @@ out = ["#Y"]
 rows = ["HD:D", "LX:Z"]
 
 [[match]]
-when = [{ logic = ["1G126"], pins = 5 }]
+when = [{ logic = ["1G126"], pins = 5 }, { logic = ["1G126"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
@@ -109,6 +117,14 @@ page = 3
 source = "pin functions"
 quote = ["OE 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match.package]]
+footprint = ["*SON*6*", "*DFN*6*", "*QFN*6*", "*DRY*", "*DSF*"]
+datasheet = "SCES224 (SN74LVC1G126)"
+page = 3
+source = "drawings of the DRY and DSF packages, 6 pads without leads"
+quote = ["OE 1", "A 2", "GND 3", "4 Y", "5 N.C.", "6 VCC"]
+pads = { 1 = "1OE", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "NC", 6 = "VCC" }
 
 [[match.cell]]
 datasheet = "SCLS103 (SN74HC126)"

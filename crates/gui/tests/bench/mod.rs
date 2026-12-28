@@ -119,6 +119,13 @@ impl Bench {
     pub fn place(&self, label: &str) -> Rect {
         self.harness.get_by_label(label).rect()
     }
+    /// Of several with this label, like the sign beside the board and the button of what is chosen, the one right above another thing.
+    pub fn place_above(&self, label: &str, below: &str) -> Rect {
+        let below = self.place(below);
+        let all = self.harness.query_all_by_label(label).map(|node| node.rect());
+        let above = all.filter(|rect| rect.bottom() <= below.top() + 1.0);
+        above.min_by(|a, b| a.center().distance(below.center()).total_cmp(&b.center().distance(below.center()))).unwrap()
+    }
     pub fn is_there(&self, label: &str) -> bool {
         self.harness.query_all_by_label_contains(label).next().is_some()
     }

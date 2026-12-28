@@ -8,8 +8,12 @@ use egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 
-/// A socket for 5 V, a regulator that nobody knows, a crystal without a frequency, a button.
-fn netlist() -> String {
+/// A regulator that nobody knows, and one of the library.
+const MYSTERY: (&str, &str) = ("XQ9114", "Mystery:XQ9114");
+const KNOWN: (&str, &str) = ("AP2112K-3.3", "Regulator_Linear:AP2112K-3.3");
+
+/// A socket for 5 V, a regulator, a crystal without a frequency, a button.
+fn netlist((regulator, symbol): (&str, &str)) -> String {
     let part = |name: &str, value: &str, footprint: &str, symbol: &str| {
         let (library, symbol) = symbol.split_once(':').unwrap();
         format!(
@@ -18,7 +22,8 @@ fn netlist() -> String {
     };
     let parts = [
         part("J1", "Conn_01x02", "Connector_PinHeader_2.54mm:PinHeader_1x02", "Connector_Generic:Conn_01x02"),
-        part("U1", "XQ9114", "Package_TO_SOT_SMD:SOT-23-5", "Mystery:XQ9114"),
+        part("J2", "Conn_01x03", "Connector_PinHeader_2.54mm:PinHeader_1x03", "Connector_Generic:Conn_01x03"),
+        part("U1", regulator, "Package_TO_SOT_SMD:SOT-23-5", symbol),
         part("Y1", "ABM3-ODD", "Crystal:Crystal_SMD_3225-2Pin", "Device:Crystal"),
         part("SW1", "SW_Push", "Button_Switch_SMD:SW_SPST_B3U-1000P", "Switch:SW_Push"),
         part("R1", "10k", "Resistor_SMD:R_0402_1005Metric", "Device:R"),
@@ -26,9 +31,9 @@ fn netlist() -> String {
     ];
     let nets = [
         ("+5V", "J1.1 U1.1.IN U1.3.EN"),
-        ("GND", "J1.2 U1.2.GND SW1.2 R2.2"),
-        ("+3V3", "U1.5.OUT R1.1 R2.1"),
-        ("/KEY", "SW1.1 R1.2"),
+        ("GND", "J1.2 J2.2 U1.2.GND SW1.2 R2.2"),
+        ("+3V3", "U1.5.OUT J2.3 R1.1 R2.1"),
+        ("/KEY", "SW1.1 J2.1 R1.2"),
         ("/X1", "Y1.1"),
         ("/X2", "Y1.2"),
     ];
@@ -63,10 +68,13 @@ fn library() -> std::path::PathBuf {
 
 /// The app with that board.
 fn bench() -> Bench {
+    bench_with(MYSTERY)
+}
+fn bench_with(regulator: (&str, &str)) -> Bench {
     library();
     let mut bench = Bench::empty(gui::shelf::Shelf::none());
     let board = bench.folder.join("lamp.net");
-    std::fs::write(&board, netlist()).unwrap();
+    std::fs::write(&board, netlist(regulator)).unwrap();
     bench.app_mut().look(&board.to_string_lossy());
     bench.wait("the board", |app| app.board.is_some());
     bench
@@ -113,13 +121,53 @@ fn a_part_that_the_library_lacks_is_described_in_the_app() {
     bench.wait_for("It works");
     bench.app_mut().close_entry();
 
-    // and a supply goes into the connector, whose pins say what they are
+    // now that it is known that J1 feeds a regulator, a supply is offered there. Somebody may want something else, or his own supply: the
+    // pins of the connector say what they are
     bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
-    bench.harness.step();
-    bench.click_on("Plug something in");
+    bench.wait_for("Plug something else in");
+    let offer = bench.place_above("Plug in 5 V supply", "Plug something else in");
+    assert!((offer.left() - bench.place("Plug something else in").left()).abs() < 40.0, "right above it: {offer:?}");
+    bench.click_on("Plug something else in");
     bench.wait_for("POS 1  +5V");
     assert!(bench.is_there("NEG 2  GND"));
     bench.click_on("Plug it in");
+    bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+}
+
+/// A connector that feeds something offers the supply for it, by the name of its net.
+#[test]
+fn the_supply_that_a_connector_asks_for_is_one_click() {
+    let mut bench = bench_with(KNOWN);
+    bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
+    bench.wait_for("Plug something else in");
+    assert!(volts(bench.app_mut(), "+5V").is_none_or(|volts| volts < 0.1));
+    let offer = bench.place_above("Plug in 5 V supply", "Plug something else in").center();
+    bench.click(offer);
+    bench.wait("5 V", |app| volts(app, "+5V").is_some_and(|volts| (volts - 5.0).abs() < 0.05));
+    bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+    // it is in, so the connector is taken
+    bench.wait_for("Pull out 5 V supply");
+    assert!(!bench.is_there("Plug something"));
+}
+
+#[test]
+fn something_new_goes_into_any_connector() {
+    let mut bench = bench();
+    bench.app_mut().choose(Some(gui::stage::Thing::part("J2")));
+    bench.harness.step();
+    bench.click_on("Plug something in");
+    bench.wait_for("POS 3  +3V3");
+    assert!(bench.is_there("NEG 2  GND") && bench.is_there("What goes in: Supply"));
+    // a module is wired by the names of its contacts, and what has no pin of its name waits for somebody to choose one
+    bench.click_on("What goes in: Supply");
+    bench.click_on("OLED module with SSD1306");
+    bench.wait_for("VDD 3  +3V3");
+    assert!(bench.is_there("GND 2  GND") && bench.is_there("SDA not connected") && !bench.is_there("Voltage"));
+    bench.click_on("What goes in: OLED module with SSD1306");
+    bench.click_on("Supply");
+    bench.wait_for("POS 3  +3V3");
+    bench.click_on("Plug it in");
+    bench.wait("the supply", |app| app.board.as_ref().is_some_and(|board| board.part("SUPPLY-J2").is_some()));
     bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
 }
 
@@ -132,7 +180,7 @@ fn a_board_that_is_opened_again_is_read_again() {
     bench.wait("the project", |app| app.board.as_ref().is_some_and(|board| board.project.is_some()));
     let value = |app: &gui::app::App| app.board.as_ref().and_then(|board| Some(board.part("R2")?.value.clone()));
     assert_eq!(value(bench.app()).as_deref(), Some("1k"));
-    std::fs::write(&board, netlist().replace("\"1k\"", "\"2k2\"")).unwrap();
+    std::fs::write(&board, netlist(MYSTERY).replace("\"1k\"", "\"2k2\"")).unwrap();
     bench.app_mut().load(&board.to_string_lossy());
     bench.wait("the new value", |app| value(app).as_deref() == Some("2k2"));
 }
@@ -145,13 +193,13 @@ fn a_board_is_not_taken_for_one_of_the_same_name() {
     let project = |app: &gui::app::App| app.board.as_ref().and_then(|board| board.project.clone());
     for (place, name) in [("one", "lamp"), ("two", "Lamp")] {
         std::fs::create_dir_all(folder.join(place)).unwrap();
-        std::fs::write(folder.join(place).join("lamp.net"), netlist()).unwrap();
+        std::fs::write(folder.join(place).join("lamp.net"), netlist(MYSTERY)).unwrap();
         let (board, own) = (folder.join(place).join("lamp.net"), folder.join(place).join(name));
         bench.app_mut().load_into(&board.to_string_lossy(), &own);
         bench.wait("the project", |app| project(app).as_deref() == Some(own.as_path()));
     }
     let board = folder.join("two/lamp.net");
-    std::fs::write(&board, netlist().replace("\"1k\"", "\"2k2\"")).unwrap();
+    std::fs::write(&board, netlist(MYSTERY).replace("\"1k\"", "\"2k2\"")).unwrap();
     bench.app_mut().load(&board.to_string_lossy());
     let value = |app: &gui::app::App| app.board.as_ref().and_then(|board| Some(board.part("R2")?.value.clone()));
     bench.wait("the new value", |app| value(app).as_deref() == Some("2k2"));

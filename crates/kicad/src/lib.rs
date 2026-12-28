@@ -14,9 +14,14 @@ mod harness;
 mod identify;
 pub mod inside;
 pub mod layout;
+mod names;
 mod netlist;
 mod pairs;
 mod pcb;
+mod pinout;
+#[cfg(test)]
+mod pinout_tests;
+mod plugin;
 mod saved;
 mod sch;
 mod sexpr;
@@ -301,6 +306,9 @@ fn build(
         }
         plugs.insert(fit.name, fit.plug);
     }
+    for (name, plug) in &mut plugs {
+        plugin::resolve(library, plug).with_context(|| format!("plug {name}"))?;
+    }
     let sits_at = plugs.iter().map(|(name, plug)| (name.clone(), fits::sits_at(plug, &whole))).collect();
     let mut wiring = Wiring::new(netlist, plugs);
     wiring.aliases = aliases;
@@ -339,6 +347,7 @@ fn build(
     placed.retain(|part| wiring.components.iter().any(|own| own.reference == part.reference));
     let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, inner: placed, ..Built::default() };
     let mut kinds = BTreeMap::new();
+    let mut left_open = BTreeSet::new();
     let mut uncompiled: Vec<String> = Vec::new();
     let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
     for component in &wiring.components {
@@ -352,6 +361,9 @@ fn build(
         }
         for pin in &component.pins {
             kinds.insert((component.reference.clone(), pin.number.clone()), pin.kind.clone());
+        }
+        if identified.coverage.status == Status::NotFitted {
+            left_open.extend(component.pins.iter().filter_map(|pin| pin.net.clone()));
         }
         if identified.useless.as_ref().is_some_and(is_uncompiled) {
             uncompiled.push(component.reference.clone());
@@ -389,7 +401,7 @@ fn build(
     let runs = |model: &str| models::find(model).is_some_and(|model| model.processor);
     built.spec.processors = built.spec.parts.iter().filter(|part| runs(&part.model)).map(|part| part.reference.clone()).collect();
     built.programs = programs(harness, &built.spec, &mut built.checks)?;
-    built.checks.extend(checks::run(&built.spec, &kinds));
+    built.checks.extend(checks::run(&built.spec, &kinds, &left_open));
     built.checks.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
     Ok(built)
 }
@@ -482,6 +494,12 @@ fn override_part(identified: &mut Identified, change: &Override, revalued: bool)
     for (key, value) in &change.params {
         if !(revalued && identified.from_value.contains(key)) {
             part.params.insert(key.clone(), value.clone());
+        }
+        if let Some((_, remark)) = identified.unread.take_if(|(missed, _)| missed == key) {
+            // it is known now, so there is nothing more to say about it
+            let rest: Vec<&str> = identified.coverage.why.split("; ").filter(|part| *part != remark).collect();
+            identified.coverage.status = if rest.is_empty() { Status::Modelled } else { identified.coverage.status };
+            identified.coverage.why = rest.join("; ");
         }
     }
     Ok(())

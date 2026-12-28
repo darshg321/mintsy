@@ -47,7 +47,7 @@ quote = ["1Y 1", "1A 2", "1B 3", "2Y 4", "2A 5", "2B 6", "GND 7", "3A 8", "9 3B"
 pads = { 1 = "1Y", 2 = "1A", 3 = "1B", 4 = "2Y", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "3A", 9 = "3B", 10 = "3Y", 11 = "4A", 12 = "4B", 13 = "4Y", 14 = "VCC" }
 
 [[match]]
-when = [{ logic = ["1G02"], pins = 5 }]
+when = [{ logic = ["1G02"], pins = 5 }, { logic = ["1G02"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
@@ -56,6 +56,14 @@ page = 3
 source = "pin functions"
 quote = ["A 1", "B 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "GND", 4 = "1Y", 5 = "VCC" }
+
+[[match.package]]
+footprint = ["*SON*6*", "*DFN*6*", "*QFN*6*", "*DRY*", "*DSF*"]
+datasheet = "SCES213 (SN74LVC1G02)"
+page = 3
+source = "drawings of the DRY and DSF packages, 6 pads without leads"
+quote = ["A 1", "B 2", "GND 3", "4 Y", "5 NC", "6 VCC"]
+pads = { 1 = "1A", 2 = "1B", 3 = "GND", 4 = "1Y", 5 = "NC", 6 = "VCC" }
 
 [[match]]
 when = [{ logic = ["2G02"], pins = 8 }]
