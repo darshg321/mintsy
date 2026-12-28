@@ -532,6 +532,11 @@ impl Solver {
                 (self.pending[net], self.pending_fed[net]) = (0.0, 0.0);
                 self.touch(net as u32);
                 self.change_sides(net as u32);
+                // small moves of a stiff net are news to its neighbours when it no longer is one
+                for index in self.net_edges.range(net as u32) {
+                    let edge = &self.edges[self.net_edges.at(index) as usize];
+                    self.touch(if edge.a == net as u32 { edge.b } else { edge.a });
+                }
             }
         }
         self.find_plain();
@@ -605,7 +610,10 @@ impl Solver {
             if moved || stiff {
                 self.publish(net, old);
             }
+        }
+        for row in 0..size {
             // the current of an output can change while the voltage stays
+            let net = self.block[row];
             if self.gives[net as usize] {
                 self.tell(net);
             }
@@ -675,11 +683,15 @@ impl Solver {
         let mut seen = old;
         if stiff {
             (self.pending[net as usize], self.pending_fed[net as usize]) = (0.0, 0.0);
-            seen = self.published[net as usize];
+            let published = self.published[net as usize];
             let limit = if self.exact { NOTICE_EXACT } else { self.tolerance };
-            if seen.is_nan() == new.is_nan() && (new.is_nan() || (new - seen).abs() <= limit) {
-                self.leftover |= !self.exact && (new - seen).abs() > NOTICE;
+            if (new - published).abs() <= limit {
+                self.leftover |= !self.exact && (new - published).abs() > NOTICE;
                 return;
+            }
+            // one that has just become stiff has told its neighbours about every move until now
+            if !published.is_nan() {
+                seen = published;
             }
             self.published[net as usize] = new;
         }
