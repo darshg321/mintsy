@@ -303,7 +303,7 @@ fn inside(entry: &Entry) -> Checked {
         if entry.inside[..index].iter().any(|other| other.reference == part.reference) {
             return fail(at!["inside", index, "ref"], format!("{} is there twice", part.reference));
         }
-        for (pin, net) in &part.wires {
+        for (pin, net) in part.wires.iter().filter(|(_, net)| !net.is_empty()) {
             let ends = entry.inside.iter().flat_map(|other| other.wires.values()).filter(|other| *other == net).count();
             if ends < 2 && !pads.contains(&net) {
                 let message = format!("{net} is neither a pad of the module nor on another part");

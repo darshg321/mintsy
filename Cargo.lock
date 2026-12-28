@@ -2046,6 +2046,7 @@ dependencies = [
  "usb_devices",
  "vga_monitor",
  "w25q128",
+ "ws2812",
 ]
 
 [[package]]
@@ -4750,6 +4751,16 @@ name = "writeable"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
+
+[[package]]
+name = "ws2812"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
+]
 
 [[package]]
 name = "x11-dl"

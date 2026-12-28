@@ -379,3 +379,29 @@ fn a_module_brings_its_parts() {
     let plugged = build(&harness, &[]).unwrap();
     assert_eq!(net(&plugged, "PC1", "VBUS"), "U5/VBUS");
 }
+
+/// Every module of the library: its parts are all known, but for those that its entry admits, and nothing is left without a wire.
+#[test]
+fn the_parts_of_all_modules_are_known() {
+    let library = Library::built_in().unwrap();
+    let modules: Vec<_> = library.heads().filter(|head| head.model == "Module").map(|head| head.id.clone()).collect();
+    assert!(modules.len() >= 4, "{modules:?}");
+    for id in modules {
+        let entry = library.entry(&id).unwrap_or_else(|| panic!("{id} has a mistake"));
+        let pads: Vec<(String, String)> =
+            entry.package[0].pads.iter().map(|(number, name)| (number.clone(), name.clone())).collect();
+        let pads: Vec<(&str, &str, &str)> =
+            pads.iter().map(|(number, name)| (number.as_str(), name.as_str(), name.as_str())).collect();
+        let name = entry.matches[0].when[0].id[0].replace('*', "");
+        let netlist = netlist(vec![part("U1", &name, "", "", &pads)]);
+        let built = build(library, &Harness::default(), netlist, BTreeMap::new(), &[]).unwrap();
+        let unknown: Vec<_> =
+            built.coverage.iter().filter(|part| part.status == Status::Unmodelled).map(|part| part.value.as_str()).collect();
+        let admitted: &[&str] = if entry.leaves_out.contains("the radio") { &["CYW43439KUBG"] } else { &[] };
+        assert_eq!(unknown, admitted, "{id}");
+        assert_eq!(built.spec.processors.len(), 1, "{id}");
+        let problems: Vec<_> =
+            built.checks.iter().filter(|finding| finding.severity == Severity::Error).map(|finding| &finding.message).collect();
+        assert!(problems.is_empty(), "{id}: {problems:?}");
+    }
+}

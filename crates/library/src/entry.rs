@@ -192,7 +192,7 @@ pub struct Inside {
     pub symbol: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub footprint: String,
-    /// Pin, by its role or number, and what it is wired to: a pad of the module, or a net that stays inside.
+    /// Pin, by its role or number, and what it is wired to: a pad of the module, a net that stays inside, or "" for nothing.
     pub wires: BTreeMap<String, String>,
     /// Where it sits, in millimetres from the middle of the module, x to the right and y down with pad 1 at the top left.
     #[serde(default, skip_serializing_if = "Option::is_none")]

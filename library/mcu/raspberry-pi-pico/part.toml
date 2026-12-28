@@ -1,4 +1,4 @@
-# A board on a board: what is on it is under [[inside]], from the schematic in the datasheet.
+# A board on a board: what is on it is under [[inside]], from the schematic in the datasheet. The first pad is at the top left.
 name = "Raspberry Pi Pico"
 description = "RP2040 board with 2 MB of flash, USB, a 3.3 V converter and 26 pins"
 manufacturer = "Raspberry Pi"
@@ -48,9 +48,9 @@ SWDIO = ["SWD"]
 
 [[package]]
 footprint = ["*"]
-page = 5
-source = "figure 2, a picture; the pins without a GPIO are in the text on page 8"
-quote = ""
+page = 8
+source = "figure 2 and the schematic on page 26 are pictures; in the text are the pins that are no GPIO"
+quote = "PIN40 VBUS ... PIN39 VSYS ... PIN37 3V3_EN ... PIN36 3V3 ... PIN35 ADC_VREF ... PIN33 AGND"
 [package.pads]
 1 = "GP0"
 2 = "GP1"
@@ -103,12 +103,14 @@ D3 = "SWDIO"
 ref = "J1"
 value = "Micro USB"
 symbol = "Connector:USB_B_Micro"
+at = [0.0, -23.5]
 wires = { VBUS = "VBUS", DM = "USB_DM", DP = "USB_DP", GND = "GND" }
 
 [[inside]]
 ref = "D1"
 value = "MBR120VLSFT1G"
 symbol = "Device:D_Schottky"
+at = [6.0, -19.0]
 wires = { A = "VBUS", K = "VSYS" }
 
 [[inside]]
@@ -124,6 +126,7 @@ wires = { 1 = "VBUS_SENSE", 2 = "GND" }
 [[inside]]
 ref = "U2"
 value = "RT6150B-33GQW"
+at = [2.9, -14.5]
 wires = { VIN = "VSYS", EN = "3V3_EN", VOUT = "3V3", FB = "3V3", SW = "LX1", NC = "LX2", GND = "GND" }
 
 [[inside]]
@@ -154,6 +157,7 @@ wires = { 1 = "3V3", 2 = "GND" }
 [[inside]]
 ref = "U1"
 value = "RP2040"
+at = [0.0, 0.5]
 [inside.wires]
 IOVDD = "3V3"
 USB_VDD = "3V3"
@@ -210,12 +214,14 @@ GPIO29 = "VSYS_SENSE"
 [[inside]]
 ref = "U3"
 value = "W25Q16JVUXIQ"
+at = [-3.7, -6.4]
 wires = { VCC = "3V3", GND = "GND", CS = "QSPI_SS", CLK = "QSPI_SCLK", DI = "QSPI_SD0", DO = "QSPI_SD1", WP = "QSPI_SD2", HOLD = "QSPI_SD3" }
 
 [[inside]]
 ref = "X1"
 value = "12MHz"
 symbol = "Device:Crystal"
+at = [-2.2, 9.1]
 wires = { 1 = "XIN", 2 = "XR" }
 
 [[inside]]
@@ -237,6 +243,7 @@ wires = { 1 = "USB_DM", 2 = "USB_DMX" }
 ref = "SW1"
 value = "BOOTSEL"
 symbol = "Switch:SW_Push"
+at = [-3.5, -13.5]
 wires = { 1 = "GND", 2 = "BOOTSEL" }
 
 [[inside]]
@@ -253,6 +260,7 @@ wires = { 1 = "LED", 2 = "LED_A" }
 ref = "D2"
 value = "Green"
 symbol = "Device:LED"
+at = [-5.8, -20.7]
 wires = { A = "LED_A", K = "GND" }
 
 [[inside]]
@@ -280,7 +288,7 @@ ref = "R6"
 value = "100k"
 wires = { 1 = "VSYS_3", 2 = "GND" }
 
-# keeps VSYS away from the chip while 3V3 is off
+# keeps VSYS away from the chip while its gate is low
 [[inside]]
 ref = "Q1"
 value = "DMG1012T"

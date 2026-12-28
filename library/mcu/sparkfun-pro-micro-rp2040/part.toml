@@ -1,0 +1,261 @@
+# From the schematic, version v11. The pads are counted as on every Pro Micro: down the left side, up the right one.
+name = "SparkFun Pro Micro RP2040"
+description = "RP2040 board with 16 MB of flash, USB-C and an RGB LED, in the shape of a Pro Micro"
+manufacturer = "SparkFun"
+parts = ["DEV-18288"]
+status = "tested"
+leaves_out = "most decoupling capacitors"
+model = "Module"
+
+[[datasheet]]
+title = "SparkFun-Pro-Micro-RP2040-Schematic"
+revision = "v11"
+url = "https://cdn.sparkfun.com/assets/4/a/6/d/6/SparkFun_Pro_Micro_RP2040_Schematic.pdf"
+sha256 = "a6a77790ae86ce8bf2bd55683a6ee42128bf6f83cb4ff1e78dc8c8695051c14a"
+
+[functions]
+GP2 = ["GPIO2", "GPIO2_*", "GPIO2/*", "GP2_*", "GP2/*"]
+GP3 = ["GPIO3", "GPIO3_*", "GPIO3/*", "GP3_*", "GP3/*"]
+GP4 = ["GPIO4", "GPIO4_*", "GPIO4/*", "GP4_*", "GP4/*"]
+GP5 = ["GPIO5", "GPIO5_*", "GPIO5/*", "GP5_*", "GP5/*"]
+GP6 = ["GPIO6", "GPIO6_*", "GPIO6/*", "GP6_*", "GP6/*"]
+GP7 = ["GPIO7", "GPIO7_*", "GPIO7/*", "GP7_*", "GP7/*"]
+GP20 = ["GPIO20", "GPIO20_*", "GPIO20/*", "GP20_*", "GP20/*"]
+GP21 = ["GPIO21", "GPIO21_*", "GPIO21/*", "GP21_*", "GP21/*"]
+GP22 = ["GPIO22", "GPIO22_*", "GPIO22/*", "GP22_*", "GP22/*"]
+GP23 = ["GPIO23", "GPIO23_*", "GPIO23/*", "GP23_*", "GP23/*"]
+GP26 = ["GPIO26", "GPIO26_*", "GPIO26/*", "GP26_*", "GP26/*", "A0"]
+GP27 = ["GPIO27", "GPIO27_*", "GPIO27/*", "GP27_*", "GP27/*", "A1"]
+GP28 = ["GPIO28", "GPIO28_*", "GPIO28/*", "GP28_*", "GP28/*", "A2"]
+GP29 = ["GPIO29", "GPIO29_*", "GPIO29/*", "GP29_*", "GP29/*", "A3"]
+GP0 = ["GPIO0", "TX0", "0/TX0", "TX0/0"]
+GP1 = ["GPIO1", "RX1", "1/RX0", "RX0"]
+GP8 = ["GPIO8", "TX1", "8/TX1"]
+GP9 = ["GPIO9", "9/RX1"]
+3V3 = ["3.3V", "VCC"]
+RUN = ["RST", "RESET"]
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "connections"
+quote = "Max Voltage on RAW: 5.3V"
+[package.pads]
+1 = "GP0"
+2 = "GP1"
+3 = "GND"
+4 = "GND"
+5 = "GP2"
+6 = "GP3"
+7 = "GP4"
+8 = "GP5"
+9 = "GP6"
+10 = "GP7"
+11 = "GP8"
+12 = "GP9"
+13 = "GP21"
+14 = "GP23"
+15 = "GP20"
+16 = "GP22"
+17 = "GP26"
+18 = "GP27"
+19 = "GP28"
+20 = "GP29"
+21 = "3V3"
+22 = "RUN"
+23 = "GND"
+24 = "RAW"
+
+[[inside]]
+ref = "J5"
+value = "USB-C"
+symbol = "Connector:USB_C_Receptacle_USB2.0"
+wires = { VBUS = "V_USB", DM = "USB_DM", DP = "USB_DP", CC1 = "CC1", CC2 = "CC2", GND = "GND" }
+
+[[inside]]
+ref = "R1"
+value = "5.1k"
+wires = { 1 = "CC1", 2 = "GND" }
+
+[[inside]]
+ref = "R3"
+value = "5.1k"
+wires = { 1 = "CC2", 2 = "GND" }
+
+[[inside]]
+ref = "F1"
+value = "6V 0.5A"
+symbol = "Device:Polyfuse"
+wires = { 1 = "V_USB", 2 = "FUSED" }
+
+[[inside]]
+ref = "D1"
+value = "3A/10V/280mV"
+symbol = "Device:D_Schottky"
+wires = { A = "FUSED", K = "RAW" }
+
+[[inside]]
+ref = "U1"
+value = "AP2112K-3.3"
+wires = { VIN = "RAW", EN = "RAW", GND = "GND", VOUT = "3V3", NC = "" }
+
+[[inside]]
+ref = "U2"
+value = "RP2040"
+[inside.wires]
+IOVDD = "3V3"
+USB_VDD = "3V3"
+VREG_VIN = "3V3"
+ADC_AVDD = "ADC_VDD"
+VREG_VOUT = "1V1"
+DVDD = "1V1"
+GND = "GND"
+TESTEN = "GND"
+RUN = "RUN"
+XIN = "XIN"
+XOUT = "XOUT"
+SWCLK = "SWCLK"
+SWDIO = "SWDIO"
+USB_DP = "USB_DPX"
+USB_DM = "USB_DMX"
+QSPI_SS = "QSPI_SS"
+QSPI_SCLK = "QSPI_SCLK"
+QSPI_SD0 = "QSPI_SD0"
+QSPI_SD1 = "QSPI_SD1"
+QSPI_SD2 = "QSPI_SD2"
+QSPI_SD3 = "QSPI_SD3"
+GPIO0 = "GP0"
+GPIO1 = "GP1"
+GPIO2 = "GP2"
+GPIO3 = "GP3"
+GPIO4 = "GP4"
+GPIO5 = "GP5"
+GPIO6 = "GP6"
+GPIO7 = "GP7"
+GPIO8 = "GP8"
+GPIO9 = "GP9"
+GPIO20 = "GP20"
+GPIO21 = "GP21"
+GPIO22 = "GP22"
+GPIO23 = "GP23"
+GPIO26 = "GP26"
+GPIO27 = "GP27"
+GPIO28 = "GP28"
+GPIO29 = "GP29"
+GPIO16 = "SDA"
+GPIO17 = "SCL"
+GPIO25 = "PIXEL"
+
+[[inside]]
+ref = "U4"
+value = "W25Q128JVPIQ"
+wires = { VCC = "3V3", GND = "GND", CS = "QSPI_SS", CLK = "QSPI_SCLK", DI = "QSPI_SD0", DO = "QSPI_SD1", WP = "QSPI_SD2", HOLD = "QSPI_SD3" }
+
+[[inside]]
+ref = "Y1"
+value = "12MHz"
+symbol = "Device:Crystal"
+wires = { 1 = "XIN", 2 = "XR" }
+
+[[inside]]
+ref = "R10"
+value = "1k"
+wires = { 1 = "XR", 2 = "XOUT" }
+
+[[inside]]
+ref = "R12"
+value = "27"
+wires = { 1 = "USB_DP", 2 = "USB_DPX" }
+
+[[inside]]
+ref = "R13"
+value = "27"
+wires = { 1 = "USB_DM", 2 = "USB_DMX" }
+
+[[inside]]
+ref = "R14"
+value = "200"
+wires = { 1 = "3V3", 2 = "ADC_VDD" }
+
+[[inside]]
+ref = "C22"
+value = "2.2uF"
+wires = { 1 = "ADC_VDD", 2 = "GND" }
+
+[[inside]]
+ref = "U3"
+value = "WS2812-2020"
+symbol = "LED:WS2812B-2020"
+wires = { VDD = "RAW", GND = "GND", DIN = "PIXEL" }
+
+[[inside]]
+ref = "S2"
+value = "Boot"
+symbol = "Switch:SW_Push"
+wires = { 1 = "BOOT", 2 = "GND" }
+
+[[inside]]
+ref = "R15"
+value = "1k"
+wires = { 1 = "BOOT", 2 = "QSPI_SS" }
+
+[[inside]]
+ref = "R16"
+value = "10k"
+wires = { 1 = "3V3", 2 = "QSPI_SS" }
+
+[[inside]]
+ref = "S1"
+value = "Reset"
+symbol = "Switch:SW_Push"
+wires = { 1 = "RUN", 2 = "GND" }
+
+[[inside]]
+ref = "R2"
+value = "10k"
+wires = { 1 = "3V3", 2 = "RUN" }
+
+[[inside]]
+ref = "LED1"
+value = "Red"
+symbol = "Device:LED"
+wires = { A = "LED_A", K = "GND" }
+
+[[inside]]
+ref = "R11"
+value = "1k"
+wires = { 1 = "3V3", 2 = "LED_A" }
+
+[[inside]]
+ref = "J2"
+value = "Qwiic"
+symbol = "Connector:Conn_01x04"
+wires = { 1 = "GND", 2 = "3V3", 3 = "SDA", 4 = "SCL" }
+
+[[inside]]
+ref = "R7"
+value = "2.2k"
+wires = { 1 = "3V3", 2 = "SCL" }
+
+[[inside]]
+ref = "R5"
+value = "2.2k"
+wires = { 1 = "3V3", 2 = "SDA" }
+
+[[inside]]
+ref = "C7"
+value = "10uF"
+wires = { 1 = "RAW", 2 = "GND" }
+
+[[inside]]
+ref = "C8"
+value = "10uF"
+wires = { 1 = "3V3", 2 = "GND" }
+
+[[inside]]
+ref = "C20"
+value = "2.2uF"
+wires = { 1 = "1V1", 2 = "GND" }
+
+[[match]]
+when = [{ id = ["Pro_Micro_RP2040*", "ProMicro_RP2040*", "SparkFun_Pro_Micro_RP2040*", "DEV-18288*", "Pro Micro RP2040*"] }]

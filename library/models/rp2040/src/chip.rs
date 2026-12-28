@@ -127,7 +127,8 @@ impl Rp2040 {
             if inside == 0 {
                 load_flash(board, part, file)?;
             }
-            firmware = Some(file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned()));
+            firmware =
+                Some(file.file_name().map_or_else(|| file.display().to_string(), |name| name.to_string_lossy().into_owned()));
         }
         if inside > 0 {
             let mut flash = vec![0xFF; inside];
@@ -180,10 +181,6 @@ impl Rp2040 {
     }
     pub fn cpu(&self, core: usize) -> Option<&Cpu<V6m>> {
         self.cores[core & 1].as_ref().map(|core| &core.cpu)
-    }
-    /// The flash inside of the part, if it has one.
-    pub fn flash(&self) -> Option<&[u8]> {
-        self.soc.nor.as_ref().map(|nor| nor.bytes.as_slice())
     }
     /// A register, for tests and debugging. Reading may have an effect, as for a debugger.
     pub fn peripheral(&mut self, address: u32) -> Option<u32> {
@@ -519,6 +516,10 @@ impl Processor for Rp2040 {
             "flash_window": format!("{:#010x}", xip::BASE),
             "pins": self.soc.gpio.describe(),
         })
+    }
+
+    fn flash(&mut self) -> Option<&[u8]> {
+        self.soc.nor.as_ref().map(|nor| nor.bytes.as_slice())
     }
 
     fn usb(&mut self) -> Option<&mut dyn UsbFunction> {

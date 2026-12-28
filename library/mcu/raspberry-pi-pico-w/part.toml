@@ -1,0 +1,328 @@
+# A board on a board: what is on it is under [[inside]], from the schematic in the datasheet. The first pad is at the top left.
+name = "Raspberry Pi Pico W"
+description = "RP2040 board with Wi-Fi and Bluetooth, 2 MB of flash, USB, a 3.3 V converter and 26 pins"
+manufacturer = "Raspberry Pi"
+parts = ["SC0918"]
+status = "tested"
+leaves_out = "the radio, and with it the LED, VBUS sensing and the converter's power save input, which hang on it; most decoupling capacitors"
+model = "Module"
+
+[[datasheet]]
+title = "Raspberry-Pi-Pico-W"
+revision = ""
+url = "https://datasheets.raspberrypi.com/picow/pico-w-datasheet.pdf"
+sha256 = "ea1b76c6413f1afda7ea6fe5b3d3ba14fceafe92aa935590c5181220253bcd29"
+
+[functions]
+GP0 = ["GPIO0", "GPIO0_*", "GPIO0/*", "GP0_*", "GP0/*"]
+GP1 = ["GPIO1", "GPIO1_*", "GPIO1/*", "GP1_*", "GP1/*"]
+GP2 = ["GPIO2", "GPIO2_*", "GPIO2/*", "GP2_*", "GP2/*"]
+GP3 = ["GPIO3", "GPIO3_*", "GPIO3/*", "GP3_*", "GP3/*"]
+GP4 = ["GPIO4", "GPIO4_*", "GPIO4/*", "GP4_*", "GP4/*"]
+GP5 = ["GPIO5", "GPIO5_*", "GPIO5/*", "GP5_*", "GP5/*"]
+GP6 = ["GPIO6", "GPIO6_*", "GPIO6/*", "GP6_*", "GP6/*"]
+GP7 = ["GPIO7", "GPIO7_*", "GPIO7/*", "GP7_*", "GP7/*"]
+GP8 = ["GPIO8", "GPIO8_*", "GPIO8/*", "GP8_*", "GP8/*"]
+GP9 = ["GPIO9", "GPIO9_*", "GPIO9/*", "GP9_*", "GP9/*"]
+GP10 = ["GPIO10", "GPIO10_*", "GPIO10/*", "GP10_*", "GP10/*"]
+GP11 = ["GPIO11", "GPIO11_*", "GPIO11/*", "GP11_*", "GP11/*"]
+GP12 = ["GPIO12", "GPIO12_*", "GPIO12/*", "GP12_*", "GP12/*"]
+GP13 = ["GPIO13", "GPIO13_*", "GPIO13/*", "GP13_*", "GP13/*"]
+GP14 = ["GPIO14", "GPIO14_*", "GPIO14/*", "GP14_*", "GP14/*"]
+GP15 = ["GPIO15", "GPIO15_*", "GPIO15/*", "GP15_*", "GP15/*"]
+GP16 = ["GPIO16", "GPIO16_*", "GPIO16/*", "GP16_*", "GP16/*"]
+GP17 = ["GPIO17", "GPIO17_*", "GPIO17/*", "GP17_*", "GP17/*"]
+GP18 = ["GPIO18", "GPIO18_*", "GPIO18/*", "GP18_*", "GP18/*"]
+GP19 = ["GPIO19", "GPIO19_*", "GPIO19/*", "GP19_*", "GP19/*"]
+GP20 = ["GPIO20", "GPIO20_*", "GPIO20/*", "GP20_*", "GP20/*"]
+GP21 = ["GPIO21", "GPIO21_*", "GPIO21/*", "GP21_*", "GP21/*"]
+GP22 = ["GPIO22", "GPIO22_*", "GPIO22/*", "GP22_*", "GP22/*"]
+GP26 = ["GPIO26", "GPIO26_*", "GPIO26/*", "GP26_*", "GP26/*"]
+GP27 = ["GPIO27", "GPIO27_*", "GPIO27/*", "GP27_*", "GP27/*"]
+GP28 = ["GPIO28", "GPIO28_*", "GPIO28/*", "GP28_*", "GP28/*"]
+GND = ["AGND"]
+3V3 = ["3V3(OUT)", "3V3_OUT", "3V3OUT"]
+RUN = ["~{RUN}"]
+SWDIO = ["SWD"]
+
+[[package]]
+footprint = ["*"]
+page = 8
+source = "figure 2 and the schematic on pages 21 and 22 are pictures; in the text are the pins that the radio has"
+quote = "WL_GPIO0 OP connected to user LED"
+[package.pads]
+1 = "GP0"
+2 = "GP1"
+3 = "GND"
+4 = "GP2"
+5 = "GP3"
+6 = "GP4"
+7 = "GP5"
+8 = "GND"
+9 = "GP6"
+10 = "GP7"
+11 = "GP8"
+12 = "GP9"
+13 = "GND"
+14 = "GP10"
+15 = "GP11"
+16 = "GP12"
+17 = "GP13"
+18 = "GND"
+19 = "GP14"
+20 = "GP15"
+21 = "GP16"
+22 = "GP17"
+23 = "GND"
+24 = "GP18"
+25 = "GP19"
+26 = "GP20"
+27 = "GP21"
+28 = "GND"
+29 = "GP22"
+30 = "RUN"
+31 = "GP26"
+32 = "GP27"
+33 = "GND"
+34 = "GP28"
+35 = "ADC_VREF"
+36 = "3V3"
+37 = "3V3_EN"
+38 = "GND"
+39 = "VSYS"
+40 = "VBUS"
+41 = "SWCLK"
+42 = "GND"
+43 = "SWDIO"
+D1 = "SWCLK"
+D2 = "GND"
+D3 = "SWDIO"
+
+[[inside]]
+ref = "J1"
+value = "Micro USB"
+symbol = "Connector:USB_B_Micro"
+at = [0.0, -23.5]
+wires = { VBUS = "VBUS", DM = "USB_DM", DP = "USB_DP", GND = "GND" }
+
+[[inside]]
+ref = "D1"
+value = "MBR120VLSFT1G"
+symbol = "Device:D_Schottky"
+at = [6.0, -19.0]
+wires = { A = "VBUS", K = "VSYS" }
+
+[[inside]]
+ref = "R10"
+value = "5.6k"
+wires = { 1 = "VBUS", 2 = "WL_GPIO2" }
+
+[[inside]]
+ref = "R1"
+value = "10k"
+wires = { 1 = "WL_GPIO2", 2 = "GND" }
+
+[[inside]]
+ref = "U2"
+value = "RT6150B-33GQW"
+at = [2.2, -14.5]
+wires = { VIN = "VSYS", EN = "3V3_EN", VOUT = "3V3", FB = "3V3", SW = "LX1", NC = "LX2", GND = "GND" }
+
+[[inside]]
+ref = "L1"
+value = "2.2uH"
+wires = { 1 = "LX1", 2 = "LX2" }
+
+[[inside]]
+ref = "R2"
+value = "100k"
+wires = { 1 = "VSYS", 2 = "3V3_EN" }
+
+[[inside]]
+ref = "R8"
+value = "100k"
+wires = { 1 = "WL_GPIO1", 2 = "GND" }
+
+[[inside]]
+ref = "C1"
+value = "47uF"
+wires = { 1 = "VSYS", 2 = "GND" }
+
+[[inside]]
+ref = "C2"
+value = "47uF"
+wires = { 1 = "3V3", 2 = "GND" }
+
+[[inside]]
+ref = "U1"
+value = "RP2040"
+at = [0.0, -1.5]
+[inside.wires]
+IOVDD = "3V3"
+USB_VDD = "3V3"
+VREG_VIN = "3V3"
+ADC_AVDD = "ADC_AVDD"
+VREG_VOUT = "1V1"
+DVDD = "1V1"
+GND = "GND"
+TESTEN = "GND"
+RUN = "RUN"
+XIN = "XIN"
+XOUT = "XOUT"
+SWCLK = "SWCLK"
+SWDIO = "SWDIO"
+USB_DP = "USB_DPX"
+USB_DM = "USB_DMX"
+QSPI_SS = "QSPI_SS"
+QSPI_SCLK = "QSPI_SCLK"
+QSPI_SD0 = "QSPI_SD0"
+QSPI_SD1 = "QSPI_SD1"
+QSPI_SD2 = "QSPI_SD2"
+QSPI_SD3 = "QSPI_SD3"
+GPIO0 = "GP0"
+GPIO1 = "GP1"
+GPIO2 = "GP2"
+GPIO3 = "GP3"
+GPIO4 = "GP4"
+GPIO5 = "GP5"
+GPIO6 = "GP6"
+GPIO7 = "GP7"
+GPIO8 = "GP8"
+GPIO9 = "GP9"
+GPIO10 = "GP10"
+GPIO11 = "GP11"
+GPIO12 = "GP12"
+GPIO13 = "GP13"
+GPIO14 = "GP14"
+GPIO15 = "GP15"
+GPIO16 = "GP16"
+GPIO17 = "GP17"
+GPIO18 = "GP18"
+GPIO19 = "GP19"
+GPIO20 = "GP20"
+GPIO21 = "GP21"
+GPIO22 = "GP22"
+GPIO26 = "GP26"
+GPIO27 = "GP27"
+GPIO28 = "GP28"
+GPIO23 = "WL_ON"
+GPIO24 = "WL_D"
+GPIO25 = "WL_CS"
+GPIO29 = "VSYS_SENSE"
+
+# the radio has no model
+[[inside]]
+ref = "U19"
+value = "CYW43439KUBG"
+at = [-0.2, 12.2]
+[inside.wires]
+VDD = "3V3"
+GND = "GND"
+ON = "WL_ON"
+DATA = "WL_D"
+CS = "WL_CS"
+CLK = "VSYS_SENSE"
+WL_GPIO0 = "WL_GPIO0"
+WL_GPIO1 = "WL_GPIO1"
+WL_GPIO2 = "WL_GPIO2"
+
+[[inside]]
+ref = "U3"
+value = "W25Q16JVUXIQ"
+at = [-3.2, -8.7]
+wires = { VCC = "3V3", GND = "GND", CS = "QSPI_SS", CLK = "QSPI_SCLK", DI = "QSPI_SD0", DO = "QSPI_SD1", WP = "QSPI_SD2", HOLD = "QSPI_SD3" }
+
+[[inside]]
+ref = "X1"
+value = "12MHz"
+symbol = "Device:Crystal"
+at = [-4.7, 4.9]
+wires = { 1 = "XIN", 2 = "XR" }
+
+[[inside]]
+ref = "R14"
+value = "1k"
+wires = { 1 = "XR", 2 = "XOUT" }
+
+[[inside]]
+ref = "R12"
+value = "27"
+wires = { 1 = "USB_DP", 2 = "USB_DPX" }
+
+[[inside]]
+ref = "R13"
+value = "27"
+wires = { 1 = "USB_DM", 2 = "USB_DMX" }
+
+[[inside]]
+ref = "SW1"
+value = "BOOTSEL"
+symbol = "Switch:SW_Push"
+at = [-3.5, -13.5]
+wires = { 1 = "GND", 2 = "BOOTSEL" }
+
+[[inside]]
+ref = "R11"
+value = "1k"
+wires = { 1 = "BOOTSEL", 2 = "QSPI_SS" }
+
+[[inside]]
+ref = "R3"
+value = "470"
+wires = { 1 = "WL_GPIO0", 2 = "LED_A" }
+
+[[inside]]
+ref = "D2"
+value = "Green"
+symbol = "Device:LED"
+at = [-5.7, -20.7]
+wires = { A = "LED_A", K = "GND" }
+
+[[inside]]
+ref = "R7"
+value = "200"
+wires = { 1 = "3V3", 2 = "ADC_VREF" }
+
+[[inside]]
+ref = "R9"
+value = "1"
+wires = { 1 = "ADC_VREF", 2 = "ADC_AVDD" }
+
+[[inside]]
+ref = "C13"
+value = "2.2uF"
+wires = { 1 = "ADC_AVDD", 2 = "GND" }
+
+[[inside]]
+ref = "R5"
+value = "200k"
+wires = { 1 = "VSYS", 2 = "VSYS_3" }
+
+[[inside]]
+ref = "R6"
+value = "100k"
+wires = { 1 = "VSYS_3", 2 = "GND" }
+
+# keeps VSYS away from the chip while its gate is low
+[[inside]]
+ref = "Q1"
+value = "DMG1012T"
+wires = { G = "WL_CS", S = "VSYS_SENSE", D = "VSYS_3" }
+
+[[inside]]
+ref = "C9"
+value = "100nF"
+wires = { 1 = "1V1", 2 = "GND" }
+
+[[inside]]
+ref = "C12"
+value = "2.2uF"
+wires = { 1 = "1V1", 2 = "GND" }
+
+[[inside]]
+ref = "C14"
+value = "2.2uF"
+wires = { 1 = "3V3", 2 = "GND" }
+
+[[match]]
+when = [{ id = ["RaspberryPi_Pico_W", "RPi_Pico_W", "Raspberry Pi Pico W", "Raspberry_Pi_Pico_W", "RaspberryPi_PicoW", "Pico W", "PicoW", "SC0918"] }]

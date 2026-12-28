@@ -58,6 +58,10 @@ pub fn expand(library: &Library, wiring: &mut Wiring) -> Result<()> {
         for part in inside {
             let mut pins = Vec::new();
             for (role, name) in &part.wires {
+                if name.is_empty() {
+                    pins.push(Pin { number: role.clone(), function: role.clone(), ..Pin::default() });
+                    continue;
+                }
                 // a merge above may have renamed it
                 let net = nets.entry(name.clone()).or_insert_with(|| format!("{module}{MARK}{name}")).clone();
                 let net = wiring.net(&net).unwrap_or(net);
