@@ -4,6 +4,7 @@
 pub mod bus;
 pub mod electrical;
 pub mod fifo;
+pub mod image;
 pub mod noise;
 pub mod output;
 pub mod passive;

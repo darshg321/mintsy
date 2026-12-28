@@ -5,7 +5,7 @@
 use kicad::sheets::{Ink, Paint, Role, Schematic, SheetDrawing, Text};
 use std::fmt::Write;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 /// Colours in the manner of `KiCad`'s own two themes: light ground, dark ground.
 #[expect(clippy::match_same_arms, reason = "one line for each kind of thing")]
@@ -174,7 +174,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             kicad::draw_schematic(Path::new(file), None)?;
             time = time.min(started.elapsed());
         }
-        println!("{time:.1?}: {}", sizes(&schematic));
+        let mut nets = Duration::MAX;
+        for _ in 0..4 {
+            let started = Instant::now();
+            kicad::Netlist::load(Path::new(file))?;
+            nets = nets.min(started.elapsed());
+        }
+        println!("{time:.1?}, of which the nets {nets:.1?}: {}", sizes(&schematic));
         return Ok(());
     }
     let has = |word: &str| options.iter().any(|own| own == word);

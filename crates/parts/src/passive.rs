@@ -144,7 +144,7 @@ impl Part for Diode {
     fn check(&mut self, ctx: &mut Ctx) {
         let Some(junction) = &self.junction else { return };
         self.amps = junction.amps(ctx);
-        self.lamp.look(ctx.now(), self.amps);
+        self.lamp.look(ctx.at(), self.amps);
         if self.amps > self.amps_max {
             let (name, amps, limit, net) = (ctx.reference(), self.amps, self.amps_max, ctx.net_name(junction.pins()[0]));
             ctx.report(Severity::Error, Kind::Limits, &[&name], || {

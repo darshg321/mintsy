@@ -1,5 +1,6 @@
 //! What is written and drawn on a sheet besides the circuit: texts, boxes, tables, lines, pictures.
 use super::ink::{self, Letters, Painter, Shape, Stroke, Turn};
+use super::looks::Kind;
 use super::{Draft, MIL, PEN, Picture, Role, SheetDrawing, Text, around, is_upright, joined};
 use crate::geometry::Point;
 use crate::sexpr::Node;
@@ -11,6 +12,9 @@ impl Draft<'_> {
         const CROSS: f64 = 24.0 * MIL;
         let mut painter = Painter::new(self.looks);
         let mut crosses = Painter::new(self.looks);
+        let design = &self.connected.design;
+        // lines of notes were dashed unless somebody said otherwise
+        let is_old = design.pages[design.sheets[self.sheet].page].version <= 20_211_123;
         for node in self.root.args().filter(|node| node.is_list()) {
             match node.name() {
                 "polyline" | "rectangle" | "arc" | "circle" | "bezier" | "rule_area" => {
@@ -18,7 +22,7 @@ impl Draft<'_> {
                     if node.name() == "rule_area" {
                         painter.shape(node.child("polyline").unwrap_or(node), &shape, Role::Area, Role::Ground);
                     } else {
-                        painter.shape(node, &shape, Role::Note, Role::Ground);
+                        painter.shape_with(node, &shape, Role::Note, Role::Ground, if is_old { Kind::Long } else { Kind::Solid });
                     }
                 }
                 "text" => sheet.notes.texts.extend(self.note(node)),

@@ -6,7 +6,6 @@ mod tests;
 use board::{BoardSpec, Fabric, Kind, ModelFactory, NewProcessor, Ns, Processor, Program, SerialPort, Severity, UsbFunction};
 use loader::Make;
 use serde_json::Value;
-use std::path::Path;
 
 /// How long one of several processors runs before it is the next one's turn. What one does to a pin reaches those that
 /// had their turn before it this much late.
@@ -152,20 +151,11 @@ fn maker(model: &str) -> Result<NewProcessor, String> {
 /// Puts a program into the memory chip it starts from. A fault may have removed that chip, which is no reason to give up.
 fn fill_memory(board: &mut Fabric, program: &Program) -> Result<(), String> {
     let (chip, file) = (program.into.as_deref().unwrap_or_default(), program.file.as_path());
-    let data = read(file)?;
-    let end = program.offset + data.len();
     match board.contents(chip) {
-        Some(memory) => match memory.get_mut(program.offset..end) {
-            Some(place) => place.copy_from_slice(&data),
-            None => return Err(format!("{} ends at byte {end}, but {chip} has only {}", file.display(), memory.len())),
-        },
+        Some(memory) => kit::image::place(file, memory, program.offset).map_err(|why| format!("{chip}: {why}"))?,
         None => board.report(Severity::Error, Kind::Program, &[chip], || {
             format!("{} is meant for {chip}, which is not a memory chip that is on the board", file.display())
         }),
     }
     Ok(())
-}
-
-fn read(file: &Path) -> Result<Vec<u8>, String> {
-    std::fs::read(file).map_err(|error| format!("cannot read {}: {error}", file.display()))
 }
