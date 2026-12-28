@@ -20,8 +20,8 @@ pub fn new(args: &Args) -> Result {
         Some(folder) => PathBuf::from(folder),
         None => loader::user_folders().into_iter().next().ok_or("there is no home folder: name a library folder with `into`")?,
     };
-    std::fs::create_dir_all(&into).map_err(|error| format!("cannot make {}: {error}", into.display()))?;
-    let into = into.canonicalize().map_err(|error| format!("{}: {error}", into.display()))?;
+    host::fs::create_dir_all(&into).map_err(|error| format!("cannot make {}: {error}", into.display()))?;
+    let into = host::fs::canonicalize(&into).map_err(|error| format!("{}: {error}", into.display()))?;
     loader::refresh(Some(&into));
     let part = match (part, args.text("board")) {
         (Some(part), Some(board)) => Some(from_board(part, Path::new(board))?),
@@ -73,7 +73,7 @@ pub fn new(args: &Args) -> Result {
         next.push("`parts guide` with `entry`, `model` or `test` is a short reference for each of them".to_owned());
     }
     next.push("`reset` a running board, or `load` it: it sees new entries and models by itself".to_owned());
-    if !Library::users(None).iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|folder| folder == into)) {
+    if !Library::users(None).iter().any(|shelf| host::fs::canonicalize(&shelf.folder).is_ok_and(|folder| folder == into)) {
         let why =
             "is not searched for every board: name it with `into`, put it beside a board as `library`, or into BOARDSIM_LIBRARY";
         next.push(format!("{} {why}", into.display()));
@@ -85,7 +85,7 @@ pub fn new(args: &Args) -> Result {
 /// The folders of the user, and this one.
 fn with(folder: &Path) -> Vec<library::Shelf> {
     let mut shelves = Library::users(None);
-    if !shelves.iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|own| own == folder)) {
+    if !shelves.iter().any(|shelf| host::fs::canonicalize(&shelf.folder).is_ok_and(|own| own == folder)) {
         shelves.push(library::Shelf { folder: folder.to_owned(), user: true, index: false });
     }
     shelves
@@ -248,7 +248,7 @@ fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
 /// Compiles the crate if that is necessary, and runs its tests if it is one of the user's.
 fn check_crate(head: &Head, source: &loader::Source, wrong: &mut Vec<Value>) -> Value {
     let mut about = json!({ "crate": source.folder, "compiles": true });
-    if !source.file().is_file() {
+    if !host::fs::is_file(&source.file()) {
         let mut compiled = super::compile(std::slice::from_ref(source));
         if compiled["good"] != true {
             wrong.push(compiled["failed"][0].take());

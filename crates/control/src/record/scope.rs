@@ -32,7 +32,21 @@ impl Scope {
         }
     }
 
-    pub fn finish(self, full: bool) -> Value {
+    /// For a spreadsheet: a column for the time in seconds and one for each net. Nothing stands where it floats.
+    pub fn table(&self) -> String {
+        let names: Vec<String> = self.nets.iter().map(|(name, _)| format!("\"{}\"", name.replace('"', "\"\""))).collect();
+        let mut text = format!("seconds,{}\n", names.join(","));
+        for index in 0..self.samples.iter().map(Vec::len).max().unwrap_or(0) {
+            let at = (self.start + index as Ns * self.step) as f64 / 1e9;
+            let shown = |samples: &Vec<Option<f64>>| {
+                samples.get(index).copied().flatten().map_or_else(String::new, |v| volts(v).to_string())
+            };
+            text += &format!("{at},{}\n", self.samples.iter().map(shown).collect::<Vec<_>>().join(","));
+        }
+        text
+    }
+
+    pub fn finish(&self, full: bool) -> Value {
         let row = |((name, _), samples): (&(String, PinId), &Vec<Option<f64>>)| {
             let known: Vec<f64> = samples.iter().flatten().copied().collect();
             let mean = (!known.is_empty()).then(|| known.iter().sum::<f64>() / known.len() as f64);

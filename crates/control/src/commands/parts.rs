@@ -3,7 +3,7 @@ use crate::args::Args;
 use crate::progress::say;
 use loader::Source;
 use serde_json::{Value, json};
-use std::time::Instant;
+use host::time::Instant;
 
 type Result<T = Value> = std::result::Result<T, String>;
 
@@ -56,7 +56,7 @@ pub(crate) fn compile(sources: &[Source]) -> Value {
     for one in built {
         let models = sources.iter().filter(|source| source.name == one.name).flat_map(|source| &source.models);
         let loads = || models.map(|model| loader::find(model)).find_map(std::result::Result::err);
-        match one.result.map(|file| (std::fs::metadata(file).map_or(0, |meta| meta.len()), loads())) {
+        match one.result.map(|file| (host::fs::metadata(file).map_or(0, |meta| meta.len()), loads())) {
             Ok((_, Some(why))) => failed.push(json!({ "model": one.name, "why": why })),
             Ok((bytes, None)) if one.new => compiled.push(json!({ "model": one.name, "kilobytes": bytes / 1000 })),
             Ok(_) => ready.push(one.name),

@@ -72,7 +72,7 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
     let pinouts: Vec<Value> = entry.package.iter().map(pinout).collect();
     let sheet = |sheet: &library::Datasheet| {
         let path = sheet.path_in(&roots);
-        let file = if path.is_file() { json!(path) } else { json!("not here: `parts fetch` gets it") };
+        let file = if host::fs::is_file(&path) { json!(path) } else { json!("not here: `parts fetch` gets it") };
         json!({ "title": sheet.title, "revision": sheet.revision, "url": sheet.url, "file": file })
     };
     let sheets: Vec<Value> = entry.datasheet.iter().map(sheet).collect();
@@ -84,7 +84,7 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
 }
 
 pub fn missing(args: &Args) -> Result {
-    let plan = Plan { path: args.must("board").into(), ..Plan::default() };
+    let plan = Plan { path: super::look::board_path(args.must("board")), ..Plan::default() };
     let loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
     Ok(json!({ "board": loaded.spec.name, "library_lacks": missing_in(&loaded) }))
 }

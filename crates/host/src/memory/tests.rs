@@ -99,6 +99,21 @@ macro_rules! orders {
         fs::remove_file(at("a/image")).unwrap();
         say("write what is deleted", said(image.write_all(b"x")));
         say("still gone", format!("{}", fs::metadata(at("a/image")).is_ok()));
+        let append = || fs::File::options().create(true).append(true).open(at("a/log"));
+        append().unwrap().write_all(b"one").unwrap();
+        append().unwrap().write_all(b" two").unwrap();
+        say("appended", said(fs::read_to_string(at("a/log"))));
+        let (first, second) = (append().unwrap(), append().unwrap());
+        say("lock", format!("{:?} {:?} {:?}", first.try_lock(), first.try_lock(), second.try_lock()));
+        drop(first);
+        say("lock after that", format!("{:?}", second.try_lock()));
+        say("make one", said(fs::create_dir(at("a/one"))));
+        say("make one again", said(fs::create_dir(at("a/one"))));
+        say("make one in nothing", said(fs::create_dir(at("none/one"))));
+        say("make one in a file", said(fs::create_dir(at("a/log/one"))));
+        say("delete a full folder", said(fs::remove_dir(at("a"))));
+        say("delete an empty folder", said(fs::remove_dir(at("a/one"))));
+        say("delete a missing folder", said(fs::remove_dir(at("a/one"))));
         say("exists", format!("{} {}", fs::metadata(at("a")).is_ok(), fs::metadata(at("b")).is_ok()));
     }};
 }

@@ -1,167 +1,173 @@
-//! Writes a board file that brings a running board back: what was plugged in, programmed, set and broken since it was loaded.
-use crate::Changes;
-use crate::find::{Found, find};
+//! Writes a harness as a board file that stands on its own: everything that other files gave to it is in there.
 use crate::harness::{Harness, State};
-use anyhow::{Result, bail};
-use serde_json::{Value, json};
-use std::path::{Path, PathBuf};
+use anyhow::Result;
+use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
+use std::path::Path;
 use toml::Table;
 
-/// The first line of files that are written again without asking, because nobody has written into them by hand.
-const MARK: &str = "# Written by `boardsim save`. Saving to this file again replaces it.";
-
-/// What a board file says about the state of its board, for whoever runs it.
-pub fn state(path: &Path) -> Result<State> {
-    Ok(Harness::load(path)?.state)
+/// Where the program of a chip came from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Origin {
+    /// The file it was copied from.
+    pub from: String,
+    pub loaded: String,
 }
 
-/// Writes `file` for a board that was loaded from `from`. The new file starts from the old one and holds the differences.
-/// `state` is all of what the user has set, `changes` what is different from the old file. Returns the full path.
-pub fn save(file: &Path, from: &Path, name: &str, changes: &Changes, state: &State) -> Result<PathBuf> {
-    let file = host::fs::absolute(if host::fs::is_dir(file) { file.join("board.toml") } else { file.to_owned() })?;
-    if file.extension().is_none_or(|extension| extension != "toml") {
-        bail!("{} has to end in .toml, or be a folder", file.display());
-    }
-    let from = match find(from)? {
-        Found::Harness(path) => path,
-        Found::Project { schematic, pcb, .. } => {
-            [schematic, pcb].into_iter().find(|path| host::fs::is_file(path)).unwrap_or_default()
-        }
-    };
-    let old = host::fs::read_to_string(&file).ok();
-    if old.as_ref().is_some_and(|text| !text.starts_with(MARK)) {
-        bail!("{} was written by somebody: save under another name", file.display());
-    }
-    let is_same = host::fs::canonicalize(&file).is_ok_and(|file| host::fs::canonicalize(&from).is_ok_and(|from| from == file));
-    let mut table: Table = match old.filter(|_| is_same) {
-        Some(text) => toml::from_str(&text)?,
-        None => as_table(&json!({ "board": { "extends": short(&from) } }))?,
-    };
-
-    let programs = changes.programs.iter().map(|program| {
-        let mut own = json!({ "file": short(&program.file) });
-        for (key, part) in [("into", &program.into), ("over", &program.over)] {
-            if let Some(part) = part {
-                own[key] = json!(part);
+impl Harness {
+    /// The text of a board file in `folder`. Files in that folder are named without it, those below the home folder with "~".
+    /// What the user has set and broken is not in it: see `State::to_text`.
+    pub fn to_text(&self, folder: &Path) -> Result<String> {
+        let mut board = json!({ "name": self.name });
+        for (key, path) in [("schematic", &self.schematic), ("pcb", &self.pcb)] {
+            if !path.as_os_str().is_empty() {
+                board[key] = json!(short(path, folder));
             }
         }
-        if program.offset > 0 {
-            own["offset"] = json!(program.offset);
+        if let Some(variant) = &self.variant {
+            board["variant"] = json!(variant);
         }
-        if !program.pins.is_empty() {
-            own["pins"] = json!(program.pins);
+        if let Some(firmware) = &self.firmware {
+            board["firmware"] = json!(short(firmware, folder));
         }
-        (program.processor.clone(), own)
-    });
-    replace(&mut table, "program", programs)?;
-    let plugs = changes.plugs.iter().filter_map(|(name, plug)| Some((name.clone(), plug.as_ref()?)));
-    let plugs = plugs.map(|(name, plug)| {
-        let mut own = json!({ "model": plug.model, "wires": plug.wires });
-        if !plug.value.is_empty() {
-            own["value"] = json!(plug.value);
+        if !self.is_written {
+            board["fitting"] = json!(true);
         }
-        if !plug.params.is_empty() {
-            own["params"] = json!(plug.params);
+        let programs = self.programs.values().map(|program| {
+            let mut own = json!({ "file": short(&program.file, folder) });
+            for (key, part) in
+                [("into", &program.into), ("over", &program.over), ("build", &self.builds.get(&program.processor).cloned())]
+            {
+                if let Some(part) = part {
+                    own[key] = json!(part);
+                }
+            }
+            if program.offset > 0 {
+                own["offset"] = json!(program.offset);
+            }
+            if !program.pins.is_empty() {
+                own["pins"] = json!(program.pins);
+            }
+            if let Some(origin) = self.origins.get(&program.processor) {
+                let from = Path::new(&origin.from);
+                let from = if from.is_absolute() { short(from, folder) } else { origin.from.clone() };
+                (own["from"], own["loaded"]) = (json!(from), json!(origin.loaded));
+            }
+            (program.processor.clone(), own)
+        });
+        let plugs = self.plugs.iter().map(|(name, plug)| {
+            let wires: Map<String, Value> = plug
+                .wires
+                .iter()
+                .map(|(role, ends)| (role.clone(), if let [end] = &ends[..] { json!(end) } else { json!(ends) }))
+                .collect();
+            let mut own = json!({ "model": plug.model, "value": plug.value, "wires": wires });
+            if !plug.params.is_empty() {
+                own["params"] = json!(plug.params);
+            }
+            (name.clone(), own)
+        });
+        let parts = self.overrides.iter().map(|(part, change)| {
+            let mut own = Map::new();
+            let mut put = |key: &str, value: Value| _ = own.insert(key.to_owned(), value);
+            change.model.iter().for_each(|model| put("model", json!(model)));
+            change.value.iter().for_each(|value| put("value", json!(value)));
+            change.fitted.iter().for_each(|fitted| put("fitted", json!(fitted)));
+            if !change.params.is_empty() {
+                put("params", json!(change.params));
+            }
+            if !change.pins.is_empty() {
+                put("pins", json!(change.pins));
+            }
+            (part.clone(), Value::from(own))
+        });
+        let mut text = String::new();
+        if let Some(from) = &self.from {
+            text += &toml::to_string(&json!({ "project": { "from": short(from, folder), "made": self.made } }))?;
+            text.push('\n');
         }
-        (name, own)
-    });
-    replace(&mut table, "plugs", plugs)?;
-    replace(&mut table, "set", state.settings.iter().map(|(part, own)| (part.clone(), json!(own))))?;
-    let board = json!({ "name": name, "faults": state.faults, "plugged": state.plugged });
-    let start = table.entry("board").or_insert_with(|| Table::new().into());
-    if let Some(start) = start.as_table_mut() {
-        start.extend(as_table(&board)?);
+        text += &toml::to_string(&json!({ "board": board }))?;
+        for (name, entries) in [
+            ("program", programs.collect::<BTreeMap<_, _>>()),
+            ("plugs", plugs.collect::<BTreeMap<_, _>>()),
+            ("parts", parts.collect::<BTreeMap<_, _>>()),
+        ] {
+            for (entry, own) in entries {
+                text.push('\n');
+                text += &section(name, &entry, &own)?;
+            }
+        }
+        Ok(text)
     }
-
-    let text = format!("{MARK}\n\n{}", toml::to_string(&table)?);
-    // a file that cannot be read again is not worth replacing anything with
-    if let Err(error) = toml::from_str::<Table>(&text) {
-        bail!("this board cannot be written as a file: {error}");
-    }
-    if let Some(folder) = file.parent() {
-        host::fs::create_dir_all(folder)?;
-    }
-    host::fs::write(&file, text)?;
-    Ok(file)
 }
 
-fn as_table(value: &Value) -> Result<Table> {
-    Ok(Table::try_from(value)?)
-}
-
-/// Puts entries into `[name.ENTRY]`, in the place of those that were there.
-fn replace(table: &mut Table, name: &str, entries: impl Iterator<Item = (String, Value)>) -> Result<()> {
-    for (entry, own) in entries {
-        let group = table.entry(name).or_insert_with(|| Table::new().into());
-        if let Some(group) = group.as_table_mut() {
-            group.insert(entry, as_table(&own)?.into());
-        }
+/// `[plugs.BAT1]` with short tables on one line, as somebody would write it.
+fn section(name: &str, entry: &str, own: &Value) -> Result<String> {
+    let bare = |key: &str| !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    let quoted = |key: &str| if bare(key) { key.to_owned() } else { toml::Value::from(key).to_string() };
+    let mut text = format!("[{name}.{}]\n", quoted(entry));
+    for (key, value) in Table::try_from(own)? {
+        text += &format!("{} = {value}\n", quoted(&key));
     }
-    Ok(())
+    Ok(text)
 }
 
-/// With "~" for the home folder, as people write it, so that the file also works for somebody with another name.
-fn short(path: &Path) -> String {
+impl State {
+    pub fn from_text(text: &str) -> Result<Self> {
+        Ok(toml::from_str(text)?)
+    }
+    pub fn to_text(&self) -> Result<String> {
+        Ok(toml::to_string(self)?)
+    }
+}
+
+/// With "~" for the home folder, so that the file also works for somebody with another name.
+pub(crate) fn short(path: &Path, folder: &Path) -> String {
+    if let Ok(inside) = path.strip_prefix(folder) {
+        return inside.display().to_string();
+    }
     let path = host::fs::absolute(path).unwrap_or_else(|_| path.to_owned());
-    let below_home = host::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|rest| format!("~/{}", rest.display())));
+    let below_home =
+        host::home_dir().and_then(|home| path.strip_prefix(home).ok().map(|rest| format!("~/{}", rest.display())));
     below_home.unwrap_or_else(|| path.display().to_string())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use board::Program;
-    use std::collections::BTreeMap;
 
     #[test]
-    fn what_was_saved_comes_back() {
-        let folder = std::env::temp_dir().join(format!("boardsim-save-{}", std::process::id()));
-        std::fs::create_dir_all(&folder).unwrap();
-        let old = folder.join("board.toml");
-        let text = "# mine\n[board]\nname = \"x\"\nschematic = \"x.kicad_sch\"\nfaults = [\"cut U9.1\"]\n\
-                    [plugs.BAT1]\nmodel = \"Battery\"\nwires = { POS = \"J1.1\" }\n[set.BAT1]\nvolts = 4\n";
-        std::fs::write(&old, text).unwrap();
-        assert_eq!(state(&old).unwrap().faults, ["cut U9.1"]);
+    fn a_flat_board_file_says_the_same() {
+        let folder = std::env::temp_dir().join(format!("boardsim-flat-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("p")).unwrap();
+        std::fs::write(
+            folder.join("base.toml"),
+            "[board]\nname = \"x\"\nschematic = \"kicad/x.kicad_sch\"\nvariant = \"Cheap\"\nfaults = [\"cut U9.1\"]\n\
+             [parts.\"C1 C2\"]\nparams = { volts_max = 6.3 }\n[parts.X3]\nmodel = \"Crystal\"\npins = { 1 = \"A\" }\nfitted = true\n\
+             [plugs.BAT1]\nmodel = \"Battery\"\nvalue = \"two cells\"\nparams = { volts = 8 }\n\
+             wires = { POS = [\"J1.2\", \"Net-(A \\\"b\\\")\"], NEG = \"J1.1\" }\n[set.BAT1]\nvolts = 4\n",
+        )
+        .unwrap();
+        std::fs::write(
+            folder.join("top.toml"),
+            "[board]\nextends = \"base.toml\"\n[program.U2]\nfile = \"p/a.bin\"\nover = \"U6\"\nbuild = \"make\"\n\
+             from = \"~/a.bin\"\nloaded = \"2026-12-28 01:15\"\npins = { cs = \"ADBUS3\" }\n",
+        )
+        .unwrap();
+        let first = Harness::load(&folder.join("top.toml")).unwrap();
+        let project = folder.join("p");
+        let mut flat = first.clone();
+        (flat.from, flat.made) = (Some(folder.join("top.toml")), "2026-12-28".into());
+        let text = flat.to_text(&project).unwrap();
+        assert!(text.contains("file = \"a.bin\"") && text.contains("[plugs.BAT1]") && !text.contains("cut U9.1"), "{text}");
+        std::fs::write(project.join("board.toml"), &text).unwrap();
 
-        let plug = |model: &str, pad: &str| crate::Plug {
-            model: model.into(),
-            wires: BTreeMap::from([("1".to_owned(), vec![pad.to_owned()])]),
-            ..crate::Plug::default()
-        };
-        let mut changes = Changes {
-            programs: vec![Program {
-                processor: "U1".into(),
-                file: folder.join("a.bin"),
-                into: Some("U4".into()),
-                ..Program::default()
-            }],
-            plugs: BTreeMap::from([("BTN1".to_owned(), Some(plug("Switch", "J7.1")))]),
-            ..Changes::default()
-        };
-        let mut now = State {
-            faults: vec!["swap U2.1 U2.2".into()],
-            settings: BTreeMap::from([("U3".to_owned(), json!({ "accel_g": [0.0, 1.0, 0.5] }).as_object().unwrap().clone())]),
-            plugged: BTreeMap::from([("BAT1".to_owned(), false)]),
-        };
-        // the old file has words of its owner in it
-        assert!(save(&old, &old, "x", &changes, &now).unwrap_err().to_string().contains("another name"));
-        assert_eq!(std::fs::read_to_string(&old).unwrap(), text);
-
-        let new = save(&folder.join("new.toml"), &old, "y", &changes, &now).unwrap();
-        let back = Harness::load(&new).unwrap();
-        assert_eq!((back.name.as_str(), back.schematic.clone()), ("y", folder.join("x.kicad_sch")));
-        assert_eq!((back.programs["U1"].file.clone(), back.programs["U1"].into.as_deref()), (folder.join("a.bin"), Some("U4")));
-        assert_eq!((back.plugs["BTN1"].wires["1"][0].as_str(), back.plugs["BAT1"].model.as_str()), ("J7.1", "Battery"));
-        now.settings.insert("BAT1".into(), json!({ "volts": 4 }).as_object().unwrap().clone());
-        assert_eq!(back.state, now, "with what the old file had set");
-
-        // and once more to the same file, with one more thing
-        changes = Changes { plugs: BTreeMap::from([("BTN2".to_owned(), Some(plug("Switch", "J7.2")))]), ..Changes::default() };
-        now.plugged.clear();
-        save(&new, &new, "y", &changes, &now).unwrap();
-        let back = Harness::load(&new).unwrap();
-        assert!(["BTN1", "BTN2", "BAT1"].iter().all(|plug| back.plugs.contains_key(*plug)));
-        assert_eq!(back.state, now);
+        let mut again = Harness::load(&project.join("board.toml")).unwrap();
+        assert_eq!((again.from.take(), again.made.as_str()), (Some(folder.join("top.toml")), "2026-12-28"));
+        // what was set and broken goes another way
+        again.state = State::from_text(&first.state.to_text().unwrap()).unwrap();
+        (again.folder, again.made) = (first.folder.clone(), first.made.clone());
+        assert_eq!(format!("{again:?}"), format!("{first:?}"));
         std::fs::remove_dir_all(&folder).unwrap();
     }
 }

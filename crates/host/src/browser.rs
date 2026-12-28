@@ -3,15 +3,21 @@ use std::path::PathBuf;
 
 /// The names of `std::fs`, on the tree in memory.
 pub mod fs {
-    pub use crate::memory::{
-        DirEntry, File, Metadata, OpenOptions, ReadDir, absolute, canonicalize, copy, create_dir_all, exists, is_dir, is_file,
-        metadata, read, read_dir, read_to_string, remove_dir_all, remove_file, rename, write,
-    };
+    pub use crate::memory::{absolute, canonicalize, exists, is_dir, is_file, space, DirEntry, File, Metadata, OpenOptions, ReadDir, TryLockError, copy, create_dir, create_dir_all, metadata, read, read_dir, read_to_string, remove_dir, remove_dir_all, remove_file, rename, symlink_metadata, write};
 }
 
 pub mod time {
     pub use std::time::Duration;
     pub use web_time::{Instant, SystemTime, UNIX_EPOCH};
+
+    /// Year, month, day, hour, minute and second of now, where the visitor is.
+    pub fn local() -> [i32; 6] {
+        let now = js_sys::Date::new_0();
+        let year = now.get_full_year() as i32;
+        let [month, day, hour, minute, second] =
+            [now.get_month() + 1, now.get_date(), now.get_hours(), now.get_minutes(), now.get_seconds()].map(|n| n as i32);
+        [year, month, day, hour, minute, second]
+    }
 }
 
 /// As in `std`, but one after the other.
@@ -20,6 +26,9 @@ pub mod thread {
 
     pub struct Scope<'scope, 'env: 'scope>(PhantomData<&'scope mut &'env ()>);
     pub struct Handle<T>(T);
+
+    /// A page must not stop, so nobody waits here. Whoever looks for something again and again finds it as fast as he can.
+    pub fn sleep(_: std::time::Duration) {}
 
     pub fn scope<'env, F, T>(does: F) -> T
     where

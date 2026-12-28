@@ -1,14 +1,15 @@
 //! A board with a thread of its own: time passes there, and commands are carried out between two stretches of it.
-use crate::commands::{Answer, Command, Does, Wait};
+use crate::commands::{Answer, Command, Does, Wait, find};
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use host::time::{Duration, Instant};
 
 /// The page shows ten states a second. Putting one together takes about a millisecond.
 const PUBLISH_EVERY: Duration = Duration::from_millis(100);
@@ -19,6 +20,27 @@ const IDLE_WITH_CABLES: Duration = Duration::from_millis(20);
 /// When the simulation falls further behind its speed than this, the lost time is given up.
 const MOST_LAG: Duration = Duration::from_millis(100);
 const GONE: &str = "this session has ended";
+
+thread_local! {
+    /// Boards that have no thread of their own, because there are none: in a browser. `turn` lets time pass for them.
+    static HERE: RefCell<Vec<(Runner, Receiver<Order>)>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Lets the boards of this thread run for about this long, and carries out what they were asked. Returns how soon they want
+/// that again, or `None` when there are none.
+pub fn turn(time: Duration) -> Option<Duration> {
+    // taken out meanwhile: a command may end another board
+    let mut boards = HERE.take();
+    let until = Instant::now() + time / boards.len().max(1) as u32;
+    let mut next: Option<Duration> = None;
+    boards.retain_mut(|(runner, inbox)| {
+        let wants = runner.turn(inbox, until);
+        next = next.into_iter().chain(wants).min();
+        wants.is_some()
+    });
+    HERE.with_borrow_mut(|here| here.splice(0..0, boards).for_each(drop));
+    next
+}
 
 type Reply = Sender<Result<Value, String>>;
 
@@ -90,11 +112,16 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct Session {
     orders: Sender<Order>,
     shared: Arc<Shared>,
+    /// Its board is on this thread and needs `turn`.
+    here: bool,
 }
 
 impl Session {
     /// Starts with a board that is built on its own thread, because it cannot move. `running`: time passes from the start.
     pub fn start(build: impl FnOnce() -> Result<World, String> + Send + 'static, running: bool) -> Result<Self, String> {
+        if host::IN_BROWSER {
+            return Self::start_here(build, running);
+        }
         let (orders, inbox) = mpsc::channel();
         let shared = Arc::new(Shared::default());
         let (ready, built) = mpsc::channel();
@@ -111,19 +138,50 @@ impl Session {
         });
         spawned.map_err(|error| format!("cannot start a thread for the board: {error}"))?;
         built.recv().map_err(|_| "the board could not be built".to_owned())??;
-        Ok(Self { orders, shared })
+        Ok(Self { orders, shared, here: false })
+    }
+    /// The same without a thread for the board.
+    fn start_here(build: impl FnOnce() -> Result<World, String>, running: bool) -> Result<Self, String> {
+        let (orders, inbox) = mpsc::channel();
+        let shared = Arc::new(Shared::default());
+        let mut runner = Runner::new(build()?, running, shared.clone());
+        runner.publish();
+        HERE.with_borrow_mut(|boards| boards.push((runner, inbox)));
+        Ok(Self { orders, shared, here: true })
     }
 
     /// Carries out a command and waits for its result.
     pub fn call(&self, command: &'static Command, args: Args) -> Result<Value, String> {
+        let answer = self.ask(command, args)?;
+        while self.here {
+            match answer.try_recv() {
+                Err(TryRecvError::Empty) => _ = turn(Duration::ZERO),
+                Err(TryRecvError::Disconnected) => return Err(GONE.into()),
+                Ok(result) => return result,
+            }
+        }
+        answer.recv().map_err(|_| GONE.to_owned())?
+    }
+    /// Has a command carried out. The result comes when it is there.
+    pub fn ask(&self, command: &'static Command, args: Args) -> Result<Receiver<Result<Value, String>>, String> {
         let (reply, answer) = mpsc::channel();
         self.orders.send(Order::Do(command, args, reply)).map_err(|_| GONE.to_owned())?;
-        answer.recv().map_err(|_| GONE.to_owned())?
+        Ok(answer)
     }
     pub fn end(&self) {
         let _ = self.orders.send(Order::End);
     }
 
+    /// Waits until it has ended and everything is on the disk, but not longer than this.
+    pub fn wait_for_the_end(&self, most: Duration) {
+        while self.here {
+            if self.live().ended || turn(Duration::ZERO).is_none() {
+                return;
+            }
+        }
+        let guard = lock(&self.shared.live);
+        drop(self.shared.changed.wait_timeout_while(guard, most, |live| !live.ended));
+    }
     pub fn live(&self) -> Arc<Live> {
         lock(&self.shared.live).clone()
     }
@@ -146,11 +204,25 @@ impl Session {
     }
 }
 
+/// Carries out a command on a board of this program.
+pub fn on_board(session: &Session, name: &str, given: Map<String, Value>) -> Result<Value, String> {
+    let command = find(name).ok_or_else(|| format!("no command {name}"))?;
+    let args = Args::new(command.name, command.args, given)?;
+    match command.does {
+        Does::Board(_) | Does::Either(..) => session.call(command, args),
+        Does::Alone(action) => action(&args),
+        Does::Desk if command.name == "stop" => {
+            session.end();
+            Ok(json!({ "stopped": true }))
+        }
+        Does::Desk => Err(format!("{name} is not for one board")),
+    }
+}
+
 struct Runner {
     world: World,
     shared: Arc<Shared>,
     running: bool,
-    speed: Option<f64>,
     pace: Pace,
     waiting: Vec<(Wait, Reply)>,
     /// Results since the last publication.
@@ -160,6 +232,9 @@ struct Runner {
     screens: BTreeMap<String, Arc<Screen>>,
     generation: u64,
     last_publish: Instant,
+    /// Somebody wants it to end.
+    ending: bool,
+    /// It has ended, and everything is on the disk.
     ended: bool,
 }
 
@@ -169,7 +244,6 @@ impl Runner {
             world,
             shared,
             running,
-            speed: Some(1.0),
             pace: Pace::new(0),
             waiting: Vec::new(),
             answers: Vec::new(),
@@ -178,51 +252,94 @@ impl Runner {
             screens: BTreeMap::new(),
             generation: 0,
             last_publish: Instant::now(),
+            ending: false,
             ended: false,
         }
     }
 
     fn run(&mut self, inbox: &Receiver<Order>) {
-        while !self.ended {
-            // somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway
-            let hurry = !self.running && !self.waiting.is_empty();
-            // a program that has the board plugged in sets the pace itself
-            let has_program = self.world.has_program();
-            let wait = match (self.running || hurry, self.speed) {
-                (false, _) if self.world.cables.is_some() => IDLE_WITH_CABLES,
-                (false, _) => IDLE,
-                (true, Some(speed)) if !hurry && !has_program => self.pace.until_due(self.world.now(), speed),
-                (true, _) => Duration::ZERO,
-            };
+        while !self.ending {
+            let wait = self.wait();
             let first = if wait.is_zero() {
                 inbox.try_recv().map_err(|error| error == TryRecvError::Disconnected)
             } else {
                 inbox.recv_timeout(wait).map_err(|error| error == RecvTimeoutError::Disconnected)
             };
             match first {
-                Ok(order) => {
-                    self.take(order);
-                    while let Ok(order) = inbox.try_recv() {
-                        self.take(order);
-                    }
-                    self.publish();
-                    continue;
-                }
+                Ok(order) => self.take_all(order, inbox),
                 Err(true) => break,
-                Err(false) => {}
-            }
-            if self.running || hurry {
-                self.pass_time();
-                if self.last_publish.elapsed() >= PUBLISH_EVERY || !self.answers.is_empty() {
-                    self.publish();
-                }
-            } else if self.world.cables.is_some() {
-                self.world.attend();
-                if self.last_publish.elapsed() >= IDLE {
-                    self.publish();
-                }
+                Err(false) => self.go_on(),
             }
         }
+        self.finish();
+    }
+    /// The same for a board without a thread, until this moment. Returns when it wants to go on, `None` when it has ended.
+    fn turn(&mut self, inbox: &Receiver<Order>, until: Instant) -> Option<Duration> {
+        loop {
+            match inbox.try_recv() {
+                Ok(order) => self.take_all(order, inbox),
+                Err(TryRecvError::Disconnected) => self.ending = true,
+                Err(TryRecvError::Empty) => {}
+            }
+            if self.ending {
+                self.finish();
+                return None;
+            }
+            let wait = self.wait();
+            if !wait.is_zero() {
+                return Some(wait);
+            }
+            self.go_on();
+            if Instant::now() >= until {
+                return Some(Duration::ZERO);
+            }
+        }
+    }
+
+    /// Somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway.
+    fn is_in_a_hurry(&self) -> bool {
+        !self.running && !self.waiting.is_empty()
+    }
+    /// How long nothing is to be done unless an order comes.
+    fn wait(&mut self) -> Duration {
+        let hurry = self.is_in_a_hurry();
+        // a program that has the board plugged in sets the pace itself
+        let has_program = self.world.has_program();
+        match (self.running || hurry, self.world.speed) {
+            (false, _) if self.world.cables.is_some() => IDLE_WITH_CABLES,
+            (false, _) => IDLE,
+            (true, Some(speed)) if !hurry && !has_program => self.pace.until_due(self.world.now(), speed),
+            (true, _) => Duration::ZERO,
+        }
+    }
+    /// Carries out this order and all that have come after it.
+    fn take_all(&mut self, order: Order, inbox: &Receiver<Order>) {
+        self.take(order);
+        while let Ok(order) = inbox.try_recv() {
+            self.take(order);
+        }
+        self.world.keep(false);
+        self.publish();
+    }
+    /// What there is to do without an order.
+    fn go_on(&mut self) {
+        if self.running || self.is_in_a_hurry() {
+            self.pass_time();
+            self.world.keep(false);
+            if self.last_publish.elapsed() >= PUBLISH_EVERY || !self.answers.is_empty() {
+                self.publish();
+            }
+        } else if self.world.cables.is_some() {
+            self.world.attend();
+            if self.last_publish.elapsed() >= IDLE {
+                self.publish();
+            }
+        }
+    }
+    fn finish(&mut self) {
+        // whoever sees that it has ended finds everything on the disk, and can open the project
+        self.world.keep_now();
+        self.world.keeper = None;
         self.ended = true;
         for (_, reply) in self.waiting.drain(..) {
             let _ = reply.send(Err(GONE.into()));
@@ -232,7 +349,7 @@ impl Runner {
 
     fn pass_time(&mut self) {
         let now = self.world.now();
-        self.world.real_time = self.running && self.speed.is_some();
+        self.world.real_time = self.running && self.world.speed.is_some();
         let nearest = self.waiting.iter().map(|(wait, _)| wait.until.saturating_sub(now).max(1)).min();
         self.world.advance(nearest.unwrap_or(Ns::MAX));
         self.pace.ran(self.world.now());
@@ -291,7 +408,7 @@ impl Runner {
                 }
             }
             Order::Detach { client } => self.world.terminals.detach(client),
-            Order::End => self.ended = true,
+            Order::End => self.ending = true,
         }
     }
 
@@ -301,16 +418,17 @@ impl Runner {
             "run" if args.number("seconds").is_none() => self.running = true,
             "pause" => self.running = false,
             "speed" => match args.value("to") {
-                Some(Value::String(word)) if word == "max" => self.speed = None,
+                Some(Value::String(word)) if word == "max" => self.world.speed = None,
                 Some(value) if value.as_f64().is_some_and(|speed| speed > 0.0 && speed.is_finite()) => {
-                    self.speed = value.as_f64();
+                    self.world.speed = value.as_f64();
                 }
                 _ => return Some(Err("speed is \"max\", or how many simulated seconds pass per second, like 1 or 0.1".into())),
             },
             _ => return None,
         }
+        self.world.speed_is_chosen |= name == "speed";
         self.pace = Pace::new(self.world.now());
-        let speed = self.speed.map_or(json!("max"), |speed| json!(speed));
+        let speed = self.world.speed.map_or(json!("max"), |speed| json!(speed));
         Some(Ok(json!({ "running": self.running, "speed": speed, "time": seconds(self.world.now()) })))
     }
 
@@ -336,13 +454,13 @@ impl Runner {
             generation: self.generation,
             now: world.now(),
             running: self.running,
-            speed: self.speed,
+            speed: world.speed,
             ratio: self.pace.ratio,
             trouble: world.trouble.clone(),
             spec: self.spec.clone(),
             drawn: self.drawn.clone(),
             describe,
-            status: world.machine.status(),
+            status: world.status(),
             terminals: world.ports(),
             screens: self.screens.clone(),
             ended: self.ended,

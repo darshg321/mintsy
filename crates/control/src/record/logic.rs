@@ -3,7 +3,7 @@ use super::vcd::VcdWriter;
 use super::waveform::{Decoder, Edge, Note};
 use board::{BoardSpec, Level, Ns, TraceEvent};
 use serde_json::{Value, json};
-use std::fs::File;
+use host::fs::File;
 use std::io::BufWriter;
 use std::path::Path;
 
@@ -39,7 +39,8 @@ impl Logic {
     }
 
     /// Ends the recording. `full` adds every edge and byte.
-    pub fn finish(mut self, full: bool, file: Option<&Path>) -> Result<Value, String> {
+    /// The result as it was asked for, and all of it.
+    pub fn finish(mut self, full: bool, file: Option<&Path>) -> Result<(Value, Value), String> {
         self.decoder.flush(Ns::MAX);
         let waves = &mut self.decoder.waves;
         waves.edges.sort_by_key(|edge| edge.ns); // stable: edges at the same time keep their order
@@ -47,12 +48,15 @@ impl Logic {
         if let Some(path) = file {
             self.write(path).map_err(|error| format!("{}: {error}", path.display()))?;
         }
-        let rows: Vec<Value> = self.nets.iter().map(|(net, name, first)| self.row(*net, name, *first, full)).collect();
-        let mut result = json!({ "start": self.start, "nanoseconds": self.end - self.start, "nets": rows });
-        if let Some(path) = file {
-            result["file"] = json!(path);
-        }
-        Ok(result)
+        let result = |full: bool| {
+            let rows: Vec<Value> = self.nets.iter().map(|(net, name, first)| self.row(*net, name, *first, full)).collect();
+            let mut result = json!({ "start": self.start, "nanoseconds": self.end - self.start, "nets": rows });
+            if let Some(path) = file {
+                result["file"] = json!(path);
+            }
+            result
+        };
+        Ok((result(full), result(true)))
     }
 
     fn write(&self, path: &Path) -> std::io::Result<()> {

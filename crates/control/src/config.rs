@@ -5,7 +5,7 @@ use crate::args::Args;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
-use std::time::SystemTime;
+use host::time::SystemTime;
 
 /// What a setting can be.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -138,7 +138,7 @@ impl Config {
         let Some(file) = &self.file else { return };
         self.saved = when(file);
         self.trouble = None;
-        let text = match std::fs::read_to_string(file) {
+        let text = match host::fs::read_to_string(file) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => {
@@ -174,11 +174,11 @@ impl Config {
         let text = toml::to_string_pretty(&tables).map_err(|error| error.to_string())?;
         let text =
             format!("# Settings of boardsim. `boardsim config` lists all of them; what is not here is as usual.\n\n{text}");
-        let draft = file.with_extension(format!("{}.new", std::process::id()));
+        let draft = file.with_extension(format!("{}.new", host::process_id()));
         let folder = file.parent().unwrap_or(Path::new("."));
-        let written = std::fs::create_dir_all(folder)
-            .and_then(|()| std::fs::write(&draft, text))
-            .and_then(|()| std::fs::rename(&draft, file));
+        let written = host::fs::create_dir_all(folder)
+            .and_then(|()| host::fs::write(&draft, text))
+            .and_then(|()| host::fs::rename(&draft, file));
         written.map_err(|error| format!("{}: {error}", file.display()))
     }
 
@@ -253,7 +253,7 @@ fn unknown(key: &str) -> String {
 
 /// When the file was saved, `None` if there is none.
 fn when(file: &Path) -> Option<SystemTime> {
-    std::fs::metadata(file).and_then(|meta| meta.modified()).ok()
+    host::fs::metadata(file).and_then(|meta| meta.modified()).ok()
 }
 
 // ---- the settings of this program ------------------------------------------------------------------------------------------
@@ -262,7 +262,7 @@ static FILE: OnceLock<PathBuf> = OnceLock::new();
 /// `$XDG_CONFIG_HOME/boardsim/settings.toml`
 pub fn usual_file() -> Option<PathBuf> {
     let set = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
-    Some(set.or_else(|| Some(std::env::home_dir()?.join(".config")))?.join("boardsim/settings.toml"))
+    Some(set.or_else(|| Some(host::home_dir()?.join(".config")))?.join("boardsim/settings.toml"))
 }
 /// Once, by the main of a program that somebody uses. Without it everything is as usual: tests must not depend on who runs them.
 pub fn use_file(file: PathBuf) {

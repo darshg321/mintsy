@@ -1,6 +1,7 @@
 //! A tree of files in memory, with the functions of `std::fs` that this program uses. One tree for the whole program, as there
 //! is one on a computer. It notes what was written, so that somebody can carry it to a place that lasts.
 use std::borrow::Cow;
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsString;
 use std::io::{Error, ErrorKind, Read, Result, Seek, SeekFrom, Write};
@@ -25,6 +26,8 @@ struct Contents {
     /// By number. What is missing, or missing at the end of one, is zero.
     pieces: BTreeMap<u32, Bytes>,
     saved: SystemTime,
+    /// Held by an open file.
+    locked: bool,
 }
 type Shared = Arc<Mutex<Contents>>;
 
@@ -40,7 +43,7 @@ impl Contents {
             Cow::Owned(bytes) if bytes.len() <= PIECE => vec![Cow::Owned(bytes)],
             Cow::Owned(bytes) => bytes.chunks(PIECE).map(|piece| Cow::Owned(piece.to_vec())).collect(),
         };
-        Self { length, pieces: (0..).zip(pieces).collect(), saved }
+        Self { length, pieces: (0..).zip(pieces).collect(), saved, locked: false }
     }
     /// Up to the end of the file; the number of bytes that were there.
     fn read(&self, at: u64, into: &mut [u8]) -> usize {
@@ -212,6 +215,15 @@ pub fn write(path: impl AsRef<Path>, contents: impl AsRef<[u8]>) -> Result<()> {
 pub fn create_dir_all(path: impl AsRef<Path>) -> Result<()> {
     tree().folder(&plain(path.as_ref()))
 }
+pub fn create_dir(path: impl AsRef<Path>) -> Result<()> {
+    let path = plain(path.as_ref());
+    let mut tree = tree();
+    tree.has_place(&path)?;
+    if tree.entries.contains_key(&path) {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    tree.folder(&path)
+}
 pub fn copy(from: impl AsRef<Path>, to: impl AsRef<Path>) -> Result<u64> {
     let bytes = read(from)?;
     write(to, &bytes)?;
@@ -254,6 +266,13 @@ pub fn remove_file(path: impl AsRef<Path>) -> Result<()> {
     }
     Ok(())
 }
+/// Only an empty one.
+pub fn remove_dir(path: impl AsRef<Path>) -> Result<()> {
+    if read_dir(&path)?.next().is_some() {
+        return Err(ErrorKind::DirectoryNotEmpty.into());
+    }
+    remove_dir_all(path)
+}
 pub fn remove_dir_all(path: impl AsRef<Path>) -> Result<()> {
     let path = plain(path.as_ref());
     let mut tree = tree();
@@ -273,6 +292,14 @@ pub fn is_file(path: impl AsRef<Path>) -> bool {
 pub fn is_dir(path: impl AsRef<Path>) -> bool {
     metadata(path).is_ok_and(|meta| meta.is_dir())
 }
+/// There are no links here.
+pub fn symlink_metadata(path: impl AsRef<Path>) -> Result<Metadata> {
+    metadata(path)
+}
+/// What it takes, without the holes.
+pub fn space(about: &Metadata) -> u64 {
+    about.space
+}
 /// There are no links here, so this is `absolute` for what exists.
 pub fn canonicalize(path: impl AsRef<Path>) -> Result<PathBuf> {
     let path = plain(path.as_ref());
@@ -288,6 +315,7 @@ pub fn absolute(path: impl AsRef<Path>) -> Result<PathBuf> {
 #[derive(Debug, Clone)]
 pub struct Metadata {
     size: Option<u64>,
+    space: u64,
     saved: SystemTime,
 }
 #[derive(Debug, Clone, Copy)]
@@ -320,18 +348,18 @@ impl Metadata {
 }
 
 fn about(contents: &Contents) -> Metadata {
-    Metadata { size: Some(contents.length), saved: contents.saved }
+    Metadata { size: Some(contents.length), space: contents.pieces.values().map(|piece| piece.len() as u64).sum(), saved: contents.saved }
 }
 
 pub fn metadata(path: impl AsRef<Path>) -> Result<Metadata> {
     let path = plain(path.as_ref());
     if path.parent().is_none() {
-        return Ok(Metadata { size: None, saved: SystemTime::UNIX_EPOCH });
+        return Ok(Metadata { size: None, space: 0, saved: SystemTime::UNIX_EPOCH });
     }
     let tree = tree();
     Ok(match tree.find(&path)? {
         Node::File(contents) => about(&lock(contents)),
-        Node::Folder(saved) => Metadata { size: None, saved: *saved },
+        Node::Folder(saved) => Metadata { size: None, space: 0, saved: *saved },
     })
 }
 
@@ -378,15 +406,56 @@ pub struct File {
     path: PathBuf,
     contents: Shared,
     at: u64,
+    appends: bool,
+    /// Whether this one holds the lock.
+    holds: Cell<bool>,
+}
+/// Why a file could not be locked.
+#[derive(Debug)]
+pub enum TryLockError {
+    WouldBlock,
+    Error(Error),
+}
+impl Drop for File {
+    fn drop(&mut self) {
+        if self.holds.get() {
+            lock(&self.contents).locked = false;
+        }
+    }
 }
 impl File {
+    fn new(path: PathBuf, contents: Shared) -> Self {
+        Self { path, contents, at: 0, appends: false, holds: Cell::new(false) }
+    }
+    pub fn options() -> OpenOptions {
+        OpenOptions::new()
+    }
+    pub fn try_lock(&self) -> std::result::Result<(), TryLockError> {
+        let mut contents = lock(&self.contents);
+        if contents.locked && !self.holds.get() {
+            return Err(TryLockError::WouldBlock);
+        }
+        contents.locked = true;
+        self.holds.set(true);
+        Ok(())
+    }
+    /// Only the program itself has this file, so nobody who reads does so at the same time as another.
+    pub fn try_lock_shared(&self) -> std::result::Result<(), TryLockError> {
+        self.try_lock()
+    }
+    /// Nobody else could let go of it meanwhile, so there is nothing to wait for.
+    pub fn lock(&self) -> Result<()> {
+        self.try_lock().map_err(|_| ErrorKind::WouldBlock.into())
+    }
     pub fn create(path: impl AsRef<Path>) -> Result<Self> {
         let path = plain(path.as_ref());
-        Ok(Self { contents: tree().create(&path)?, path, at: 0 })
+        let contents = tree().create(&path)?;
+        Ok(Self::new(path, contents))
     }
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let path = plain(path.as_ref());
-        Ok(Self { contents: tree().file(&path)?.clone(), path, at: 0 })
+        let contents = tree().file(&path)?.clone();
+        Ok(Self::new(path, contents))
     }
     pub fn metadata(&self) -> Result<Metadata> {
         Ok(about(&lock(&self.contents)))
@@ -415,6 +484,9 @@ impl std::fmt::Debug for File {
 }
 impl Write for File {
     fn write(&mut self, bytes: &[u8]) -> Result<usize> {
+        if self.appends {
+            self.at = lock(&self.contents).length;
+        }
         let pieces = lock(&self.contents).write(self.at, bytes);
         self.at += bytes.len() as u64;
         self.note(|news| news.pieces.extend(pieces));
@@ -448,6 +520,7 @@ impl Seek for File {
 pub struct OpenOptions {
     create: bool,
     truncate: bool,
+    append: bool,
 }
 impl OpenOptions {
     pub fn new() -> Self {
@@ -459,6 +532,10 @@ impl OpenOptions {
     pub fn write(&mut self, _: bool) -> &mut Self {
         self
     }
+    pub fn append(&mut self, append: bool) -> &mut Self {
+        self.append = append;
+        self
+    }
     pub fn create(&mut self, create: bool) -> &mut Self {
         self.create = create;
         self
@@ -468,11 +545,15 @@ impl OpenOptions {
         self
     }
     pub fn open(&self, path: impl AsRef<Path>) -> Result<File> {
-        match File::open(&path) {
+        let opened = match File::open(&path) {
             Ok(file) if self.truncate => file.set_len(0).map(|()| file),
             Err(error) if self.create && error.kind() == ErrorKind::NotFound => File::create(path),
             opened => opened,
-        }
+        };
+        opened.map(|mut file| {
+            file.appends = self.append;
+            file
+        })
     }
 }
 
