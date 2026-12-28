@@ -8,6 +8,8 @@ const TICKINT: u32 = 1 << 1;
 const CLKSOURCE: u32 = 1 << 2;
 const COUNTFLAG: u32 = 1 << 16;
 const MASK: u32 = 0xFF_FFFF;
+/// CALIB of STM32F4: 18750 ticks of HCLK/8 at 150 MHz are 1 ms (RM0090, 10.1.3).
+const CALIBRATION: u32 = 18_750;
 
 #[derive(Debug, Clone)]
 pub(crate) struct SysTick {
@@ -19,11 +21,26 @@ pub(crate) struct SysTick {
     top: u32,
     /// Cycle at which the counter reaches zero while running; `Cycles::MAX` when that never happens.
     zero_at: Cycles,
+    /// Cycles per tick of the external reference.
+    reference: Cycles,
+    calibration: u32,
 }
 
 impl SysTick {
     pub const fn new() -> Self {
-        Self { control: 0, reload: 0, value: 0, top: 0, zero_at: Cycles::MAX }
+        Self { control: 0, reload: 0, value: 0, top: 0, zero_at: Cycles::MAX, reference: 8, calibration: CALIBRATION }
+    }
+
+    pub fn set_reference(&mut self, reference: Cycles, calibration: u32, now: Cycles) {
+        self.calibration = calibration;
+        if reference == self.reference {
+            return;
+        }
+        let was = self.current(now);
+        self.reference = reference.max(1);
+        if self.running() && self.control & CLKSOURCE == 0 && self.zero_at != Cycles::MAX {
+            self.zero_at = now + u64::from(was.max(1)) * self.reference;
+        }
     }
 
     fn running(&self) -> bool {
@@ -31,7 +48,7 @@ impl SysTick {
     }
 
     fn divider(&self) -> u64 {
-        if self.control & CLKSOURCE != 0 { 1 } else { 8 }
+        if self.control & CLKSOURCE != 0 { 1 } else { self.reference }
     }
 
     fn period(&self) -> u64 {
@@ -90,8 +107,7 @@ impl SysTick {
             }
             4 => self.reload,
             8 => self.current(now),
-            // CALIB: 18750 ticks of HCLK/8 at 150 MHz are 1 ms (RM0090, 10.1.3)
-            12 => 18_750,
+            12 => self.calibration,
             _ => 0,
         }
     }
