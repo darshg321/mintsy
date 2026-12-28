@@ -5,6 +5,11 @@ import { program, put_board } from "./common.mjs";
 
 const [ms, board, out] = process.argv.slice(2);
 new program.Simulation(); // puts the library into its memory
-const [sum, ready, took, text] = program.trial(put_board(board), Number(ms));
-console.log(`${sum} ready ${Number(ready).toFixed(3)} s, ran ${Number(took).toFixed(3)} s`);
+/** Seconds that this thread has worked: other programs disturb that less than time on the wall. */
+const worked = () => Number(fs.readFileSync("/proc/thread-self/schedstat", "utf8").split(" ")[0]) / 1e9;
+const file = put_board(board);
+program.trial(file, 200); // the browser compiles it once more, for speed, while it runs
+const before = worked();
+const [sum, ready, , text] = program.trial(file, Number(ms));
+console.log(`${sum} ready ${Number(ready).toFixed(3)} s, ran ${(worked() - before - Number(ready)).toFixed(3)} s`);
 if (out) fs.writeFileSync(out, text);
