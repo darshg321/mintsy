@@ -778,3 +778,14 @@ fn a_fight_with_a_clear_winner_is_a_conflict_too() {
     assert_eq!(fabric.level(own), Level::Low);
     assert_eq!(codes(&fabric), ["conflict U1 U2 /A"]);
 }
+
+/// Two chips on one wire with a jumper in it: one fight, told once.
+#[test]
+fn a_fight_through_a_jumper_is_one_conflict() {
+    let mut fabric = board(&["U1 MCU GND=GND PA0=/A", "R1 Resistor 1=/A 2=/B ohms:0.01", "U2 Listener RX=/X TX=/B"]);
+    let [own, other] = [pin(&fabric, "PA0"), fabric.pin_of(fabric.part("U2").expect("U2"), "TX").expect("TX")];
+    fabric.drive(own, 0.0, 30.0);
+    fabric.drive(other, 3.3, 40.0);
+    fabric.advance_to(1_000_000);
+    assert_eq!(codes(&fabric), ["conflict U1 U2 /A"], "{:#?}", fabric.findings());
+}
