@@ -533,7 +533,9 @@ mod tests {
     fn sheets() -> (Board, Arc<Drawn>, Sheets) {
         let file = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kicad/tests/files/look/look.kicad_sch");
         let drawn = Arc::new(Drawn::new(&kicad::draw_schematic(&file, None).unwrap()));
-        let board = Board { name: "look".into(), schematic: Some(drawn.clone()), ..Board::default() };
+        let mut board = Board::default();
+        board.name = "look".into();
+        board.schematic = Some(drawn.clone());
         let mut sheets = Sheets::default();
         sheets.follow(&board, &drawn);
         (board, drawn, sheets)
