@@ -2,7 +2,7 @@
 //!
 //! The model is given a pressure and a temperature and looks for the raw ADC words that Bosch's own compensation
 //! formula turns back into them, so the firmware's maths is exercised for real.
-use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -355,8 +355,12 @@ impl Bmp280 {
     }
 
     fn read_next(&mut self, now: Ns) -> u8 {
+        let value = self.peek(now);
+        self.address = self.address.wrapping_add(1);
+        value
+    }
+    fn peek(&self, now: Ns) -> u8 {
         let address = self.address;
-        self.address = address.wrapping_add(1);
         match address {
             0x88..=0x9F => {
                 let word = TRIM[usize::from(address - 0x88) / 2] as u16;
@@ -513,17 +517,20 @@ impl SpiTarget for Bmp280 {
                 self.begin(mosi | 0x80); // 5.3: bit 7 of the address is replaced by read/write
                 self.phase = if mosi & 0x80 != 0 { Phase::Read } else { Phase::Write };
             }
-            Phase::Read => {
-                let value = self.read_next(ctx.now());
-                // spi3w_en moves the answer to SDI and leaves SDO floating
-                return if self.config & 1 == 0 { value } else { 0xFF };
-            }
+            Phase::Read => return self.read_next(ctx.now()),
             Phase::Write => {
                 self.phase = Phase::Address; // register and data alternate
                 self.write_register(ctx, mosi);
             }
         }
         0xFF
+    }
+    fn next_out(&self, ctx: &Ctx) -> u8 {
+        if self.ready && self.phase == Phase::Read { self.peek(ctx.now()) } else { 0xFF }
+    }
+    /// `spi3w_en` moves the answer to SDI and leaves SDO floating.
+    fn lanes(&self) -> Lanes {
+        Lanes { count: 1, reads: self.config & 1 == 0 || self.phase != Phase::Read }
     }
 }
 

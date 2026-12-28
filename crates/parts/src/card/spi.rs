@@ -400,7 +400,7 @@ impl SpiTarget for SdCard {
         }
         out
     }
-    fn next_out(&self) -> u8 {
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
         if self.alive() { self.next } else { 0xFF }
     }
 }

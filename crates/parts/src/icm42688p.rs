@@ -7,7 +7,7 @@ mod interrupts;
 mod registers;
 
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ctx, I2cTarget, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use board::{Ctx, I2cTarget, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use fifo::{Fifo, Layout, Packet, Stored};
 use interrupts::IntLine;
 use library::Figures;
@@ -673,10 +673,7 @@ impl SpiTarget for Icm42688p {
             return 0xFF;
         }
         match self.phase {
-            Phase::Read => {
-                let value = self.read_next(ctx);
-                return if self.sdo_drives { value } else { 0xFF };
-            }
+            Phase::Read => return self.read_next(ctx),
             Phase::Address => {
                 if !self.ready {
                     self.too_early(ctx);
@@ -691,6 +688,21 @@ impl SpiTarget for Icm42688p {
             Phase::Written => {}
         }
         0xFF
+    }
+    fn next_out(&self, _ctx: &Ctx) -> u8 {
+        if self.spi_off || self.phase != Phase::Read {
+            0xFF
+        } else if !self.ready {
+            0
+        } else if self.bank == 0 && self.address == FIFO_DATA {
+            self.fifo.peek()
+        } else {
+            self.banks[self.bank][usize::from(self.address)]
+        }
+    }
+    /// Three-wire mode (15.17) answers on SDI.
+    fn lanes(&self) -> Lanes {
+        Lanes { count: 1, reads: self.sdo_drives || self.spi_off || self.phase != Phase::Read }
     }
 }
 
