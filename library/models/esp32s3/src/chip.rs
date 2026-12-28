@@ -35,7 +35,7 @@ const VDD_DEAD: f64 = 2.3;
 /// Reset release and reset voltage of `CHIP_PU` as shares of the supply, datasheet table 5-4.
 const ENABLE_HIGH: f64 = 0.75;
 const ENABLE_LOW: f64 = 0.25;
-/// `CHIP_PU` has to wait 50 us for the supply (datasheet table 2-9); start-up of the crystal and the ROM comes on top.
+/// `CHIP_PU` has to wait 50 us for the supply (datasheet table 2-13, page 30); start-up of the crystal and the ROM comes on top.
 const STABLE: Ns = 50_000;
 /// Resistor the datasheets recommend at the enable pin, with 1 uF. Only its delay is computed with it.
 const ENABLE_OHMS: f64 = 10e3;
@@ -515,6 +515,11 @@ fn parse_mac(text: &str) -> Option<[u8; 6]> {
 impl Processor for Esp32s3 {
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
         self.with(board, |chip| chip.run(until))
+    }
+
+    /// A chip without flash inside starts from one on the board, which keeps its own contents.
+    fn flash(&mut self) -> Option<&[u8]> {
+        (self.variant.flash_mb != 0).then(|| self.mem.block(self.soc.blocks.flash))
     }
 
     fn status(&self) -> Value {

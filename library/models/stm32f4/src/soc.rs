@@ -181,7 +181,7 @@ pub struct Soc {
     pub(crate) is_stalled: bool,
     pub(crate) clock: Clock,
     pub(crate) events: Events,
-    pub(crate) irq: [u32; 3],
+    pub(crate) irq: [u32; 4],
     pub(crate) gpio: Gpio,
     pub(crate) exti: Exti,
     pub(crate) rcc: Rcc,
@@ -223,7 +223,7 @@ impl Soc {
             is_stalled: false,
             clock: Clock::new(HSI_HZ),
             events: Events::new(),
-            irq: [0; 3],
+            irq: [0; 4],
             gpio,
             exti: Exti::default(),
             rcc,
@@ -254,7 +254,7 @@ impl Soc {
         self.now = now;
         self.events = Events::new();
         self.board_event = None;
-        self.irq = [0; 3];
+        self.irq = [0; 4];
         for n in 0..3 {
             self.reset_unit(mem, Unit::Spi(n));
             self.reset_unit(mem, Unit::I2c(n));
@@ -682,7 +682,7 @@ impl Bus for Soc {
     }
 
     #[inline]
-    fn irq_lines(&self) -> [u32; 3] {
+    fn irq_lines(&self) -> [u32; 4] {
         self.irq
     }
 }

@@ -10,13 +10,68 @@ struct LdoPins {
     good: Option<PinId>,
 }
 
+/// The pin that switches a regulator on.
+struct Enable {
+    /// On for sure from here, off for sure up to there. What is in between counts as off.
+    on_volts: f64,
+    off_volts: f64,
+    /// State when the pin is not connected.
+    floating_on: bool,
+    /// On while the pin is low, as the ON/OFF of the LM2596.
+    low: bool,
+    /// Voltage that destroys it.
+    most: f64,
+}
+
+impl Enable {
+    fn new(spec: &PartSpec, [off_volts, on_volts]: [f64; 2], floating_on: bool, most: f64) -> Self {
+        let flag = |key: &str| spec.params.get(key).and_then(Value::as_bool);
+        let on_volts = spec.param_f64("enable_volts", on_volts);
+        Self {
+            on_volts,
+            off_volts: spec.param_f64("disable_volts", off_volts.min(on_volts)),
+            floating_on: flag("en_float").unwrap_or(floating_on),
+            low: flag("en_low").unwrap_or(false),
+            most: spec.param_f64("en_abs", most),
+        }
+    }
+    fn is_on(&self, ctx: &Ctx, pin: Option<PinId>) -> bool {
+        pin.is_none_or(|pin| ctx.volts(pin).map_or(self.floating_on, |volts| (volts >= self.on_volts) != self.low))
+    }
+    /// With power at the input: what keeps the regulator off without anybody having meant it.
+    fn check(&self, ctx: &mut Ctx, pin: Option<PinId>) {
+        let Some(pin) = pin else { return };
+        let name = ctx.reference();
+        match ctx.volts(pin) {
+            None if !self.floating_on && ctx.pins_connected(pin) == 0 => {
+                ctx.report(Severity::Warning, Kind::Power, &[&name], || {
+                    format!("{name} stays off: its enable pin is not connected, and nothing inside pulls it up")
+                });
+            }
+            Some(volts) if volts > self.off_volts && volts < self.on_volts => {
+                let (high, low) = (self.on_volts, self.off_volts);
+                let (above, below) = if self.low { ("off", "on") } else { ("on", "off") };
+                ctx.report(Severity::Warning, Kind::Level, &[&name], || {
+                    format!(
+                        "{name} has {volts:.2} V on its enable pin: it is only sure to be {above} above {high:.1} V and {below} \
+                         below {low:.1} V, so some boards will start and others not"
+                    )
+                });
+            }
+            _ => {}
+        }
+    }
+}
+
 pub(crate) struct Ldo {
     volts: f64,
     dropout: f64,
     vin_min: f64,
-    vin_max: f64,
-    /// State of an enable pin that is not connected.
-    floating_on: bool,
+    /// Voltage that destroys the input.
+    vin_abs: f64,
+    enable: Enable,
+    /// Resistance to ground at the output while it is off, 0 if there is none.
+    discharge_ohms: f64,
     trip_amps: f64,
     /// What it takes for itself.
     own_amps: f64,
@@ -27,20 +82,19 @@ pub(crate) struct Ldo {
     amps: f64,
 }
 
-/// LP5912 datasheet 7.5: guaranteed on above 1.3 V, guaranteed off below 0.3 V.
-const ENABLE_VOLTS: f64 = 1.3;
-const DISABLE_VOLTS: f64 = 0.3;
-
 impl Ldo {
     pub fn new(spec: &PartSpec) -> Self {
-        // Defaults from the LP5912 datasheet: 1.6 to 6.5 V in, 180 mV dropout at 500 mA, enable pulled down inside
-        // (3 MOhm), current limit 900 mA, 100 ohm output discharge when off.
+        // Defaults from the LP5912 datasheet, sections 7.1 to 7.5: 1.6 to 6.5 V in and 0.5 V more until it breaks, at most
+        // 180 mV dropout at 500 mA and 3.3 V, on above 1.3 V and off below 0.3 V, enable pulled down inside (3 MOhm), current limit
+        // 900 mA.
+        let vin_abs = spec.param_f64("vin_abs", spec.param_f64("vin_max", 6.5) + 0.5);
         Self {
             volts: spec.param_f64("volts", 3.3),
             dropout: spec.param_f64("dropout", 0.18),
             vin_min: spec.param_f64("vin_min", 1.6),
-            vin_max: spec.param_f64("vin_max", 6.5),
-            floating_on: spec.params.get("en_float").and_then(Value::as_bool).unwrap_or(false),
+            vin_abs,
+            enable: Enable::new(spec, [0.3, 1.3], false, vin_abs),
+            discharge_ohms: spec.param_f64("discharge_ohms", 0.0),
             trip_amps: spec.param_f64("amps_max", 0.9),
             own_amps: spec.param_f64("quiescent_ua", 0.0) / 1e6,
             wiring: None,
@@ -60,9 +114,9 @@ impl Part for Ldo {
             return;
         };
         let (enable, good) = (ctx.soldered_pin("EN"), ctx.soldered_pin("PG"));
-        // absolute maximum is half a volt above the recommended range on the LP5912 (7 V)
-        for pin in [Some(input), enable].into_iter().flatten() {
-            ctx.limit_volts(pin, -0.3, self.vin_max + 0.5);
+        ctx.limit_volts(input, -0.3, self.vin_abs);
+        if let Some(enable) = enable {
+            ctx.limit_volts(enable, -0.3, self.enable.most);
         }
         ctx.limit_amps(output, f64::INFINITY); // `Output` has its own limit
         let output = Output::new(output, 0.02, self.trip_amps, false);
@@ -74,10 +128,10 @@ impl Part for Ldo {
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
-        self.enabled = pins.enable.is_none_or(|pin| ctx.volts(pin).map_or(self.floating_on, |v| v >= ENABLE_VOLTS));
+        self.enabled = self.enable.is_on(ctx, pins.enable);
         let supplied = self.vin.filter(|v| *v >= self.vin_min);
         self.target = supplied.filter(|_| self.enabled).map(|v| self.volts.min(v - self.dropout)).filter(|v| *v > 0.0);
-        output.discharge = supplied.map(|_| 100.0);
+        output.discharge = supplied.map(|_| self.discharge_ohms).filter(|ohms| *ohms > 0.0);
         output.settle(ctx, self.target);
         self.amps = output.amps(ctx);
         ctx.pass_on(pins.input, if self.target.is_some() { self.amps + self.own_amps } else { 0.0 });
@@ -98,15 +152,8 @@ impl Part for Ldo {
     fn check(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &self.wiring else { return };
         output.check(ctx, self.volts, pins.input);
-        let enable = pins.enable.and_then(|pin| ctx.volts(pin)).filter(|v| *v > DISABLE_VOLTS && *v < ENABLE_VOLTS);
-        if let (Some(volts), Some(_)) = (enable, self.vin.filter(|v| *v >= self.vin_min)) {
-            let name = ctx.reference();
-            ctx.report(Severity::Warning, Kind::Level, &[&name], || {
-                format!(
-                    "{name} has {volts:.2} V on its enable pin: it is only sure to be on above {ENABLE_VOLTS:.1} V and off below \
-                     {DISABLE_VOLTS:.1} V, so some boards will start and others not"
-                )
-            });
+        if self.vin.is_some_and(|vin| vin >= self.vin_min) {
+            self.enable.check(ctx, pins.enable);
         }
         if let (Some(vin), Some(target)) = (self.vin, self.target)
             && target < self.volts - 0.01
@@ -136,13 +183,23 @@ struct BuckPins {
 pub(crate) struct Buck {
     vref: f64,
     vin_min: f64,
-    vin_max: f64,
+    /// Once it runs it goes on until the input is this much lower.
+    uvlo_hysteresis: f64,
+    /// Voltages that destroy the input and the feedback pin.
+    vin_abs: f64,
+    fb_abs: f64,
+    enable: Enable,
     /// Input the maker asks for: at least this, and at least `ratio_min` times the output.
     vin_rated: f64,
     ratio_min: f64,
     /// Output range.
     vout: (f64, f64),
     trip_amps: f64,
+    /// Highest output as a share of the input.
+    duty_max: f64,
+    efficiency: f64,
+    /// What it takes for itself.
+    own_amps: f64,
     wiring: Option<(BuckPins, Output)>,
     /// Undervoltage lockout and enable both have hysteresis.
     running: bool,
@@ -152,22 +209,21 @@ pub(crate) struct Buck {
     input_amps: f64,
 }
 
-/// TPSM84209 datasheet 6.5: enable threshold 1.21 V rising, UVLO hysteresis 0.5 V (7.3.3).
-const BUCK_ENABLE_VOLTS: f64 = 1.21;
-const UVLO_HYSTERESIS: f64 = 0.5;
-/// Least input per output volt at which it still regulates with a light load (figure 27: 5.0 V out from 5.4 V).
-const DROPOUT_RATIO: f64 = 1.08;
-
 impl Buck {
     pub fn new(spec: &PartSpec) -> Self {
-        // Defaults from the TPSM84209 datasheet; 4.8 A is its overcurrent threshold. Ranges that differ from chip to
+        // Defaults from the TPSM84209 datasheet, sections 6.1 to 6.5: starts at 4.1 V and stops 0.5 V lower, 30 V and 7 V at
+        // EN and FB destroy it, 4.8 A is its overcurrent threshold, on from 1.21 V and by itself when EN is open (7.3.8), 5.0 V
+        // out from 5.4 V in at 2 A (figure 27), 91.7 percent efficient from 12 V to 5 V at 1 A. Ranges that differ from chip to
         // chip are only assumed for the module, bare chips have to state them.
         let module = spec.model == "Buck";
         let vin_min = spec.param_f64("vin_min", 4.1);
         Self {
             vref: spec.param_f64("vref", 0.596),
             vin_min,
-            vin_max: spec.param_f64("vin_max", 28.0),
+            uvlo_hysteresis: spec.param_f64("uvlo_hysteresis", 0.5),
+            vin_abs: spec.param_f64("vin_abs", spec.param_f64("vin_max", 28.0) + 2.0),
+            fb_abs: spec.param_f64("fb_abs", 7.0),
+            enable: Enable::new(spec, [1.21, 1.21], true, 7.0),
             vin_rated: spec.param_f64("vin_rated", if module { 4.5 } else { vin_min }),
             ratio_min: spec.param_f64("ratio_min", if module { 1.3 } else { 1.0 }).max(1.0),
             vout: (
@@ -175,6 +231,9 @@ impl Buck {
                 spec.param_f64("vout_max", if module { 6.0 } else { f64::INFINITY }),
             ),
             trip_amps: spec.param_f64("amps_max", 4.8),
+            duty_max: spec.param_f64("duty_max", 5.0 / 5.4),
+            efficiency: spec.param_f64("efficiency", 0.9).clamp(0.1, 1.0),
+            own_amps: spec.param_f64("quiescent_ua", 0.0) / 1e6,
             wiring: None,
             running: false,
             vin: None,
@@ -185,7 +244,7 @@ impl Buck {
     }
     /// The loop asks for everything there is.
     fn at_the_limit(&self) -> bool {
-        let limit = self.vin.map(|v| v / DROPOUT_RATIO);
+        let limit = self.vin.map(|v| v * self.duty_max);
         self.target.zip(limit).is_some_and(|(target, limit)| target >= limit)
     }
 }
@@ -199,9 +258,11 @@ impl Part for Buck {
             return;
         };
         let (feedback, enable) = (ctx.pin("FB"), ctx.pin("EN"));
-        ctx.limit_volts(input, -0.3, self.vin_max + 2.0);
-        for pin in [feedback, enable].into_iter().flatten() {
-            ctx.limit_volts(pin, -0.3, 7.0);
+        ctx.limit_volts(input, -0.3, self.vin_abs);
+        for (pin, most) in [(feedback, self.fb_abs), (enable, self.enable.most)] {
+            if let Some(pin) = pin {
+                ctx.limit_volts(pin, -0.3, most);
+            }
         }
         ctx.limit_amps(output, f64::INFINITY);
         if self.vout.1.is_finite() {
@@ -217,12 +278,11 @@ impl Part for Buck {
     fn settle(&mut self, ctx: &mut Ctx) {
         let Some((pins, output)) = &mut self.wiring else { return };
         self.vin = ctx.volts(pins.input).zip(ctx.volts(pins.ground)).map(|(i, g)| i - g);
-        let lockout = if self.running { self.vin_min - UVLO_HYSTERESIS } else { self.vin_min };
-        // an internal pull-up switches the module on when EN is left open (7.3.8)
-        let enabled = pins.enable.and_then(|pin| ctx.volts(pin)).is_none_or(|v| v >= BUCK_ENABLE_VOLTS);
+        let lockout = if self.running { self.vin_min - self.uvlo_hysteresis } else { self.vin_min };
+        let enabled = self.enable.is_on(ctx, pins.enable);
         self.running = enabled && self.vin.is_some_and(|v| v >= lockout);
         self.target = self.vin.filter(|_| self.running).map(|vin| {
-            let limit = vin / DROPOUT_RATIO;
+            let limit = vin * self.duty_max;
             let out = ctx.volts(output.pin).unwrap_or(0.0);
             let sensed = pins.feedback.and_then(|pin| ctx.volts(pin)).unwrap_or(0.0);
             if output.mode == Mode::Tripped {
@@ -233,9 +293,9 @@ impl Part for Buck {
         });
         output.settle(ctx, self.target);
         self.amps = output.amps(ctx);
-        // 91.7 percent efficient at 12 V in, 5 V out, 1 A
         let watts = self.amps * ctx.volts(output.pin).unwrap_or(0.0);
-        self.input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / 0.9);
+        let own = if self.running { self.own_amps } else { 0.0 };
+        self.input_amps = self.vin.map_or(0.0, |vin| watts / vin.max(1.0) / self.efficiency) + own;
         ctx.pass_on(pins.input, self.input_amps);
     }
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
@@ -248,6 +308,9 @@ impl Part for Buck {
         let Some((pins, output)) = &self.wiring else { return };
         let name = ctx.reference();
         output.check(ctx, self.target.unwrap_or(0.0), pins.input);
+        if self.vin.is_some_and(|vin| vin >= self.vin_min) {
+            self.enable.check(ctx, pins.enable);
+        }
         for pad in pins.keep_free.iter().copied().filter(|p| ctx.pins_connected(*p) > 0).collect::<Vec<_>>() {
             let (label, net) = (ctx.pin_label(pad), ctx.net_name(pad));
             ctx.report(Severity::Error, Kind::Conflict, &[&name, &label], || {

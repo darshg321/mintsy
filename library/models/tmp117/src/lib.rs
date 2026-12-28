@@ -157,6 +157,12 @@ impl Tmp117 {
         (self.configuration() & AVERAGING) >> 5
     }
 
+    /// Table 7-7, page 28.
+    fn cycle_us(&self) -> f64 {
+        let cycle = pick(&self.cycles_us, (self.configuration() & CYCLE) >> 7);
+        cycle.max(pick(&self.shortest_us, self.averaging()))
+    }
+
     /// Table 7-2, page 21.
     fn find_address(&mut self, io: &mut Io) {
         let Some(pin) = self.address_pin else { return };
@@ -234,9 +240,7 @@ impl Tmp117 {
         if self.configuration() & MODE == ONE_SHOT {
             self.registers[CONFIGURATION] = self.configuration() & !MODE | SHUTDOWN; // section 7.4.3
         } else {
-            let cycle = pick(&self.cycles_us, (self.configuration() & CYCLE) >> 7);
-            let cycle = cycle.max(pick(&self.shortest_us, self.averaging())); // table 7-7
-            io.after((cycle * 1e3) as Ns, CONVERTED);
+            io.after((self.cycle_us() * 1e3) as Ns, CONVERTED);
         }
         self.show_alert(io);
     }
@@ -376,6 +380,19 @@ impl Device for Tmp117 {
         value
     }
 
+    /// Converting and waiting take turns, which this averages as equation 1 on page 14 does.
+    fn drawing(&self) -> [(&'static str, f64); 2] {
+        match self.configuration() & MODE {
+            _ if self.loading => [("standby", 1.0), ("", 0.0)],
+            SHUTDOWN => [("shutdown", 1.0), ("", 0.0)],
+            ONE_SHOT => [("active", 1.0), ("", 0.0)],
+            _ => {
+                let conversions = self.conversion as f64 / 1e3 * pick(&self.averages, self.averaging());
+                let share = (conversions / self.cycle_us().max(1.0)).min(1.0);
+                [("active", share), ("standby", 1.0 - share)]
+            }
+        }
+    }
     fn describe(&self) -> Value {
         let celsius = |register: usize| f64::from(self.registers[register] as i16) * self.step_c;
         json!({

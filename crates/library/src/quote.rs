@@ -188,6 +188,11 @@ fn numbers_in(value: &Value, found: &mut Vec<f64>) -> bool {
     match value {
         Value::Number(number) => number.as_f64().map(|number| found.push(number)).is_some(),
         Value::Array(list) => list.iter().all(|value| numbers_in(value, found)),
+        // a list of junctions: { a = "GND", k = "IO1", vf = 0.7 }. The names in it are for the eye
+        // `from = 0`, below every line of the table, is not printed either.
+        Value::Object(table) => table.iter().all(|(key, value)| {
+            value.is_string() || value.is_boolean() || (key == "from" && value.as_f64() == Some(0.0)) || numbers_in(value, found)
+        }),
         _ => false,
     }
 }
@@ -342,6 +347,15 @@ mod tests {
         }
     }
 
+    #[test]
+    fn values_with_names_in_them() {
+        let levels = serde_json::json!([{ "from": 0, "volts": [0.8, 2.0] }, { "from": 4.5, "volts": [1.35, 3.15] }]);
+        let quotes = ["VIL 0.8 V", "VIH 2 V", "VCC = 4.5 V 1.35 V 3.15 V"].map(str::to_owned);
+        assert!(matches!(compare("levels", &levels, &quotes), Says::TheSame));
+        assert!(matches!(compare("levels", &levels, &quotes[..2]), Says::SomethingElse(_)));
+        let junctions = serde_json::json!([{ "a": "GND", "k": "IO1", "vf": 0.7, "breakdown": true }]);
+        assert!(matches!(compare("junctions", &junctions, &["VF 0.7 V".to_owned()]), Says::TheSame));
+    }
     #[test]
     fn pads_and_quotes() {
         let pads: std::collections::BTreeMap<String, String> =

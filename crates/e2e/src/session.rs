@@ -20,14 +20,26 @@ pub fn scratch() -> PathBuf {
 pub struct Session(Arc<Desk>);
 
 impl Session {
-    /// Switches a board on. No time passes until `run`.
+    /// Switches a board on, for this test only. No time passes until `run`.
     pub fn load(board: &Path, faults: &[&str]) -> Self {
         control::keep_apart();
         linked::register();
         let session = Self(Desk::new(Keep::Here, None));
         let name = format!("e2e-{:?}-{}", std::thread::current().id(), std::process::id());
-        session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));
+        session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name, "temporary": true }));
         session
+    }
+    /// Switches a board on with its project, which is made in this folder at the first time.
+    pub fn open(board: &Path, project: &Path) -> Self {
+        control::keep_apart();
+        linked::register();
+        let session = Self(Desk::new(Keep::Here, None));
+        session.ask("load", &json!({ "board": board, "project": project, "paused": true }));
+        session
+    }
+    /// Switches it off. Its project is complete then.
+    pub fn stop(self) {
+        self.ask("stop", &json!({}));
     }
     pub fn ask(&self, command: &str, given: &Value) -> Value {
         self.attempt(command, given).unwrap_or_else(|error| panic!("{command} {given}: {error}"))

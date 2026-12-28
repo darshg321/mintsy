@@ -358,12 +358,13 @@ impl Icm42688p {
             if gyro_due {
                 self.raw[4 + axis] = word(gyro[axis] * self.gyro_lsb);
             }
-            // 6.1: always 16 g and 2000 dps, 8192 LSB/g in steps of 4 and 131 LSB/dps in steps of 2
+            // 6.1 (page 36): always 16 g and 2000 dps. 18 bits of accelerometer at 8192 LSB/g and 19 of gyro at 131 LSB/dps
+            // lie at the top of the 20 bits, so that full scale is 2^19 for both (12.8, page 58).
             if accel_due {
-                self.fine[axis] = (accel[axis].clamp(-16.0, 16.0) * 2048.0).round() as i32 * 4;
+                self.fine[axis] = (accel[axis] * 8192.0).round().clamp(lowest * 4.0, 131_071.0) as i32 * 4;
             }
             if gyro_due {
-                self.fine[3 + axis] = (gyro[axis].clamp(-2000.0, 2000.0) * 65.536).round() as i32 * 2;
+                self.fine[3 + axis] = (gyro[axis] * 131.072).round().clamp(lowest * 8.0, 262_143.0) as i32 * 2;
             }
         }
         let big_endian = self.register(INTF_CONFIG0) & 0x10 != 0;
@@ -419,7 +420,7 @@ impl Icm42688p {
         let before = self.fifo.len();
         let stored = self.fifo.push(&packet, layout, interface & 0x10 != 0, mode >= 2);
         if !matches!(stored, Stored::Yes) {
-            let lost = self.fifo.lost.to_be_bytes();
+            let lost = self.fifo.lost.to_le_bytes(); // 14.55 and 14.56 (page 86): the low byte comes first
             self.banks[0][FIFO_LOST_PKT0 as usize..=FIFO_LOST_PKT1 as usize].copy_from_slice(&lost);
         }
         if matches!(stored, Stored::Refused) {

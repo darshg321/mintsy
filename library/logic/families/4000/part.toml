@@ -3,6 +3,7 @@ description = "Levels and drive of the CD4000B family"
 family = "4000"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current"
 
 [[datasheet]]
@@ -11,6 +12,6 @@ url = "https://www.ti.com/lit/ds/symlink/cd4013b.pdf"
 sha256 = "426ea8a5c9f8f4d01e34d55d389a8b9d4c6d35ff0bb6f663f3c01b3e009d44ff"
 
 [rules]
-supply = { value = [3.0, 18.0], source = "Recommended Operating Conditions" }
-levels = { value = [{ from = 0, share = [0.3, 0.7] }], source = "Recommended Operating Conditions: highest low and lowest high input from a supply of `from` volts, in volts or as a share of the supply" }
-ohms = { value = 400, source = "VOL and VOH at the rated current, as a resistance" }
+supply = { value = [3.0, 18.0], page = 4, source = "Recommended Operating Conditions", quote = "Supply voltage 3 18 V" }
+levels = { value = [{ from = 0, share = [0.3, 0.7] }, { from = 15, share = [0.267, 0.733] }], page = 7, source = "static characteristics, VIL and VIH: highest low and lowest high input from a supply of `from` volts, as a share of the supply", quote = ["VO = 0.5 or 4.5, VDD = 5 1.5", "VO = 1 or 9, VDD = 10 3 V", "VO = 0.5 or 4.5, VDD = 5 3.5", "VO = 1 or 9, VDD = 10 7 V", "4 VDD = 15"], derived = "1.5 / 5 and 3.5 / 5, 3 / 10 and 7 / 10, 4 / 15 and 11 / 15" }
+ohms = { value = 400, page = 6, source = "IOL, typical at 5 V, as a resistance; 190 ohms at 10 V", quote = ["VO = 0.4, VIN = 0 or 5", "TA = 25°C 0.51 1"], derived = "0.4 V / 1 mA = 400 ohms" }

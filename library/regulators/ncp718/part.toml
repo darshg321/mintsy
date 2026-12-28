@@ -3,6 +3,7 @@ description = "300 mA LDO up to 24 V, TSOT-23-5"
 manufacturer = "onsemi"
 parts = ["NCP718ASN330T1G", "NCP718BSN330T1G"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 
@@ -19,10 +20,34 @@ GND = ["VSS"]
 NC = ["NC*", "BP", "BYP"]
 
 [rules]
-dropout = { value = 0.275, source = "electrical characteristics, at 300 mA" }
-vin_min = { value = 2.5, source = "features" }
-vin_max = { value = 24.0, source = "features" }
-amps_max = { value = 0.5, source = "electrical characteristics, maximum output current" }
+dropout = { value = 0.275, page = 3, source = "table 4, TSOT-23-5, 3.3 V to 4.9 V, at 300 mA, typical", quote = "3.3 V – 4.9 V 275 440" }
+vin_min = { value = 2.5, page = 3, source = "table 4", quote = "Operating Input Voltage VIN 2.5 24 V" }
+vin_max = { value = 24.0, page = 3, source = "table 4", quote = "Operating Input Voltage VIN 2.5 24 V" }
+vin_abs = { value = 24.0, page = 2, source = "table 2, absolute maximum ratings", quote = "Input Voltage (Note 1) VIN −0.3 to 24 V" }
+amps_max = { value = 0.3, page = 3, source = "table 4, maximum output current, at least; at most 800 mA", quote = "Maximum Output Current VIN = VOUT + 1 V (Note 5) ILIM 300 800 mA" }
+enable_volts = { value = 1.2, page = 3, source = "table 4, VEN_HI", quote = "Enable Input Threshold Voltage Voltage increasing VEN_HI 1.2 − − V" }
+disable_volts = { value = 0.4, page = 3, source = "table 4, VEN_LO", quote = "Voltage decreasing VEN_LO − − 0.4" }
+quiescent_ua = { value = 4.0, page = 3, source = "table 4, typical; the text of the file has m for the micro sign", quote = "Quiescent Current IOUT = 0 mA, ... IQ 4.0 8.0", derived = "4.0 µA" }
+
+# Version A discharges its output. The versions with a low output drop more.
+[[match]]
+when = [{ id = ["NCP718ASN{volts<3.3}0T*"] }]
+[match.rules]
+dropout = { value = 0.32, page = 3, source = "table 4, TSOT-23-5, 2.5 V to 2.7 V, at 300 mA, typical; 3.0 V 295 mV, below 2.5 V the lowest input decides", quote = "2.5 V − 2.7 V 320 490" }
+discharge_ohms = { value = 100, page = 3, source = "table 4, active output discharge", quote = "Active Output Discharge VIN = 5.5 V, VEN = 0 V Rdis 100" }
 
 [[match]]
-when = [{ id = ["NCP718ASN{volts}*", "NCP718BSN{volts}*", "NCP718CSN{volts}*"] }]
+when = [{ id = ["NCP718ASN{volts}0T*"] }]
+[match.rules]
+discharge_ohms = { value = 100, page = 3, source = "table 4, active output discharge", quote = "Active Output Discharge VIN = 5.5 V, VEN = 0 V Rdis 100" }
+
+[[match]]
+when = [{ id = ["NCP718BSN{volts<3.3}0T*"] }]
+[match.rules]
+dropout = { value = 0.32, page = 3, source = "table 4, TSOT-23-5, 2.5 V to 2.7 V, at 300 mA, typical; 3.0 V 295 mV, below 2.5 V the lowest input decides", quote = "2.5 V − 2.7 V 320 490" }
+discharge_ohms = { value = 0, page = 7, source = "ordering information", quote = "Without Active Output NCP718BSN250T1G 2.5 V GCF Discharge", derived = "version B does not discharge its output" }
+
+[[match]]
+when = [{ id = ["NCP718BSN{volts}0T*"] }]
+[match.rules]
+discharge_ohms = { value = 0, page = 7, source = "ordering information", quote = "Without Active Output NCP718BSN250T1G 2.5 V GCF Discharge", derived = "version B does not discharge its output" }

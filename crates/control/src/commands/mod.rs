@@ -11,12 +11,13 @@ mod library;
 mod look;
 mod meter;
 mod parts;
+mod project;
 mod record;
 mod serial;
 mod sheets;
 mod time;
 
-pub use look::plan;
+pub use look::{is_good, listed, plan};
 pub(crate) use parts::compile;
 pub use record::png;
 
@@ -101,6 +102,16 @@ const FAULTS: Arg = may(
     Kind::Texts,
     "break something first: \"cut U2.1\", \"swap U2.13 U2.14\", \"short /SCL GND\", \"value R23 10k\", \"remove R19\", \"move ESC1.M1 J2.4\"",
 );
+const PROJECT: Arg = need("name", Kind::Text, "which project; `projects` lists them");
+const CHOSEN: Arg = need(
+    "folder",
+    Kind::Text,
+    "the folder that the user chose. Empty or new, it becomes the project; otherwise a new one is made in it",
+);
+const CALLED: Arg = may("name", Kind::Text, "what a new folder is called; after the board otherwise");
+const NEW_PLACE: Arg = need("folder", Kind::Text, "where to: a new folder, or one that it goes into");
+const OF: Arg = may("board", Kind::Text, "a project by its name; the running board otherwise");
+const KEEP: Arg = may("keep", Kind::Flag, "with false it is not kept in the project");
 const INTO: Arg = may("into", Kind::Text, "the library folder that is meant; ~/.config/boardsim/library otherwise");
 const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
 const REACT: Arg =
@@ -123,15 +134,35 @@ pub fn find(name: &str) -> Option<&'static Command> {
 #[rustfmt::skip] // one block per command
 static COMMANDS: &[Command] = &[
     // ---- running boards
-    command("load", "Load a board and switch it on; says what is simulated, what is missing in the library and what is wrong", &[
-        BOARD, FAULTS,
+    command("load", "Switch a board on, with its project; says what is simulated, what the library lacks and what is wrong", &[
+        need("board", Kind::Text, "a known project by its name, a project's folder, or a KiCad project: its folder, .kicad_pro, .kicad_sch or .kicad_pcb; or a board.toml"),
+        may("project", Kind::Text, "the folder that keeps everything about this board, for its first time. The user has to choose it: ask, do not make one up. A new folder is made there if it has other things in it"),
+        may("temporary", Kind::Flag, "without a project: nothing is kept"),
+        FAULTS,
         may("blank", Kind::Flag, "leave the processors without their programs"),
-        may("name", Kind::Text, "what to call it, when several run; its folder's name otherwise"),
+        may("name", Kind::Text, "what to call it; the project's name otherwise"),
         may("paused", Kind::Flag, "let no time pass until `run`"),
     ], Does::Desk),
     command("sessions", "List the boards that are running on this computer", &[], Does::Desk),
     command("use", "Choose the running board that the next commands are for", &[need("name", Kind::Text, "name from `sessions`")], Does::Desk),
     command("stop", "Switch a running board off for good", &[may("name", Kind::Text, "which one; the current one otherwise")], Does::Desk),
+    // ---- projects
+    command("projects", "List the known projects: the folders that keep all about a board, with when and how they ran last", &[], Does::Alone(project::list)),
+    command("project plan", "Say which folder would become the project of a board, without making anything", &[BOARD, CHOSEN, CALLED], Does::Alone(project::plan)),
+    command("project new", "Make the project of a board without switching it on; the KiCad files are only read", &[BOARD, CHOSEN, CALLED], Does::Alone(project::new)),
+    command("project rename", "Give a project and its folder another name", &[PROJECT, need("to", Kind::Text, "the new name")], Does::Alone(project::rename)),
+    command("project move", "Move a project, also to another disk", &[PROJECT, NEW_PLACE], Does::Alone(project::move_to)),
+    command("project copy", "Copy a project with all that is in it", &[PROJECT, NEW_PLACE], Does::Alone(project::copy)),
+    command("project delete", "Put a project into the trash", &[PROJECT], Does::Alone(project::delete)),
+    command("project forget", "Take a project off the list; its folder stays as it is", &[PROJECT], Does::Alone(project::forget)),
+    command("project view", "What the app remembers about how the running board was looked at", &[
+        may("set", Kind::Table, "remember this instead"),
+    ], Does::Board(project::view)),
+    command("runs", "When a board was on, for how long, and what was wrong then; newest first", &[OF], Does::Either(project::runs, project::runs_here)),
+    command("recordings", "What was recorded: logic, voltages, screens, sound, serial ports; newest first, with their files", &[OF], Does::Either(project::recordings, project::recordings_here)),
+    command("recording", "One earlier recording of levels or voltages, in full", &[
+        need("name", Kind::Text, "its name from `recordings`"), OF,
+    ], Does::Either(project::recording, project::recording_here)),
     // ---- without a running board
     command("check", "Look a board over without its programs: parts missing in the library, supplies, wiring, copper against schematic", &[
         BOARD, FAULTS, FULL,
@@ -178,7 +209,9 @@ static COMMANDS: &[Command] = &[
     command("pause", "Stop time", &[], Does::Board(time::own)),
     command("step", "Let a short time pass while paused", &[may("seconds", Kind::Number, "0.001 otherwise")], Does::Board(time::step)),
     command("speed", "How fast time passes while running", &[need("to", Kind::Any, "\"max\", or simulated seconds per second: 1 is real time")], Does::Board(time::own)),
-    command("reset", "Switch the board on again from the start, with its memories as loaded", &[], Does::Board(time::reset)),
+    command("reset", "Switch the board on again from the start; memories keep what they hold", &[
+        may("as_new", Kind::Flag, "as from the factory: memories as first loaded, nothing set, plugged or broken by you"),
+    ], Does::Board(time::reset)),
     command("power", "Take all supplies away, give them back, or both one after the other; memories keep their contents", &[
         need("to", Kind::One(&["on", "off", "cycle"]), "what to do"),
     ], Does::Board(time::power)),
@@ -227,9 +260,6 @@ static COMMANDS: &[Command] = &[
         may("over", Kind::Text, "load it through this USB chip after power-on"),
         may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
     ], Does::Board(act::program)),
-    command("save", "Write a board file with everything that was plugged in, programmed, set and broken; `load` brings the board back with it", &[
-        need("file", Kind::Text, "a new .toml file, or a folder for a board.toml; one that this command wrote is replaced"),
-    ], Does::Board(act::save)),
     command("memory", "Read a memory chip or card, or save it to a file", &[
         PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),
         may("file", Kind::Text, "write all of it here"),
@@ -254,18 +284,19 @@ static COMMANDS: &[Command] = &[
     // ---- instruments
     command("capture", "Logic analyser: edges, frequencies and decoded bytes of nets", &[
         need("nets", Kind::Texts, "nets or pins"), may("seconds", Kind::Number, "0.005 otherwise"),
-        may("file", Kind::Text, "write a VCD file for PulseView or GTKWave"), FULL,
+        may("file", Kind::Text, "write a VCD file for PulseView or GTKWave here; into the project otherwise"), KEEP, FULL,
     ], Does::Board(record::capture)),
     command("scope", "Oscilloscope: voltages of nets over time", &[
         need("nets", Kind::Texts, "nets or pins"), may("seconds", Kind::Number, "0.01 otherwise"),
-        may("samples", Kind::Whole, "200 otherwise"), FULL,
+        may("samples", Kind::Whole, "200 otherwise"), KEEP, FULL,
     ], Does::Board(record::scope)),
     command("screen", "Picture on a display or monitor", &[
-        may("part", Kind::Text, "which one, if there are several"), may("file", Kind::Text, "write a PNG file here; the picture itself comes back otherwise"),
+        may("part", Kind::Text, "which one, if there are several"), may("file", Kind::Text, "write a PNG file here; into the project otherwise"), KEEP,
+        may("data", Kind::Flag, "give the picture itself, as a PNG file in base64"),
     ], Does::Board(record::screen)),
     command("sound", "Listen to a speaker", &[
         may("part", Kind::Text, "which one, if there are several"), may("seconds", Kind::Number, "1 otherwise"),
-        may("file", Kind::Text, "write a WAV file here"),
+        may("file", Kind::Text, "write a WAV file here; into the project otherwise"), KEEP,
         may("data", Kind::Flag, "give the recording itself, as a WAV file in base64"),
     ], Does::Board(record::sound)),
     // ---- the program itself

@@ -4,6 +4,7 @@ description = "400 W and 600 W transient voltage suppressors"
 manufacturer = "Diodes Incorporated"
 parts = ["SMAJ5.0A", "SMAJ12CA", "SMBJ24A"]
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, capacitance"
 model = "DiodeArray"
 pads = { 1 = "K", 2 = "A" }
@@ -13,33 +14,46 @@ title = "SMAJ5.0(C)A-SMAJ200(C)A"
 url = "https://www.diodes.com/assets/Datasheets/SMAJ5.0CA-SMAJ200CA.pdf"
 sha256 = "70c17cee9c231f90b8f1cea2fa982fa2d31b4ba4823cda63a11e51ba302bd04f"
 
+[[datasheet]]
+title = "DS19002"
+url = "https://www.diodes.com/assets/Datasheets/ds19002.pdf"
+sha256 = "752945fa3acaf46947c4f9ffdca98027af4ffb4845c5250713f0b608a547d97f"
+
 [rules]
-amps_max = { value = 5.0, source = "a steady current it survives for a moment; not a rating" }
+watts = { value = 1.0, page = 2, source = "maximum ratings, steady state, SMAJ; the pulse of 400 W is not simulated", quote = "Steady State Power Dissipation @ TL = +75°C PM(AV) 1.0 W" }
+
+# In every footprint of KiCad's own library with two pads the band is at pad 1. A symbol that sees it the other way round is a diode the wrong way round.
+[[package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+page = 1
+source = "the band marks the cathode; which pad it is at comes from the footprint"
+quote = "Polarity Indicator: Cathode Band"
+pads = { 1 = "K", 2 = "A" }
 
 [[match]]
 when = [{ id = ["SMAJ5.0CA*", "SMBJ5.0CA*"], pins = 2 }]
 params = { bidirectional = true }
 
 [match.rules]
-volts = { value = 6.8, source = "electrical characteristics, middle of the breakdown range" }
+volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage; the SMBJ5.0 has 6.40 to 7.23 V", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
 
 [[match]]
 when = [{ id = ["SMAJ5.0A*", "SMBJ5.0A*"], pins = 2 }]
 functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
 
 [match.rules]
-volts = { value = 6.8, source = "electrical characteristics, middle of the breakdown range" }
+volts = { value = 6.8, page = 3, source = "electrical characteristics, breakdown voltage; the SMBJ5.0 has 6.40 to 7.23 V", quote = "SMAJ5.0(C)A 5.0 6.40 7.25", derived = "the middle of 6.40 V and 7.25 V is 6.83 V" }
 
 [[match]]
 when = [{ id = ["SMAJ{standoff}CA*", "SMBJ{standoff}CA*"], pins = 2 }]
 params = { bidirectional = true }
 
 [match.rules]
-margin = { value = 1.17, source = "electrical characteristics: breakdown is 11 to 23 percent above the working voltage" }
+margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage; the SMBJ have up to 1.20", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }
 
 [[match]]
 when = [{ id = ["SMAJ{standoff}A*", "SMBJ{standoff}A*"], pins = 2 }]
 functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
 
 [match.rules]
-margin = { value = 1.17, source = "electrical characteristics: breakdown is 11 to 23 percent above the working voltage" }
+margin = { value = 1.17, page = 3, source = "electrical characteristics: middle of the breakdown range over the working voltage; the SMBJ have up to 1.20", quote = ["SMAJ12(C)A 12 13.3 14.7", "SMAJ24(C)A 24 26.7 29.5", "SMAJ100(C)A 100 111 123"], derived = "14.0 V / 12 V = 28.1 V / 24 V = 117 V / 100 V = 1.17" }

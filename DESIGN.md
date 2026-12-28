@@ -142,8 +142,8 @@ share a name.
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
 | `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
-| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
-| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
+| `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
+| `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
 | `Diode` / `Led` | `A` `K` | `vf`, `amps_max` / `vf`, `color` |
@@ -183,7 +183,7 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 
 | Model | Pins | Params |
 |---|---|---|
-| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
+| `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `vin_abs`, `out_max`, `out_abs`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
@@ -279,7 +279,7 @@ quote = ["1- Ground/Adjust", "2- VOUT", "3- VIN"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 
 [[match]]                                  # one or more ways to recognise it
-when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param
+when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {volts} becomes a param; {volts<3.3} only below
 ```
 
 - **status**: `verified` = tested against its datasheet and with a real driver talking to it (the Mini-Air chips under
@@ -340,8 +340,8 @@ temperature_c = 31.5
 ```
 
 `[board]` may also have `extends = "other/board.toml"` (or a bare project) to start from, `faults = ["cut U2.1"]`, and
-`plugged = { USB1 = false }` for plugs that are not in at first. `boardsim save FILE` writes such a file: `extends` with the board as it was
-loaded, and everything that was plugged in, programmed, set and broken since. It never writes over a file that somebody wrote by hand.
+`plugged = { USB1 = false }` for plugs that are not in at first. The board file of a project (see "Projects") has the same form, with
+`[project]` for where it comes from; what was set, plugged and broken is in its `state.toml`.
 
 A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`.
 
@@ -645,6 +645,13 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
 - Tests and examples of this repository (`boards/`) are read-only templates: running one of them makes no files in the repository.
 
+How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
+is asked of the operating system, the only file that a version for the browser has to replace). `control::keeper` keeps a running board in it: the
+state after every command and once per second, memories every four seconds if a sum over their bytes has changed, all of it at the end, on a thread of its
+own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
+the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
+built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
+
 ### Installing on Linux
 
 The owner, Dec 28: "once its done also make it easy to install on linux". The last step, when the rest stands; until then nothing may be built that stands in its way.
@@ -680,7 +687,9 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
-as KiCad does, and draws the board for the page. A file newer than the versions known is read as far as possible, with a note, never
+as KiCad does, and draws the board for the page. `kicad::draw_schematic` draws the sheets: paths and texts with
+what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
+KiCad's (`font.rs`). `tests/files/look` has one of everything beside what KiCad plots of it. A file newer than the versions known is read as far as possible, with a note, never
 refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
 while developing: its netlist of the same project must equal ours.
 
@@ -806,6 +815,27 @@ mask bridges, silkscreen, distance to the edge, slots, castellations, thickness,
 limit, fine.
 
 The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
+
+### The crate `physics`, as built
+
+It depends on `kicad` (`Layout`) and nothing else, knows no part numbers and gives no advice. Positions are in millimetres and say so in their names, results are in SI units. Every result for people is a `Value`:
+number, range (about nine cases of ten), unit, `Method` with `title`, `source`, `limits`, `error`, and `outside` if the input lies beyond the limits. What the board file does not say is in `Copper::assumed()`.
+
+| Module | What it answers |
+|---|---|
+| `stack`, `copper` | layers with what had to be assumed; the copper sorted by net, areas as a raster of 0.1 mm; `around(track)`: planes above and below, copper beside, piece by piece; `breaks(net)`: where the return path is interrupted; `Graph`: a net as pieces between joints |
+| `direct` | network of tracks, vias and areas (finite elements, small at pads and edges), solved exactly: resistance between pads, flow, density of current, heat |
+| `heat`, `spread` | rise and capacity of tracks and vias by the curves of IPC-2152, times what planes, board and length change; a thermal pad to the air |
+| `field`, `line`, `way`, `feed` | cross-sections by the method of moments (5 ms, 0.5 %; for whole boards a quicker mesh, 2 %); lines and pairs of the board or of any stackup, width for an impedance; the way from pad to pad, skew, match of a feed line, capacitance of a net |
+| `transient`, `wiring` | nets as circuits of lines, over series parts; `answer`: what an edge of a volt does at every pad, on the neighbours, in the driver, and its magnetic moment |
+| `supply`, `rail`, `capacitor` | loops and mounting of capacitors; a supply as a network taken apart into modes: any time step exact in under a microsecond, impedance, resonances, sag; capacitance under voltage, inductance of bodies |
+| `gap`, `radiate` | the way around a gap in a plane; spectrum of an edge, field of traces, gaps and cables at 3 m, limits of CISPR 32 and FCC class B, voltage from an outside field |
+
+Proof is in the tests: Cohn's exact striplines, conformal mapping for coplanar lines (0.5 to 1 %), Hammerstad and Jensen, Kirschning and Jansen, a result of JLCPCB's calculator, the fits of Brooks and Adam to IPC-2152 with
+their 3D simulations (6 %), resistor networks and discs on sheets with known answers, ngspice 42 for a branched net and for crosstalk (`.tools/ngspice`), Maxim's measurements of capacitors under voltage.
+
+Not in it: coupling between traces on different layers, coupling of more than about a third (the victim does not act back), dispersion, resonances of plane pairs, bond wires and packages beyond one inductance, shields and cases, heat of several
+parts at once. Radiation is right within ten decibels at best.
 
 ## Fourth stage: any board, anywhere
 

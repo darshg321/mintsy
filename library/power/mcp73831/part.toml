@@ -4,6 +4,7 @@ manufacturer = "Microchip"
 parts = ["MCP73831T-2ACI/OT", "MCP73831-2ACI/MC", "MCP73832T-2ACI/OT"]
 lcsc = ["C424093", "C411870"]
 status = "tested"
+checked = "2026-12-28, by agent facts-b"
 leaves_out = "die temperature: a hot chip gives less than the set current; switching it off with a high impedance at PROG while it runs"
 model = "LinearCharger"
 
@@ -20,29 +21,39 @@ GND = ["VSS", "EP"]
 CHRG = ["STAT"]
 
 [rules]
-vin_min = { value = 3.45, source = "DC characteristics, UVLO start threshold" }
-lockout_hysteresis = { value = 0.07, source = "DC characteristics, UVLO hysteresis" }
-detect_volts = { value = 0.15, source = "section 4.1: 150 mV above the battery voltage" }
-input_max = { value = 7.0, source = "absolute maximum ratings" }
-battery_max = { value = 7.0, source = "absolute maximum ratings, VDD + 0.3 V" }
-volts = { value = 4.2, source = "DC characteristics, VREG of MCP7383X-2" }
-fast_from = { value = 2.79, source = "product identification, option AC: 66.5% of VREG" }
-charge_factor = { value = 1000, source = "equation 5-1" }
-amps_max = { value = 0.5, source = "features: 15 mA to 500 mA" }
-precharge_share = { value = 0.1, source = "product identification, option AC" }
-done_share = { value = 0.075, source = "product identification, option AC" }
-recharge_drop = { value = 0.147, source = "product identification, option AC: 96.5% of VREG" }
-switch_ohms = { value = 0.35, source = "DC characteristics, pass transistor" }
-supply_amps = { value = 0.00051, source = "DC characteristics, supply current while charging" }
+vin_min = { value = 3.45, page = 3, source = "DC characteristics, UVLO start threshold, typical", quote = "UVLO Start Threshold VSTART 3.3 3.45 3.6 V" }
+lockout_hysteresis = { value = 0.07, page = 3, source = "DC characteristics, UVLO hysteresis; section 4.1 has 100 mV", quote = "UVLO Hysteresis VHYS — 70 — mV" }
+detect_volts = { value = 0.15, page = 13, source = "section 4.1", quote = "150 mV above the battery voltage" }
+detect_stop = { value = 0.05, page = 4, source = "DC characteristics, automatic power down entry threshold, typical", quote = "Automatic Power Down VPDENTER ... +50 mV" }
+input_max = { value = 7.0, page = 3, source = "absolute maximum ratings", quote = "VDD ... 7.0V" }
+battery_max = { value = 7.3, page = 3, source = "absolute maximum ratings", quote = ["VDD ... 7.0V", "All Inputs and Outputs w.r.t. VSS ... -0.3 to (VDD+0.3)V"], derived = "7.0 V + 0.3 V" }
+volts = { value = 4.2, page = 3, source = "DC characteristics, VREG of MCP7383X-2, typical", quote = "Regulated Output Voltage VREG 4.168 4.20 4.232 V MCP7383X-2" }
+fast_from = { value = 2.793, page = 26, source = "product identification, option AC, VPTH/VREG", quote = "AC 10 66.5 7.5 96.5", derived = "66.5 % of 4.20 V" }
+charge_factor = { value = 1000, page = 15, source = "section 5.1.2", quote = "1000V ... I REG = ... RPROG" }
+amps_max = { value = 0.5, page = 1, source = "typical application; the lowest resistor, 2 kΩ, gives 505 mA", quote = "500 mA Li-Ion Battery Charger" }
+program_off = { value = 200000, page = 13, source = "figure 4-1", quote = "PROG > 200 k" }
+precharge_share = { value = 0.1, page = 26, source = "product identification, option AC, IPREG/IREG in percent", quote = "AC 10 66.5 7.5 96.5", derived = "10 %" }
+done_share = { value = 0.075, page = 26, source = "product identification, option AC, ITERM/IREG in percent", quote = "AC 10 66.5 7.5 96.5", derived = "7.5 %" }
+recharge_drop = { value = 0.147, page = 26, source = "product identification, option AC, VRTH/VREG", quote = "AC 10 66.5 7.5 96.5", derived = "4.20 V - 96.5 % of it" }
+switch_ohms = { value = 0.35, page = 4, source = "DC characteristics, pass transistor, typical", quote = "ON-Resistance RDSON — 350 — m", derived = "350 mΩ; the text of the file has no ohm sign" }
+supply_amps = { value = 0.00051, page = 3, source = "DC characteristics, supply current while charging, typical", quote = "Supply Current ISS — 510 1500 µA Charging" }
 
 [[package]]
 footprint = ["*SOT-23-5*"]
+page = 11
+source = "table 3-1, column SOT-23-5"
+quote = ["5 1 STAT", "6 2 VSS", "3 3 VBAT", "1 4 VDD", "8 5 PROG"]
+derived = "the first column is the DFN package"
 pads = { 1 = "CHRG", 2 = "GND", 3 = "BAT", 4 = "VCC", 5 = "PROG" }
 
 [[package]]
 footprint = ["*DFN-8*"]
+page = 11
+source = "table 3-1, column DFN"
+quote = ["1 ... VDD Battery", "2 — VDD", "3 ... VBAT Battery", "4 — VBAT", "5 ... STAT", "6 ... VSS", "7 — NC", "8 ... PROG", "9 — EP"]
 pads = { 1 = "VCC", 2 = "VCC", 3 = "BAT", 4 = "BAT", 5 = "CHRG", 6 = "GND", 7 = "NC", 8 = "PROG", 9 = "GND" }
 
+# Table 5-1 on page 15: STAT of the MCP73831 also drives high, that of the MCP73832 is open drain.
 [[match]]
 when = [{ id = ["MCP73831-2AC*", "MCP73831T-2AC*", "MCP73831"] }]
 params = { three_state = true }

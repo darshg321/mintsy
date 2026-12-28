@@ -1,7 +1,9 @@
+# Compared: requests page 7, interface page 11, wrappers pages 13 and 14 of the document. The SCSI commands inside come from no document named here.
 # Plug-in modules have no match: board.toml wires them up. Settings: connected, save (writes it to an image file). params: folder or image, size_mb.
 name = "USB memory stick"
 description = "USB memory stick, bulk-only mass storage, filled from a folder or an image file"
 status = "assumed"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "access times, suspend"
 model = "UsbStick"
 

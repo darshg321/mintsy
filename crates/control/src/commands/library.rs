@@ -78,13 +78,13 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
     let sheets: Vec<Value> = entry.datasheet.iter().map(sheet).collect();
     json!({
         "compared_with_datasheet": if entry.checked.is_empty() { "by nobody but its author" } else { entry.checked.as_str() }, "pinouts": pinouts,
-        "entry": entry.id, "name": entry.name, "description": entry.description, "status": entry.status, "file": entry.file,
+        "entry": entry.id, "name": entry.name, "description": entry.description, "status": entry.status, "file": library.head(&entry.id).map_or_else(|| entry.file.clone(), |head| head.path.display().to_string()),
         "not_simulated": entry.leaves_out, "datasheets": sheets, "figures": figures,
     })
 }
 
 pub fn missing(args: &Args) -> Result {
-    let plan = Plan { path: args.must("board").into(), ..Plan::default() };
+    let plan = Plan { path: super::look::board_path(args.must("board")), ..Plan::default() };
     let loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
     Ok(json!({ "board": loaded.spec.name, "library_lacks": missing_in(&loaded) }))
 }

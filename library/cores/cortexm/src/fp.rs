@@ -1,5 +1,6 @@
 //! FPU instructions on top of host floats, with `softfloat` for everything the host does differently.
 
+use crate::Arch;
 use crate::cpu::Cpu;
 use crate::softfloat::{Env, FZ};
 
@@ -17,7 +18,7 @@ const fn is_zero(bits: u32) -> bool {
     bits << 1 == 0
 }
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     /// Run an operation in software, updating the exception flags.
     #[cold]
     #[inline(never)]
