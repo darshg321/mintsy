@@ -60,14 +60,18 @@ fn it_runs_from_usb_and_from_its_cell() {
     // direct current. The USB port alone cannot feed that.
     speakers(&mut fabric, true);
     fabric.set("PC1", "connected", &json!(true)).expect("setting");
+    fabric.set("BT1", "connected", &json!(true)).expect("setting");
     fabric.advance_to(fabric.now() + 500_000_000);
+    assert!(close(volts(&fabric, "+3V3"), 3.3, 0.01), "a cell and a port together can");
     assert!(message(&fabric, "amplifier-input-dc").contains("coupling"), "{:#?}", fabric.findings());
     assert!(message(&fabric, "dc-through-speaker").contains("LS"));
+    fabric.set("BT1", "connected", &json!(false)).expect("setting");
     let short_of_power = (0..50).any(|_| {
         fabric.advance_to(fabric.now() + 7_000_000);
         volts(&fabric, "+3V3").is_none_or(|v| v < 3.0)
     });
     assert!(short_of_power, "6 W of direct current do not come out of a USB port");
+    assert!(message(&fabric, "supply-breaks-down").contains("+5V"));
     speakers(&mut fabric, false);
     // two mistakes in the supply: ILIM has no resistor, and the status LEDs hang between open-drain outputs and ground
     fabric.set("PC1", "connected", &json!(true)).expect("setting");

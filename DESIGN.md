@@ -180,6 +180,8 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
 | `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
+| `LinearCharger` | `VCC` `BAT` `GND` `PROG` `CE` `TEMP` `CHRG` `STDBY` | figures of the TP4056 entry; `three_state` for one status pin that also drives high |
+| `PtcFuse` | `1` `2` | `hold_amps`, `trip_amps`, `ohms_range`, `test_amps`, `test_seconds`, `volts_max`, `tripped_watts` |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
 | `I2sDac` | `AVDD` `DVDD` `CPVDD` `AGND` `DGND` `CPGND` `BCK` `LRCK` `DIN` `SCK` `FMT` `FLT` `DEMP` `XSMT` `OUTL` `OUTR` `LDOO` `VNEG` `CAPP` `CAPM` | figures of the PCM510xA entry |
 | `I2sAmp` | `VDD` `GND` `BCLK` `LRCLK` `DIN` `SD_MODE` `GAIN_SLOT` `OUTP` `OUTN` `NC` `EP` | figures of the MAX98357 entry, `left_justified` |
