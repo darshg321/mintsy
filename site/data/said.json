@@ -7,14 +7,14 @@
   {
    "typed": "boardsim findings",
    "answer": [
-    "  error    U5 is addressed over SPI, but not all of its bus pins reach the port that addresses it (since 0.001 s)",
+    "  error    U5 is addressed over SPI, but not all of its bus pins reach the port that addresses it (since 0.004 s)",
     "             U5 pin 2 (DO): on /FLASH_MOSI|IO0",
     "             U5 pin 5 (DI): on /FLASH_MISO|IO1",
     "             U5 pin 6 (CLK): on /iCE_SCK",
     "             U6 pin 14: on /iCE_SO",
     "             U6 pin 15: on /iCE_SCK",
     "             U6 pin 17: on /iCE_SI",
-    "  error    U6 stays unconfigured: it gets no usable bitstream from its flash, and tries again and again (since 0.007 s)",
+    "  error    U6 stays unconfigured: it gets no usable bitstream from its flash, and tries again and again (since 0.010 s)",
     "             SPI_VCC: 3.30 V",
     "             U6 pin 14: on /iCE_SO",
     "             U6 pin 15: on /iCE_SCK",
@@ -35,8 +35,6 @@
     "supplies              +1V8, +3V3, +5V, /VCCIO_0|1, /VCORE, /VPP_2V5, Net-(U4-VPHY), Net-(U4-VPLL)",
     "temporary             nothing of this board is kept",
     "usb in this computer  no",
-    "findings",
-    "  warning  net Net-(D11-BA) only reaches J30.2 (COM): it goes nowhere",
     "library lacks",
     "  missing",
     "    parts  value            why",
@@ -59,7 +57,8 @@
     "  U6  blink_count_shift.bin",
     "simulated",
     "  chips  7 of 8",
-    "  parts  121 of 122"
+    "  parts  121 of 122",
+    "findings  none"
    ]
   }
  ],

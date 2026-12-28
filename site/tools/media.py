@@ -21,14 +21,15 @@ WIDE = "1240x775"
 
 # board, size, steps of `film`; `then` are the steps of the clip, which begins with the picture. `phone` is another size with its own steps.
 SHOTS = {
-    # The demo board: the knob sets the row of lights; NEXT chooses a little game, GO starts the ball, the knob moves the bat.
+    # The demo board begins with a little game: the knob moves the bat, GO starts the ball. NEXT goes on to what the sensor measures.
     "hero": {
         "board": DEMO, "size": WIDE,
         "steps": ["wait:3", "go:180,640,0", "wait:0.2"],
-        "then": ["wait:0.4", "go:Knob RV1,0.8", "down", "by:0,-60,0.8", "by:0,75,0.9", "by:0,-20,0.5", "up", "wait:0.3", "go:Button SW1,0.8", "wait:0.1", "click", "wait:0.8",
-                 "go:Button SW2,0.6", "click", "go:Knob RV1,0.5", "down", "by:0,18,0.5", "by:0,-30,0.7", "by:0,14,0.7", "up", "wait:0.3"],
+        "then": ["wait:0.4", "go:Knob RV1,0.8", "down", "by:0,-60,0.8", "by:0,75,0.9", "by:0,-20,0.5", "up", "wait:0.2", "go:Button SW2,0.6", "click", "go:Knob RV1,0.4", "down",
+                 "by:0,-36,0.5", "wait:0.4", "by:0,-26,0.4", "by:0,10,0.7", "up", "wait:0.2", "go:Button SW1,0.8", "wait:0.1", "click", "wait:1.6"],
         "phone": {"size": "520x560", "steps": ["wait:3", "go:Knob RV1,0", "wait:0.2"],
-                  "then": ["wait:0.4", "down", "by:0,-60,0.8", "by:0,75,0.9", "by:0,-20,0.5", "up", "wait:0.6"]},
+                  "then": ["wait:0.4", "down", "by:0,-60,0.8", "by:0,75,0.9", "by:0,-20,0.5", "up", "go:Button SW2,0.6", "click", "go:Knob RV1,0.4", "down", "by:0,-36,0.5",
+                           "wait:0.4", "by:0,-26,0.4", "by:0,10,0.7", "up", "wait:0.4"]},
     },
     "hands": {
         "board": ICE, "size": "860x560",
@@ -39,10 +40,10 @@ SHOTS = {
     "measure": {
         "board": ICE, "size": WIDE,
         "steps": ["wait:1", "do:pause", "bottom:330", "record:/iCE_SCK,/FLASH_CS,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:0.3", "do:reset", "do:pause", "go:Record,0", "click",
-                  "wait:2", "go:480.9,600,0", "zoom:40", "wait:0.2", "zoom:12", "wait:0.5", "away", "wait:0.3"],
+                  "wait:2", "go:1131.5,600,0", "zoom:40", "wait:0.2", "zoom:12", "wait:0.5", "away", "wait:0.3"],
         "phone": {"size": "560x640", "steps": [
             "wait:1", "do:pause", "bottom:330", "record:/iCE_SCK,/FLASH_CS,/FLASH_MOSI|IO0,/FLASH_MISO|IO1", "wait:0.3", "do:reset", "do:pause", "go:Record,0", "click",
-            "wait:2", "go:284.9,490,0", "zoom:40", "wait:0.2", "zoom:18", "wait:0.4", "away", "wait:0.3"]},
+            "wait:2", "go:513.8,490,0", "zoom:40", "wait:0.2", "zoom:18", "wait:0.4", "away", "wait:0.3"]},
     },
     "both": {
         "board": DEMO, "size": "920x620",

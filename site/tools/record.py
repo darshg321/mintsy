@@ -17,9 +17,10 @@ HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parent
 PROGRAM = str(Path(sys.argv[1]).resolve())
 PLACE = tempfile.TemporaryDirectory(prefix="boardsim-site-")
-for name in ("config", "run"):
+for name in ("config", "run", "cache", "state"):
     (Path(PLACE.name) / name).mkdir(mode=0o700)
-ENVIRONMENT = os.environ | {"XDG_CONFIG_HOME": f"{PLACE.name}/config", "XDG_RUNTIME_DIR": f"{PLACE.name}/run"}
+ENVIRONMENT = os.environ | {"XDG_CONFIG_HOME": f"{PLACE.name}/config", "XDG_RUNTIME_DIR": f"{PLACE.name}/run",
+                            "XDG_CACHE_HOME": f"{PLACE.name}/cache", "XDG_STATE_HOME": f"{PLACE.name}/state"}
 ICE = "boards/icebreaker"
 EXAMPLES = ROOT / ".ref/firmware/icebreaker"
 
@@ -103,8 +104,10 @@ def signals():
     # The first byte wakes the flash memory, then the FPGA waits, then it reads without a break.
     boardsim("reset")
     boardsim("pause")
-    clock = edges("U5.6", 0.0013)
-    first = clock["edge_list"][0][0]
+    clock = edges("U5.6", 0.005)
+    times = [time for time, _ in clock["edge_list"]]
+    # before that the line only goes to its level at rest
+    first = next(time for time, after in zip(times, times[1:]) if after - time < 1000)
     out["clock"] = cut(clock, first - 700, first + 14_300) | {
         "says": "U5.6, the clock of the flash memory: one byte to wake it, a pause, then the whole design",
         "where": "12 MHz, 15 µs from edge to edge", "width": 1240}
