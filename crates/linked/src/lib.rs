@@ -27,7 +27,7 @@ const MODULES: &[&Module] = &[
     &qmc5883l::MODULE,
     &analog_video::MODULE,
     &vga_monitor::MODULE,
-    &stm32f4::MODULE,
+    &stm32::MODULE,
     &rp2040::MODULE,
     &esp32s3::MODULE,
     &ice40::MODULE,

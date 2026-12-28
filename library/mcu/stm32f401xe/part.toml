@@ -1,0 +1,553 @@
+# The die 0x433 of ST. The CPU is the crate cortexm, the peripherals are the model stm32. The tables below the line are written by
+# tools/stm32/describe.py from the chip files of stm32-data-generated (Embassy project, MIT or Apache-2.0), which come from ST's own, and from
+# ST's CMSIS header stm32f401xe.h (Apache-2.0). Reference manual: RM0368.
+name = "STM32F401xD/E"
+description = "Cortex-M4F microcontroller, 84 MHz, up to 512 KB flash, 96 KB RAM"
+manufacturer = "ST"
+parts = ["STM32F401CDU6", "STM32F401CEU6", "STM32F401RDT6", "STM32F401RET6", "STM32F401VDT6", "STM32F401VET6"]
+status = "tested"
+leaves_out = "SDIO, analog errors, the bootloader in system ROM"
+model = "STM32"
+gpio = true
+
+[[datasheet]]
+title = "DS10086"
+revision = "Rev 5"
+url = "https://www.st.com/resource/en/datasheet/stm32f401re.pdf"
+sha256 = "4d82d74fd0b42a7db787286a1d6ede6411955e49fa9c7ac901b92a08ed817302"
+
+[rules]
+hclk_mhz = { value = 84, page = 60, source = "table 14, fHCLK" }
+apb1_mhz = { value = 42, page = 60, source = "table 14, fPCLK1" }
+apb2_mhz = { value = 84, page = 60, source = "table 14, fPCLK2" }
+wait_state_mhz = { value = 30, page = 61, source = "table 15, fFlashmax at 2.7 to 3.6 V" }
+vdd_min = { value = 1.7, page = 60, source = "table 14, VDD" }
+vdd_max = { value = 3.6, page = 60, source = "table 14, VDD" }
+
+
+[functions]
+VCAP_1 = ["VCAP1", "VCAP_1*"]
+VCAP_2 = ["VCAP2", "VCAP_2*"]
+VDD = ["VDD_*"]
+VSS = ["VSS_*"]
+VDDA = ["VDDA*"]
+VSSA = ["VSSA*"]
+"VREF+" = ["VREFP", "VREF"]
+"VREF-" = ["VREFN"]
+NRST = ["RST", "RESET"]
+
+[[match]]
+when = [{ id = ["*STM32F401CD*", "*STM32F401RD*", "*STM32F401VD*"] }]
+params = { flash_kib = 384 }
+
+[[match]]
+when = [{ id = ["*STM32F401CD*", "*STM32F401RD*", "*STM32F401VD*", "*STM32F401CE*", "*STM32F401RE*", "*STM32F401VE*"] }]
+
+# --- written by tools/stm32/describe.py ---
+
+[params.chip]
+core = "cm4"
+interrupts = 85
+priority_bits = 4
+id = 0x433
+flash = { at = 0x08000000, kib = 512 }
+sectors = ["4x16", "1x64", "3x128"]  # KiB
+ram = [{ at = 0x20000000, kib = 96 }]
+system = { at = 0x1FFF0000, kib = 32, option = 0x1FFFC000, flash_kib = 0x1FFF7A22, cold = 0x1FFF7A2C, hot = 0x1FFF7A2E, uid = 0x1FFF7A10, vrefint = 0x1FFF7A2A }
+
+[params.chip.units]
+TIM2 = { kind = "tim_gp32", at = 0x40000000, gate = "APB1ENR.0", irq = 28, dma = { CH3 = "1.1.3", UP = "1.1.3 1.7.3", CH1 = "1.5.3", CH2 = "1.6.3", CH4 = "1.6.3 1.7.3" } }
+TIM3 = { kind = "tim_gp16", at = 0x40000400, gate = "APB1ENR.1", irq = 29, dma = { CH4 = "1.2.5", UP = "1.2.5", CH1 = "1.4.5", TRIG = "1.4.5", CH2 = "1.5.5", CH3 = "1.7.5" } }
+TIM4 = { kind = "tim_gp16", at = 0x40000800, gate = "APB1ENR.2", irq = 30, dma = { CH1 = "1.0.2", CH2 = "1.3.2", UP = "1.6.2", CH3 = "1.7.2" } }
+TIM5 = { kind = "tim_gp32", at = 0x40000C00, gate = "APB1ENR.3", irq = 50, dma = { CH3 = "1.0.6", UP = "1.0.6 1.6.6", CH4 = "1.1.6 1.3.6", TRIG = "1.1.6 1.3.6", CH1 = "1.2.6", CH2 = "1.4.6" } }
+RTC = { kind = "rtc_v2_f4", at = 0x40002800, irq = { ALARM = 41, STAMP = 2, TAMP = 2, WKUP = 3 } }
+WWDG = { kind = "wwdg_v1", at = 0x40002C00, gate = "APB1ENR.11", irq = 0 }
+IWDG = { kind = "iwdg_v1", at = 0x40003000 }
+I2S2 = { kind = "spi_v2_i2s", at = 0x40003400, gate = "APB1ENR.14", irq = 36, dma = { EXT = "1.3.3 1.4.2" } }
+SPI2 = { kind = "spi_v2_i2s", at = 0x40003800, gate = "APB1ENR.14", irq = 36, dma = { RX = "1.3.0", TX = "1.4.0" } }
+SPI3 = { kind = "spi_v2_i2s", at = 0x40003C00, gate = "APB1ENR.15", irq = 51, dma = { RX = "1.0.0 1.2.0", TX = "1.5.0 1.7.0" } }
+I2S3 = { kind = "spi_v2_i2s", at = 0x40004000, gate = "APB1ENR.15", irq = 51, dma = { EXT = "1.0.3 1.2.2 1.5.2" } }
+USART2 = { kind = "usart_v2", at = 0x40004400, gate = "APB1ENR.17", irq = 38, dma = { RX = "1.5.4", TX = "1.6.4" } }
+I2C1 = { kind = "i2c_v1", at = 0x40005400, gate = "APB1ENR.21", irq = { ER = 32, EV = 31 }, dma = { RX = "1.0.1 1.5.1", TX = "1.6.1 1.7.1" } }
+I2C2 = { kind = "i2c_v1", at = 0x40005800, gate = "APB1ENR.22", irq = { ER = 34, EV = 33 }, dma = { RX = "1.2.7 1.3.7", TX = "1.7.7" } }
+I2C3 = { kind = "i2c_v1", at = 0x40005C00, gate = "APB1ENR.23", irq = { ER = 73, EV = 72 }, dma = { RX = "1.1.1 1.2.3", TX = "1.4.3 1.5.6" } }
+PWR = { kind = "pwr_f4", at = 0x40007000, gate = "APB1ENR.28", irq = 1 }
+TIM1 = { kind = "tim_adv", at = 0x40010000, gate = "APB2ENR.0", irq = { BRK = 24, CC = 27, COM = 26, TRG = 26, UP = 25 }, dma = { TRIG = "2.0.6 2.4.6", CH1 = "2.1.6 2.3.6 2.6.0", CH2 = "2.2.6 2.6.0", CH4 = "2.4.6", COM = "2.4.6", UP = "2.5.6", CH3 = "2.6.0 2.6.6" } }
+USART1 = { kind = "usart_v2", at = 0x40011000, gate = "APB2ENR.4", irq = 37, dma = { RX = "2.2.4 2.5.4", TX = "2.7.4" } }
+USART6 = { kind = "usart_v2", at = 0x40011400, gate = "APB2ENR.5", irq = 71, dma = { RX = "2.1.5 2.2.5", TX = "2.6.5 2.7.5" } }
+ADC1 = { kind = "adc_v1_f4", at = 0x40012000, gate = "APB2ENR.8", irq = 18, dma = { ADC1 = "2.0.0 2.4.0" } }
+SDIO = { kind = "sdmmc_v1", at = 0x40012C00, gate = "APB2ENR.11", irq = 49, dma = { SDIO = "2.3.4 2.6.4", RX = "2.3.4 2.6.4", TX = "2.3.4 2.6.4" } }
+SPI1 = { kind = "spi_v2_i2s", at = 0x40013000, gate = "APB2ENR.12", irq = 35, dma = { RX = "2.0.3 2.2.3", TX = "2.3.3 2.5.3" } }
+SPI4 = { kind = "spi_v2_i2s", at = 0x40013400, gate = "APB2ENR.13", irq = 84, dma = { RX = "2.0.4 2.3.5", TX = "2.1.4 2.4.5" } }
+SYSCFG = { kind = "syscfg_f4", at = 0x40013800, gate = "APB2ENR.14" }
+EXTI = { kind = "exti_v1", at = 0x40013C00, irq = { EXTI0 = 6, EXTI1 = 7, EXTI10 = 40, EXTI11 = 40, EXTI12 = 40, EXTI13 = 40, EXTI14 = 40, EXTI15 = 40, EXTI2 = 8, EXTI3 = 9, EXTI4 = 10, EXTI5 = 23, EXTI6 = 23, EXTI7 = 23, EXTI8 = 23, EXTI9 = 23 } }
+TIM9 = { kind = "tim_2ch", at = 0x40014000, gate = "APB2ENR.16", irq = 24 }
+TIM10 = { kind = "tim_1ch", at = 0x40014400, gate = "APB2ENR.17", irq = 25 }
+TIM11 = { kind = "tim_1ch", at = 0x40014800, gate = "APB2ENR.18", irq = 26 }
+GPIOA = { kind = "gpio_v2", at = 0x40020000, gate = "AHB1ENR.0" }
+GPIOB = { kind = "gpio_v2", at = 0x40020400, gate = "AHB1ENR.1" }
+GPIOC = { kind = "gpio_v2", at = 0x40020800, gate = "AHB1ENR.2" }
+GPIOD = { kind = "gpio_v2", at = 0x40020C00, gate = "AHB1ENR.3" }
+GPIOE = { kind = "gpio_v2", at = 0x40021000, gate = "AHB1ENR.4" }
+GPIOH = { kind = "gpio_v2", at = 0x40021C00, gate = "AHB1ENR.7" }
+CRC = { kind = "crc_v1", at = 0x40023000, gate = "AHB1ENR.12" }
+RCC = { kind = "rcc_f4_f407", at = 0x40023800, irq = 5 }
+FLASH = { kind = "flash_v2_f4", at = 0x40023C00, irq = 4 }
+DMA1 = { kind = "dma_v2", at = 0x40026000, gate = "AHB1ENR.21", irq = { CH0 = 11, CH1 = 12, CH2 = 13, CH3 = 14, CH4 = 15, CH5 = 16, CH6 = 17, CH7 = 47 } }
+DMA2 = { kind = "dma_v2", at = 0x40026400, gate = "AHB1ENR.22", irq = { CH0 = 56, CH1 = 57, CH2 = 58, CH3 = 59, CH4 = 60, CH5 = 68, CH6 = 69, CH7 = 70 } }
+USB_OTG_FS = { kind = "otg_v1", at = 0x50000000, kib = 256, gate = "AHB2ENR.7", irq = { EP1_IN = 67, EP1_OUT = 67, GLOBAL = 67, WKUP = 42 } }
+
+# signal:function number; ADC channels have none
+[params.chip.pins]
+PA0 = "ADC1_IN0 PWR_WKUP TIM2_CH1:1 TIM2_ETR:1 TIM5_CH1:2 USART2_CTS:7"
+PA1 = "ADC1_IN1 TIM2_CH2:1 TIM5_CH2:2 USART2_RTS:7"
+PA2 = "ADC1_IN2 TIM2_CH3:1 TIM5_CH3:2 TIM9_CH1:3 USART2_TX:7"
+PA3 = "ADC1_IN3 TIM2_CH4:1 TIM5_CH4:2 TIM9_CH2:3 USART2_RX:7"
+PA4 = "ADC1_IN4 SPI1_NSS:5 SPI3_NSS:6 USART2_CK:7"
+PA5 = "ADC1_IN5 TIM2_CH1:1 TIM2_ETR:1 SPI1_SCK:5"
+PA6 = "ADC1_IN6 TIM1_BKIN:1 TIM3_CH1:2 SPI1_MISO:5"
+PA7 = "ADC1_IN7 TIM1_CH1N:1 TIM3_CH2:2 SPI1_MOSI:5"
+PA8 = "RCC_MCO_1:0 TIM1_CH1:1 I2C3_SCL:4 USART1_CK:7 USB_OTG_FS_SOF:10"
+PA9 = "USB_OTG_FS_VBUS TIM1_CH2:1 I2C3_SMBA:4 USART1_TX:7"
+PA10 = "TIM1_CH3:1 USART1_RX:7 USB_OTG_FS_ID:10"
+PA11 = "TIM1_CH4:1 USART1_CTS:7 USART6_TX:8 USB_OTG_FS_DM:10"
+PA12 = "TIM1_ETR:1 USART1_RTS:7 USART6_RX:8 USB_OTG_FS_DP:10"
+PA15 = "TIM2_CH1:1 TIM2_ETR:1 SPI1_NSS:5 SPI3_NSS:6"
+PB0 = "ADC1_IN8 TIM1_CH2N:1 TIM3_CH3:2"
+PB1 = "ADC1_IN9 TIM1_CH3N:1 TIM3_CH4:2"
+PB3 = "TIM2_CH2:1 SPI1_SCK:5 SPI3_SCK:6 I2C2_SDA:9"
+PB4 = "TIM3_CH1:2 SPI1_MISO:5 SPI3_MISO:6 I2C3_SDA:9"
+PB5 = "TIM3_CH2:2 I2C1_SMBA:4 SPI1_MOSI:5 SPI3_MOSI:6"
+PB6 = "TIM4_CH1:2 I2C1_SCL:4 USART1_TX:7"
+PB7 = "TIM4_CH2:2 I2C1_SDA:4 USART1_RX:7"
+PB8 = "TIM4_CH3:2 TIM10_CH1:3 I2C1_SCL:4 SDIO_D4:12"
+PB9 = "TIM4_CH4:2 TIM11_CH1:3 I2C1_SDA:4 SPI2_NSS:5 SDIO_D5:12"
+PB10 = "TIM2_CH3:1 I2C2_SCL:4 SPI2_SCK:5"
+PB11 = "TIM2_CH4:1 I2C2_SDA:4"
+PB12 = "TIM1_BKIN:1 I2C2_SMBA:4 SPI2_NSS:5"
+PB13 = "TIM1_CH1N:1 SPI2_SCK:5"
+PB14 = "TIM1_CH2N:1 SPI2_MISO:5"
+PB15 = "RTC_REFIN:0 TIM1_CH3N:1 SPI2_MOSI:5"
+PC0 = "ADC1_IN10"
+PC1 = "ADC1_IN11"
+PC2 = "ADC1_IN12 SPI2_MISO:5"
+PC3 = "ADC1_IN13 SPI2_MOSI:5"
+PC4 = "ADC1_IN14"
+PC5 = "ADC1_IN15"
+PC6 = "TIM3_CH1:2 USART6_TX:8 SDIO_D6:12"
+PC7 = "TIM3_CH2:2 USART6_RX:8 SDIO_D7:12"
+PC8 = "TIM3_CH3:2 USART6_CK:8 SDIO_D0:12"
+PC9 = "RCC_MCO_2:0 TIM3_CH4:2 I2C3_SDA:4 SDIO_D1:12"
+PC10 = "SPI3_SCK:6 SDIO_D2:12"
+PC11 = "SPI3_MISO:6 SDIO_D3:12"
+PC12 = "SPI3_MOSI:6 SDIO_CK:12"
+PC13 = "RTC_AF1"
+PC14 = "RCC_OSC32_IN"
+PC15 = "RCC_OSC32_OUT"
+PD2 = "TIM3_ETR:2 SDIO_CMD:12"
+PD3 = "SPI2_SCK:5 USART2_CTS:7"
+PD4 = "USART2_RTS:7"
+PD5 = "USART2_TX:7"
+PD6 = "SPI3_MOSI:5 USART2_RX:7"
+PD7 = "USART2_CK:7"
+PD12 = "TIM4_CH1:2"
+PD13 = "TIM4_CH2:2"
+PD14 = "TIM4_CH3:2"
+PD15 = "TIM4_CH4:2"
+PE0 = "TIM4_ETR:2"
+PE2 = "SPI4_SCK:5"
+PE4 = "SPI4_NSS:5"
+PE5 = "TIM9_CH1:3 SPI4_MISO:5"
+PE6 = "TIM9_CH2:3 SPI4_MOSI:5"
+PE7 = "TIM1_ETR:1"
+PE8 = "TIM1_CH1N:1"
+PE9 = "TIM1_CH1:1"
+PE10 = "TIM1_CH2N:1"
+PE11 = "TIM1_CH2:1 SPI4_NSS:5"
+PE12 = "TIM1_CH3N:1 SPI4_SCK:5"
+PE13 = "TIM1_CH3:1 SPI4_MISO:5"
+PE14 = "TIM1_CH4:1 SPI4_MOSI:5"
+PE15 = "TIM1_BKIN:1"
+PH0 = "RCC_OSC_IN"
+PH1 = "RCC_OSC_OUT"
+
+[[package]]
+footprint = ["*UFBGA-100*", "*UFBGA100*"]
+[package.pads]
+A1 = "PE3"
+A10 = "PA14"
+A11 = "PA13"
+A12 = "PA12"
+A2 = "PE1"
+A3 = "PB8"
+A4 = "BOOT0"
+A5 = "PD7"
+A6 = "PD5"
+A7 = "PB4"
+A8 = "PB3"
+A9 = "PA15"
+B1 = "PE4"
+B10 = "PC12"
+B11 = "PC10"
+B12 = "PA11"
+B2 = "PE2"
+B3 = "PB9"
+B4 = "PB7"
+B5 = "PB6"
+B6 = "PD6"
+B7 = "PD4"
+B8 = "PD3"
+B9 = "PD1"
+C1 = "PC13"
+C10 = "PC11"
+C11 = "VCAP_2"
+C12 = "PA10"
+C2 = "PE5"
+C3 = "PE0"
+C4 = "VDD"
+C5 = "PB5"
+C8 = "PD2"
+C9 = "PD0"
+D1 = "PC14"
+D10 = "PA9"
+D11 = "PA8"
+D12 = "PC9"
+D2 = "PE6"
+D3 = "VSS"
+E1 = "PC15"
+E10 = "PC8"
+E11 = "PC7"
+E12 = "PC6"
+E2 = "VBAT"
+E3 = "BYPASS_REG"
+F1 = "PH0"
+F11 = "VSS"
+F12 = "VSS"
+F2 = "VSS"
+G1 = "PH1"
+G11 = "VDD"
+G12 = "VDD"
+G2 = "VDD"
+H1 = "PC0"
+H10 = "PD15"
+H11 = "PD14"
+H12 = "PD13"
+H2 = "NRST"
+H3 = "PDR_ON"
+J1 = "VSSA"
+J10 = "PD12"
+J11 = "PD11"
+J12 = "PD10"
+J2 = "PC1"
+J3 = "PC2"
+K1 = "VREF-"
+K10 = "PB15"
+K11 = "PB14"
+K12 = "PB13"
+K2 = "PC3"
+K3 = "PA2"
+K4 = "PA5"
+K5 = "PC4"
+K8 = "PD9"
+K9 = "PB11"
+L1 = "VREF+"
+L10 = "PB10"
+L11 = "VCAP_1"
+L12 = "PB12"
+L2 = "PA0"
+L3 = "PA3"
+L4 = "PA6"
+L5 = "PC5"
+L6 = "PB2"
+L7 = "PE8"
+L8 = "PE10"
+L9 = "PE12"
+M1 = "VDDA"
+M10 = "PE13"
+M11 = "PE14"
+M12 = "PE15"
+M2 = "PA1"
+M3 = "PA4"
+M4 = "PA7"
+M5 = "PB0"
+M6 = "PB1"
+M7 = "PE7"
+M8 = "PE9"
+M9 = "PE11"
+
+[[package]]
+footprint = ["*LQFP-100*", "*LQFP100*"]
+[package.pads]
+1 = "PE2"
+2 = "PE3"
+3 = "PE4"
+4 = "PE5"
+5 = "PE6"
+6 = "VBAT"
+7 = "PC13"
+8 = "PC14"
+9 = "PC15"
+10 = "VSS"
+11 = "VDD"
+12 = "PH0"
+13 = "PH1"
+14 = "NRST"
+15 = "PC0"
+16 = "PC1"
+17 = "PC2"
+18 = "PC3"
+19 = "VDD"
+20 = "VSSA"
+21 = "VREF+"
+22 = "VDDA"
+23 = "PA0"
+24 = "PA1"
+25 = "PA2"
+26 = "PA3"
+27 = "VSS"
+28 = "VDD"
+29 = "PA4"
+30 = "PA5"
+31 = "PA6"
+32 = "PA7"
+33 = "PC4"
+34 = "PC5"
+35 = "PB0"
+36 = "PB1"
+37 = "PB2"
+38 = "PE7"
+39 = "PE8"
+40 = "PE9"
+41 = "PE10"
+42 = "PE11"
+43 = "PE12"
+44 = "PE13"
+45 = "PE14"
+46 = "PE15"
+47 = "PB10"
+48 = "VCAP_1"
+49 = "VSS"
+50 = "VDD"
+51 = "PB12"
+52 = "PB13"
+53 = "PB14"
+54 = "PB15"
+55 = "PD8"
+56 = "PD9"
+57 = "PD10"
+58 = "PD11"
+59 = "PD12"
+60 = "PD13"
+61 = "PD14"
+62 = "PD15"
+63 = "PC6"
+64 = "PC7"
+65 = "PC8"
+66 = "PC9"
+67 = "PA8"
+68 = "PA9"
+69 = "PA10"
+70 = "PA11"
+71 = "PA12"
+72 = "PA13"
+73 = "VCAP_2"
+74 = "VSS"
+75 = "VDD"
+76 = "PA14"
+77 = "PA15"
+78 = "PC10"
+79 = "PC11"
+80 = "PC12"
+81 = "PD0"
+82 = "PD1"
+83 = "PD2"
+84 = "PD3"
+85 = "PD4"
+86 = "PD5"
+87 = "PD6"
+88 = "PD7"
+89 = "PB3"
+90 = "PB4"
+91 = "PB5"
+92 = "PB6"
+93 = "PB7"
+94 = "BOOT0"
+95 = "PB8"
+96 = "PB9"
+97 = "PE0"
+98 = "PE1"
+99 = "VSS"
+100 = "VDD"
+
+[[package]]
+footprint = ["*UFQFPN-48*", "*UFQFPN48*"]
+[package.pads]
+1 = "VBAT"
+2 = "PC13"
+3 = "PC14"
+4 = "PC15"
+5 = "PH0"
+6 = "PH1"
+7 = "NRST"
+8 = "VSSA"
+9 = "VREF+"
+10 = "PA0"
+11 = "PA1"
+12 = "PA2"
+13 = "PA3"
+14 = "PA4"
+15 = "PA5"
+16 = "PA6"
+17 = "PA7"
+18 = "PB0"
+19 = "PB1"
+20 = "PB2"
+21 = "PB10"
+22 = "VCAP_1"
+23 = "VSS"
+24 = "VDD"
+25 = "PB12"
+26 = "PB13"
+27 = "PB14"
+28 = "PB15"
+29 = "PA8"
+30 = "PA9"
+31 = "PA10"
+32 = "PA11"
+33 = "PA12"
+34 = "PA13"
+35 = "VSS"
+36 = "VDD"
+37 = "PA14"
+38 = "PA15"
+39 = "PB3"
+40 = "PB4"
+41 = "PB5"
+42 = "PB6"
+43 = "PB7"
+44 = "BOOT0"
+45 = "PB8"
+46 = "PB9"
+47 = "VSS"
+48 = "VDD"
+
+[[package]]
+footprint = ["*WLCSP-49*", "*WLCSP49*"]
+[package.pads]
+A1 = "PA14"
+A2 = "PA15"
+A3 = "PB3"
+A4 = "PB4"
+A5 = "BOOT0"
+A6 = "VSS"
+A7 = "VDD"
+B1 = "VSS"
+B2 = "VDD"
+B3 = "PA13"
+B4 = "PB5"
+B5 = "PB8"
+B6 = "PDR_ON"
+B7 = "VBAT"
+C1 = "PA11"
+C2 = "PA10"
+C3 = "PA12"
+C4 = "PB6"
+C5 = "PB9"
+C6 = "PC15"
+C7 = "PC14"
+D1 = "PA8"
+D2 = "PA9"
+D3 = "VSS"
+D4 = "PB7"
+D5 = "PC13"
+D6 = "PH1"
+D7 = "PH0"
+E1 = "PB15"
+E2 = "PB12"
+E3 = "PB10"
+E4 = "PA3"
+E5 = "PA2"
+E6 = "VSSA"
+E7 = "NRST"
+F1 = "PB14"
+F2 = "VDD"
+F3 = "PA7"
+F4 = "PA6"
+F5 = "PA5"
+F6 = "PA0"
+F7 = "VREF+"
+G1 = "PB13"
+G2 = "VCAP_1"
+G3 = "PB2"
+G4 = "PB1"
+G5 = "PB0"
+G6 = "PA4"
+G7 = "PA1"
+
+[[package]]
+footprint = ["*LQFP-64*", "*LQFP64*"]
+[package.pads]
+1 = "VBAT"
+2 = "PC13"
+3 = "PC14"
+4 = "PC15"
+5 = "PH0"
+6 = "PH1"
+7 = "NRST"
+8 = "PC0"
+9 = "PC1"
+10 = "PC2"
+11 = "PC3"
+12 = "VSSA"
+13 = "VREF+"
+14 = "PA0"
+15 = "PA1"
+16 = "PA2"
+17 = "PA3"
+18 = "VSS"
+19 = "VDD"
+20 = "PA4"
+21 = "PA5"
+22 = "PA6"
+23 = "PA7"
+24 = "PC4"
+25 = "PC5"
+26 = "PB0"
+27 = "PB1"
+28 = "PB2"
+29 = "PB10"
+30 = "VCAP_1"
+31 = "VSS"
+32 = "VDD"
+33 = "PB12"
+34 = "PB13"
+35 = "PB14"
+36 = "PB15"
+37 = "PC6"
+38 = "PC7"
+39 = "PC8"
+40 = "PC9"
+41 = "PA8"
+42 = "PA9"
+43 = "PA10"
+44 = "PA11"
+45 = "PA12"
+46 = "PA13"
+47 = "VSS"
+48 = "VDD"
+49 = "PA14"
+50 = "PA15"
+51 = "PC10"
+52 = "PC11"
+53 = "PC12"
+54 = "PD2"
+55 = "PB3"
+56 = "PB4"
+57 = "PB5"
+58 = "PB6"
+59 = "PB7"
+60 = "BOOT0"
+61 = "PB8"
+62 = "PB9"
+63 = "VSS"
+64 = "VDD"
