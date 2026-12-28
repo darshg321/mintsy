@@ -6,12 +6,14 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod gate;
 mod jail;
+mod serial;
 mod terminal;
 mod trap;
 mod watch;
 
 pub use gate::Gate;
 pub use jail::Jail;
+pub use serial::SerialPort;
 pub use terminal::Terminal;
 pub use trap::{Answer, Call, Listener};
 pub use watch::{Seen, Watch};

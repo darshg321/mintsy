@@ -355,6 +355,11 @@ impl Soc {
         }
     }
 
+    /// GPIO0 was low, or as good as low, when the straps were last taken.
+    pub(crate) fn gpio_wants_download(&self) -> bool {
+        self.gpio.regs.strap >> 3 & 1 == 0
+    }
+
     /// Supply voltage of the pads, 0 when the chip is off.
     pub(crate) fn gpio_supply(&mut self, mem: &mut Memory, volts: f64) {
         if (volts - self.gpio.vdd).abs() >= 0.01 {

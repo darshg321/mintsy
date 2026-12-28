@@ -36,7 +36,7 @@ impl Hub {
     }
     fn at(folder: &Path) -> Result<Self, String> {
         let hub = Self(folder.to_owned());
-        let how = "\"boardsim setup usb\" prints the commands for that";
+        let how = "\"boardsim usb setup\" prints the commands for that";
         match OpenOptions::new().write(true).open(folder.join("attach")) {
             Ok(_) => Ok(hub),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -301,7 +301,7 @@ mod tests {
     #[test]
     fn what_is_missing_is_said() {
         let error = Hub::at(Path::new("/nowhere/vhci")).unwrap_err();
-        assert!(error.contains("not loaded") && error.contains("boardsim setup usb"), "{error}");
+        assert!(error.contains("not loaded") && error.contains("boardsim usb setup"), "{error}");
         let steps = setup("staff");
         let all: String = steps.steps.iter().map(|(_, command)| command.as_str()).collect::<Vec<&str>>().join("\n");
         // everything that is made is unmade
