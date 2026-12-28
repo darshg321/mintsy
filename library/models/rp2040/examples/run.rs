@@ -3,9 +3,7 @@
 //!
 //!     cargo run --profile fast -p rp2040 --example run -- PROGRAM [milliseconds] [text to send after half of the time]
 #![allow(clippy::unwrap_used, clippy::print_stdout)]
-use board::{
-    BoardSpec, Control, Ctx, Fabric, Level, Part, PartSpec, PinId, PinSpec, Processor, SerialByte, UsbFunction,
-};
+use board::{BoardSpec, Control, Ctx, Fabric, Level, Part, PartSpec, PinId, PinSpec, Processor, SerialByte, UsbFunction};
 use serde_json::{Value, json};
 use std::path::Path;
 use std::time::Instant;

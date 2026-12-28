@@ -92,14 +92,28 @@ impl Round {
         if (self.pc, self.isr, self.osr) != (now.pc, now.isr, now.osr) || dx > 1 || dy > 1 {
             return 0;
         }
-        // a counter must not reach zero, and the two must not meet, before a round of its own
-        let left = |counts: u32, value: u32| if counts == 1 { u64::from(value).saturating_sub(2) } else { u64::MAX };
-        let apart = match (dx, dy) {
-            (0, 1) if now.y >= now.x => u64::from(now.y - now.x).saturating_sub(2),
-            (1, 0) if now.x >= now.y => u64::from(now.x - now.y).saturating_sub(2),
+        // Zero must not have been among the values of a counter in this round, nor may it come up in those that follow.
+        let left = |counts: u32, before: u32, value: u32| match counts {
+            0 => u64::MAX,
+            _ if before == 0 => 0,
+            _ => u64::from(value).saturating_sub(2),
+        };
+        // The same for a moment in which X and Y are equal, if one of them stands still.
+        let apart = |moving: u32, fixed: u32| {
+            if moving >= fixed {
+                u64::from(moving - fixed).saturating_sub(2)
+            } else if moving + 1 < fixed {
+                u64::MAX
+            } else {
+                0
+            }
+        };
+        let meet = match (dx, dy) {
+            (0, 1) => apart(now.y, now.x),
+            (1, 0) => apart(now.x, now.y),
             _ => u64::MAX,
         };
-        left(dx, now.x).min(left(dy, now.y)).min(apart)
+        left(dx, self.x, now.x).min(left(dy, self.y, now.y)).min(meet)
     }
 }
 
@@ -781,3 +795,7 @@ impl Pio {
         value.unwrap_or(0)
     }
 }
+
+#[cfg(test)]
+#[path = "pio_tests.rs"]
+mod tests;

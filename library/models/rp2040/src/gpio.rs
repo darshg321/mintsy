@@ -58,7 +58,7 @@ pub(crate) struct Past {
 }
 
 impl Past {
-    fn push(&mut self, value: u64, now: Cycles) {
+    pub fn push(&mut self, value: u64, now: Cycles) {
         if self.steps[0].1 == now {
             self.steps[0].0 = value;
             return;
