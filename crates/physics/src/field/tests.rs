@@ -219,6 +219,26 @@ fn twice_as_fine_changes_little() {
 }
 
 #[test]
+fn the_quick_way_is_good_enough_for_a_whole_board() {
+    // a pair with ground beside it, as on boards
+    let ground = |left: f64, right: f64| Conductor { ground: true, ..strip(left, right - left, 0.2, 0.035) };
+    let section = Section {
+        plane: true,
+        dielectrics: vec![Dielectric { bottom: 0.0, top: 0.2, er: 4.4, loss: 0.02 }],
+        mask: Some(Mask { on_board: 0.03, on_copper: 0.015, er: 3.8, loss: 0.02 }),
+        conductors: vec![strip(0.0, 0.2, 0.2, 0.035), strip(0.35, 0.2, 0.2, 0.035), ground(-1.2, -0.2), ground(0.75, 1.75)],
+        fineness: 1,
+        ..Section::default()
+    };
+    let (good, quick) = (section.solve().unwrap(), Section { fineness: -1, ..section }.solve().unwrap());
+    near(quick.odd().z0, good.odd().z0, 0.02);
+    near(quick.even().z0, good.even().z0, 0.02);
+    near(quick.odd().delay, good.odd().delay, 0.015);
+    near(quick.line(0).lossy, good.line(0).lossy, 0.15);
+    near(quick.line(0).crowding, good.line(0).crowding, 0.10);
+}
+
+#[test]
 fn nonsense_is_refused() {
     assert!(Section::default().solve().is_none());
     let floating = Section { conductors: vec![strip(0.0, 1.0, 0.0, 0.1)], ..Section::default() };

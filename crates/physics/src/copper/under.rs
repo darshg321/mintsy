@@ -264,6 +264,20 @@ impl Copper<'_> {
     }
 }
 
+impl Copper<'_> {
+    /// The point beside a track, this far from its middle line, on its left or right hand.
+    pub fn across(&self, track: usize, mm: f64, aside_mm: f64, left: bool) -> Option<Point> {
+        let (before, after) = (self.along(track, (mm - 0.05).max(0.0)), self.along(track, mm + 0.05));
+        let length = before.distance(after);
+        if length <= 0.0 {
+            return None;
+        }
+        let side = if left { aside_mm } else { -aside_mm } / length;
+        let at = self.along(track, mm);
+        Some(Point::new(at.x + (after.y - before.y) * side, at.y - (after.x - before.x) * side))
+    }
+}
+
 /// How far a position is outside a stretch.
 fn off(stretch: &Stretch, mm: f64) -> f64 {
     (stretch.from_mm - mm).max(mm - stretch.to_mm).max(0.0)

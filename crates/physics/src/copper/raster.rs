@@ -91,6 +91,28 @@ impl Raster {
         }
     }
 
+    /// Cells of a net on all layers.
+    pub fn count(&self, net: usize) -> usize {
+        self.layers.iter().flatten().filter(|cell| **cell as usize == net + 1).count()
+    }
+
+    /// Only the areas of one net, in cells twice as wide: copper where half of the four cells are.
+    #[must_use]
+    pub fn coarser(&self, net: usize) -> Self {
+        let (columns, rows) = (self.columns / 2 + 3, self.rows / 2 + 3);
+        let own = (net + 1) as Cell;
+        let layers = self.layers.iter().map(|fine| {
+            let mut counts = vec![0_u8; columns * rows];
+            for (at, _) in fine.iter().enumerate().filter(|(_, cell)| **cell == own) {
+                counts[(at / self.columns / 2 + 1) * columns + at % self.columns / 2 + 1] += 1;
+            }
+            counts.into_iter().map(|count| if count >= 2 { own } else { 0 }).collect()
+        });
+        let margin = 2.0 * self.pitch;
+        let origin = Point::new(self.origin.x - margin, self.origin.y - margin);
+        Self { pitch: 2.0 * self.pitch, origin, columns, rows, layers: layers.collect() }
+    }
+
     pub fn fill(&mut self, layer: usize, shape: &Shape, net: usize) {
         let mut found = Vec::new();
         self.cells_of(shape, |column, row| found.push(row * self.columns + column));

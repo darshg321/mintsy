@@ -1,8 +1,8 @@
 //! Charges on the strips. Dielectrics are replaced by the charge they show at their surfaces, so that everything stands in
 //! air; a plane is replaced by the mirror image (Wei, Harrington, Mautz and Sarkar 1984).
 use super::TWO_PI_EPS;
-use super::dense::Matrix;
 use super::section::{Mesh, Strip, Surface};
+use crate::dense::Matrix;
 
 /// Charge density of every strip, free and bound, with one signal at 1 V and all other copper at 0 V, for each signal in turn.
 /// In units of 2πε₀ · V per length.

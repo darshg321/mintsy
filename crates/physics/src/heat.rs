@@ -9,11 +9,11 @@ use kicad::layout::Point;
 use std::f64::consts::PI;
 
 /// Air and radiation on each side of a board, W/(m²·K). Adam and Brooks used 11 for the curves of IPC-2152.
-const AIR: f64 = 11.0;
+pub(crate) const AIR: f64 = 11.0;
 /// FR-4 along the board and through it, W/(m·K), as measured by Sarvar, Poole and Witting, Journal of Electronic Materials 19
 /// (1990) 1345.
-const ALONG: f64 = 0.81;
-const ACROSS: f64 = 0.29;
+pub(crate) const ALONG: f64 = 0.81;
+pub(crate) const ACROSS: f64 = 0.29;
 /// Copper this far around a trace takes part in its cooling.
 const AROUND_MM: f64 = 15.0;
 
