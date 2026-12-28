@@ -460,8 +460,11 @@ impl Soc {
         self.gpio_look();
         self.gpio.driven = self.gpio.wanted();
         self.gpio_touch(pads & !self.gpio.analog);
-        self.pwm_routes();
-        self.clock_outputs();
+        // on the pads of the flash there is neither; the ROM selects the flash with an override of its pad, thousands of times while it waits
+        if pads & BANK0 != 0 {
+            self.pwm_routes();
+            self.clock_outputs();
+        }
     }
 
     /// CLK_GPOUT0 to 3 on GPIO21, 23, 24 and 25 (table 279).
