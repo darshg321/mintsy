@@ -1,0 +1,46 @@
+name = "NCP115"
+description = "300 mA LDO with enable, XDFN-4 and TSOP-5"
+manufacturer = "onsemi"
+parts = ["NCP115AMX330TCG", "NCP115AMX120TCG", "NCP115ASN330T2G"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "NCP115/D"
+revision = "6"
+url = "https://www.onsemi.com/pdf/datasheet/ncp115-d.pdf"
+sha256 = "7347acc2e5b2862ff36891a215a709b6cf365b073d5eedb6d42497714f5ad11d"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE", "SHUTDOWN", "SHDN"]
+GND = ["VSS", "EP", "EPAD", "PAD"]
+NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.215, source = "electrical characteristics, typical at 300 mA and 3.3 V" }
+vin_min = { value = 1.7, source = "electrical characteristics, operating input voltage" }
+vin_max = { value = 5.5, source = "electrical characteristics, operating input voltage" }
+amps_max = { value = 0.6, source = "electrical characteristics, output current limit, typical" }
+
+[[package]]
+footprint = ["*XDFN*", "*X2SON*", "*DFN-4*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["NCP115AMX120*", "NCP115ASN120*"] }]
+params = { volts = 1.2 }
+
+[[match]]
+when = [{ id = ["NCP115AMX330*", "NCP115ASN330*"] }]
+params = { volts = 3.3 }
+
+[[match]]
+when = [{ id = ["NCP115AMX180*", "NCP115ASN180*"] }]
+params = { volts = 1.8 }

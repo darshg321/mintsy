@@ -69,7 +69,7 @@ pub const MODELS: &[Model] = &[
     Model { name: "Crystal", roles: &["OSC1", "OSC2", "GND"], required: &["OSC1", "OSC2"], ..CHIP },
     Model {
         name: "UsbConnector",
-        roles: &["VBUS", "DP", "DM", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
+        roles: &["VBUS", "DP", "DM", "ID", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
         required: &["VBUS", "DP", "DM", "GND"],
         ..CHIP
     },

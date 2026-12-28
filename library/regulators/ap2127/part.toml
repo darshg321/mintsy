@@ -1,0 +1,42 @@
+name = "AP2127"
+description = "300 mA LDO, SOT-23, SOT-23-5 and SOT-89"
+manufacturer = "Diodes Incorporated"
+parts = ["AP2127K-3.3TRG1", "AP2127K-1.2TRG1", "AP2127N-3.3TRG1"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "DS36478"
+revision = "7-2"
+url = "https://www.diodes.com/assets/Datasheets/AP2127.pdf"
+sha256 = "d48c96ac985d348a379084ad921f699b8ec6f298c3d72fddc0ecae6bbe328993"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE", "SHUTDOWN", "SHDN"]
+GND = ["VSS", "EP", "EPAD", "PAD"]
+NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.17, source = "electrical characteristics, typical at 300 mA, 2.5 V to 4.2 V" }
+vin_min = { value = 2.5, source = "recommended operating conditions" }
+vin_max = { value = 6.0, source = "recommended operating conditions" }
+amps_max = { value = 0.4, source = "electrical characteristics, maximum output current, typical" }
+
+[[package]]
+footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[package]]
+footprint = ["*SOT-89*"]
+pads = { 1 = "GND", 2 = "IN", 3 = "OUT" }
+
+[[match]]
+when = [{ id = ["AP2127K-1.2*", "AP2127R-1.2*", "AP2127N-1.2*"] }]
+params = { volts = 1.2 }
+rules = { dropout = { value = 1.2, source = "electrical characteristics, typical at 300 mA and 1.2 V" } }
+
+[[match]]
+when = [{ id = ["AP2127K-{volts}*", "AP2127R-{volts}*", "AP2127N-{volts}*", "AP2127-{volts}*"] }]

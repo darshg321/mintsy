@@ -1,0 +1,37 @@
+name = "TLV733P"
+description = "300 mA LDO with enable, SOT-23-5 and X2SON-4"
+manufacturer = "Texas Instruments"
+parts = ["TLV73333PDBVR", "TLV73312PDQNR"]
+status = "tested"
+leaves_out = "noise, transients, foldback of the current limit, heat"
+model = "Ldo"
+
+[[datasheet]]
+title = "SBVS235"
+revision = "C"
+url = "https://www.ti.com/lit/ds/symlink/tlv733p.pdf"
+sha256 = "5af1ef361f574c01de9c5fa6d890a2f191894ab3cecd9183d2000d97df4ea77c"
+
+[functions]
+IN = ["VIN", "VI"]
+OUT = ["VOUT", "VO"]
+EN = ["CE", "SHUTDOWN", "SHDN"]
+GND = ["VSS", "EP", "EPAD", "PAD"]
+NC = ["NC*", "N/C", "DNC", "BP", "BYP"]
+
+[rules]
+dropout = { value = 0.125, source = "electrical characteristics, typical at 300 mA and 3.3 V" }
+vin_min = { value = 1.4, source = "electrical characteristics" }
+vin_max = { value = 5.5, source = "electrical characteristics" }
+amps_max = { value = 0.36, source = "electrical characteristics, output current limit, minimum" }
+
+[[package]]
+footprint = ["*X2SON*", "*DQN*"]
+pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
+
+[[package]]
+footprint = ["*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
+pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
+
+[[match]]
+when = [{ id = ["TLV733{volts}P*"] }]

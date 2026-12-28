@@ -233,14 +233,10 @@ impl Fabric {
             if let [a, b] = pins[..] {
                 let (a, b) = (core.net(a), core.net(b));
                 if part.model == "Capacitor" {
-                    core.capacitors.push((a, b, part.param_f64("farads", 0.0)));
-                }
-                match part.model.as_str() {
-                    "Capacitor" => {
-                        let carries = Carries::through_capacitor(part.param_f64("farads", 0.0));
-                        core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
-                    }
-                    _ => {}
+                    let farads = part.param_f64("farads", 0.0);
+                    core.capacitors.push((a, b, farads));
+                    let carries = Carries::through_capacitor(farads);
+                    core.joins.extend(carries.map(|carries| Join { a, b, part: id, carries, ohms: 0.0 }));
                 }
             }
             if let Some((a, b)) = joins_by_itself(part)
@@ -511,7 +507,8 @@ impl Fabric {
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)
     }
-    /// Frequency of the crystal between this pin and another pin of the same chip, `None` if it cannot start.
+    /// Frequency of the crystal between this pin and another pin of the same chip, or of a clock that arrives there; `None` if there is
+    /// neither.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.core.crystal_hz(pin)
     }

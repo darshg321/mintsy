@@ -409,6 +409,9 @@ impl Core {
         self.capacitors.iter().filter(to_ground).map(|(.., farads)| farads).sum()
     }
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
+        self.own_crystal_hz(pin).or_else(|| self.clock_at(pin).map(crate::Clock::hz))
+    }
+    fn own_crystal_hz(&self, pin: PinId) -> Option<f64> {
         let net = self.net(pin);
         let part = self.pins[pin.0 as usize].part;
         self.crystals.iter().find_map(|(a, b, hz)| {
