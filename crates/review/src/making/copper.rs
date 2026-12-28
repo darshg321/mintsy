@@ -4,7 +4,8 @@ use crate::circuit::Role;
 use crate::maker::{Of, Standing};
 use crate::pieces::{Piece, What};
 use crate::{Area, Place, Remark, Sure, Verdict};
-use kicad::layout::{Point, Shape};
+use kicad::layout::{NetId, Point, Shape};
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn look(check: &mut Check) {
     let tracks = tracks(check);
@@ -70,6 +71,8 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
     // copper drawn without a net belongs to whatever it touches
     let is_loose = |piece: &Piece| matches!(piece.what, What::Drawing(_)) && piece.net.is_none();
     let is_smd = |piece: &Piece| matches!(piece.what, What::Pad(pad) if board.layout.pads[pad].is_smd);
+    // which nets a piece of copper without one touches
+    let mut joins: BTreeMap<usize, Vec<(NetId, Place)>> = BTreeMap::new();
     for layer in 0..board.layers() {
         let case = check.case(layer);
         let Some(reach) = check.reach(Of::Gap, &case) else { continue };
@@ -77,7 +80,16 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
         for (index, one) in pieces.all.iter().enumerate().filter(|(_, piece)| piece.layer == layer) {
             for other_index in pieces.near(layer, &one.shape.bounds, wide).filter(|other| *other > index) {
                 let other = &pieces.all[other_index];
-                if one.net == other.net || one.what == other.what || is_loose(one) || is_loose(other) {
+                if one.net == other.net || one.what == other.what || is_loose(one) && is_loose(other) {
+                    continue;
+                }
+                if is_loose(one) || is_loose(other) {
+                    let (own, theirs) = if is_loose(one) { (index, other) } else { (other_index, one) };
+                    if let (Some((gap, at)), Some(net)) = (one.shape.gap(&other.shape, 0.001), theirs.net)
+                        && gap <= 0.0
+                    {
+                        joins.entry(own).or_default().push((net, between(check, one, other, at)));
+                    }
                     continue;
                 }
                 let are_pads = is_smd(one) && is_smd(other);
@@ -97,6 +109,16 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
                 }
                 gaps.push(Sample::new(gap, place, case));
             }
+        }
+    }
+    for (own, joined) in joins {
+        let nets: BTreeSet<NetId> = joined.iter().map(|(net, _)| *net).collect();
+        if nets.len() > 1 && !board.is_tie(&pieces.all[own], &nets) {
+            // the places where it meets the first and another net
+            let first = joined[0].0;
+            let mut place = joined[0].1.clone();
+            place.nets.extend(joined.iter().find(|(net, _)| *net != first).and_then(|(net, _)| board.net(Some(*net))));
+            touching.push(place);
         }
     }
     (gaps, pads, touching)

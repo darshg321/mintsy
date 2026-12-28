@@ -29,6 +29,14 @@ fn a_net_tie_is_no_gap() {
     assert_eq!(gap(&(tie("T1", true) + ends)), None, "the footprint joins its nets here on purpose");
     assert_eq!(gap(&tie("T1", false)), Some(Verdict::Serious), "without the copper it is a gap of 0.06 mm");
     assert_eq!(gap(&tie("R1", true)), Some(Verdict::Serious), "a resistor joins nothing");
+    let touch = |items: &str| of(&judged(items, "jlcpcb"), "nets-touch").map(|(verdict, ..)| verdict);
+    assert_eq!(
+        (touch(&tie("T1", true)), touch(&tie("R1", true))),
+        (None, Some(Verdict::Serious)),
+        "copper across a resistor is a short"
+    );
+    let through = r#"(segment (start 19.86 10) (end 19.86 20) (width 0.2) (layer "F.Cu") (net 3))"#;
+    assert_eq!(touch(&(tie("T1", true) + through)), Some(Verdict::Serious), "a third net through the tie");
     // the same two nets are two again elsewhere, and a third net beside the tie is no part of it
     let elsewhere = track(5.0, 0.2, 1) + &track(5.25, 0.2, 2);
     assert_eq!(gap(&(tie("T1", true) + &elsewhere)), Some(Verdict::Serious));

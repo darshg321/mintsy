@@ -5,7 +5,7 @@ use crate::ties::{self, Tie};
 use crate::{Facts, Run};
 use kicad::Loaded;
 use kicad::layout::{Layout, NetId, Pad, Part, Point, Sheet, Stack, Track, Via};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 1 oz of copper on a square foot, in millimetres.
 pub const OUNCE: f64 = 0.035;
@@ -129,6 +129,11 @@ impl Board {
     /// Whether a footprint joins the nets of these two pieces with its own copper, right here: a net tie, a jumper that is made closed.
     pub(crate) fn is_joined(&self, one: &Piece, other: &Piece, at: Point) -> bool {
         self.ties.iter().any(|tie| tie.joins(one, other, at, &self.layout))
+    }
+
+    /// Whether the footprint of this copper is there to join these nets.
+    pub(crate) fn is_tie(&self, piece: &Piece, nets: &BTreeSet<NetId>) -> bool {
+        self.ties.iter().any(|tie| tie.is_for(piece, nets, &self.layout))
     }
 
     pub fn tracks(&self) -> &[Track] {

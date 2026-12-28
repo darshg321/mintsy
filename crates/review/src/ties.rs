@@ -16,6 +16,10 @@ pub struct Tie {
 }
 
 impl Tie {
+    pub fn is_for(&self, piece: &Piece, nets: &BTreeSet<NetId>, layout: &Layout) -> bool {
+        part_of(piece, layout) == Some(self.part) && nets.is_subset(&self.nets)
+    }
+
     /// Within the tie its nets are one. Elsewhere on the board they are two, and a gap between them counts.
     pub fn joins(&self, one: &Piece, other: &Piece, at: Point, layout: &Layout) -> bool {
         let is_own = |piece: &Piece| part_of(piece, layout) == Some(self.part);

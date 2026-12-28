@@ -386,7 +386,7 @@ fn a_run_beats_the_estimate() {
         let own = crate::Disturbed { pin: "U1.1".into(), net: "SCK".into(), by: "A".into(), coupled: true, volts, crossed };
         let sag = crate::Sag { pin: "U1.2".into(), net: "+5V".into(), volts: dip };
         let field = crate::Field { hertz: 48e6, low: level - 6.0, level, high: level + 6.0, limit: 40.0, net: "SCK".into() };
-        let seen = crate::Seen { disturbed: vec![own], sags: vec![sag], field: Some(field) };
+        let seen = crate::Seen { disturbed: vec![own], sags: vec![sag], field: Some(field), moved: ["A".to_owned()].into() };
         judge(&board(&items).after(Run { seconds: 1.0, with_programs: true, seen: Some(seen), ..Run::default() }))
     };
     let quiet = seen(0.3, false, 0.05, 20.0);

@@ -5,6 +5,7 @@ use crate::world::World;
 use board::Ns;
 use kicad::layout::Layout;
 use kicad::{Changes, Loaded, Source};
+use physics::radiate::{Standard, limit};
 use review::{Area, Board, Maker, Review, Run, Verdict, Wish};
 use serde_json::{Map, Value, json};
 use std::collections::BTreeMap;
@@ -112,18 +113,53 @@ fn readings(world: &mut World) -> Run {
         }
         run.amps.insert(part.reference.clone(), reading.pins.into_iter().map(|pin| (pin.number, pin.amps)).collect());
     }
+    if let Some(copper) = world.board().copper_run() {
+        see(world, copper, &mut run);
+    }
     run
+}
+
+/// What the wires did: disturbed inputs, sagging supplies, clocks, and the field against the limit.
+fn see(world: &mut World, copper: board::CopperRun, run: &mut Run) {
+    let board = world.board();
+    let net = |id| board.net_name(id).to_owned();
+    let disturbed = copper.disturbed.iter().map(|own| review::Disturbed {
+        pin: board.pin_label(own.pin),
+        net: net(own.net),
+        by: board.net_of(own.by).map_or_else(|| board.pin_label(own.by), net),
+        coupled: own.coupled,
+        volts: own.volts,
+        crossed: own.crossed,
+    });
+    let sags = copper.sags.iter().map(|own| review::Sag { pin: board.pin_label(own.pin), net: net(own.net), volts: own.volts });
+    let moved = copper.spectrum.wires.iter().map(|wire| net(wire.traffic.net)).collect();
+    for wire in &copper.spectrum.wires {
+        if let board::Rate::Clock { hertz, .. } = wire.traffic.rate {
+            run.clocks.insert(net(wire.traffic.net), hertz);
+        }
+    }
+    // where the whole board comes nearest to the limit, and the wire that gives most of it there
+    let hertz = &copper.spectrum.hertz;
+    let margins = hertz.iter().enumerate().filter_map(|(at, hertz)| Some((at, limit(Standard::FccB, *hertz)?)));
+    let worst = margins.max_by(|a, b| (copper.spectrum.total[a.0][1] - a.1).total_cmp(&(copper.spectrum.total[b.0][1] - b.1)));
+    let field = worst.and_then(|(at, limit)| {
+        let from = copper.spectrum.wires.iter().max_by(|a, b| a.field[at][1].total_cmp(&b.field[at][1]))?;
+        let [low, level, high] = copper.spectrum.total[at];
+        Some(review::Field { hertz: hertz[at], low, level, high, limit, net: net(from.traffic.net) })
+    });
+    run.seen = Some(review::Seen { disturbed: disturbed.collect(), sags: sags.collect(), field, moved });
 }
 
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
     let run = readings(world);
+    // what the running board has found itself stands among its findings
+    let is_found = world.board().findings().iter().any(|own| {
+        own.message.contains("pull-up")
+            && own.nets.iter().any(|net| net.to_uppercase().contains("SDA") || net.to_uppercase().contains("SCL"))
+    });
     let project = world.keeper.as_ref().map(|keeper| &keeper.project);
     let kept = project.map_or_else(BTreeMap::new, project::Project::currents);
     let mut task = Task::new(&world.loaded, Some(run), chosen(world).as_deref(), &kept, args)?;
-    // what the running board has found itself stands among its findings
-    let is_found = world.board().findings().iter().any(|own| {
-        own.message.contains("pull-up") && own.nets.iter().any(|net| net.to_uppercase().contains("SDA") || net.to_uppercase().contains("SCL"))
-    });
     task.is_told = is_found && task.report.is_none();
     if let Some(project) = project.filter(|_| task.amps != kept) {
         project.write_currents(&task.amps)?;

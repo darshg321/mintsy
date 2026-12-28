@@ -458,7 +458,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         look(&numbers, &mut remarks);
     }
     let open = if any(&[Area::Heat, Area::Supplies]) { numbers.open() } else { Vec::new() };
-    evidence::apply(board, &mut remarks);
+    evidence::apply(board, &open, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
