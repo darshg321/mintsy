@@ -4,7 +4,7 @@ manufacturer = "Maxim Integrated"
 parts = ["MAX3421EETJ+", "MAX3421EETJ+T"]
 lcsc = ["C1870151"]
 status = "tested"
-leaves_out = "USB devices and transfers: each one times out. Peripheral mode beyond the pull-up, suspend and resume, GPX"
+leaves_out = "isochronous transfers, hubs, remote wake-up, peripheral mode beyond the pull-up"
 model = "MAX3421E"
 functions = { DP = ["D+"], DM = ["D-"], XO = ["X0"] }
 
@@ -28,6 +28,7 @@ spi_max_hz = { value = 26000000, source = "features and pin description of SCLK"
 crystal_hz = { value = 12000000, source = "pin description of XI, within 0.25 percent" }
 oscillator_start_us = { value = 1000, source = "not specified; about what a 12 MHz crystal takes" }
 vbus_threshold = { value = 2.0, source = "electrical characteristics, VBCOMP comparator threshold" }
+supply_amps = { value = 0.0087, source = "electrical characteristics, VCC supply current during idle" }
 revision = { value = 19, source = "register map, R18" }
 
 [[package]]

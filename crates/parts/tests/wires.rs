@@ -6,6 +6,7 @@ mod chips_support;
 use board::{Level, Ns, PinEvent, PinId, SerialByte};
 use chips_support::{Bench, MS, part, resistor};
 use serde_json::json;
+use std::fmt::Write;
 
 const FLASH: [(&str, &str); 8] = [
     ("VCC", "+3V3"),
@@ -412,8 +413,7 @@ fn analyse(b: &mut Bench) -> String {
                 bits.push(sda);
             } else if bits.len() == 9 {
                 let byte = bits[..8].iter().fold(0, |byte, bit| byte << 1 | u8::from(*bit));
-                text += &format!("{byte:02X}");
-                text += if bits[8] { "n " } else { "a " };
+                write!(text, "{byte:02X}{} ", if bits[8] { "n" } else { "a" }).unwrap();
                 bits.clear();
             }
         } else if pin == data {

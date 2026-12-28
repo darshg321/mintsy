@@ -162,7 +162,7 @@ impl Fabric {
         self.core.at = stamp;
     }
 
-    /// Somebody on the wires of an SPI master follows single edges, see `spi_transfer`.
+    /// Somebody on the wires of an SPI master follows single edges, so its bytes should come one by one and not in heaps.
     pub fn spi_by_edges(&self, sck: Option<PinId>, mosi: Option<PinId>) -> bool {
         self.core.bits_wanted([sck, mosi])
     }
@@ -175,8 +175,7 @@ impl Fabric {
         let [sck, mosi, miso] = pins;
         let sck = sck.filter(|_| self.core.bits_wanted([sck, mosi]))?;
         let (stamp, signal) = (self.core.at, self.core.signal(sck));
-        let free = self.spi_free.iter().position(|(clock, _)| *clock == signal);
-        let start = free.map_or(stamp, |index| self.spi_free.swap_remove(index).1.max(stamp));
+        let start = self.after_spi(sck).unwrap_or(stamp);
         let time = |half: u64| start + half * 500_000_000 / u64::from(hz.max(1));
         let resting = [Some(sck), mosi].map(|pin| pin.map(|pin| (pin, self.core.solver.drives[pin.0 as usize])));
         let volts = self.core.info(sck).io_volts;
@@ -203,9 +202,20 @@ impl Fabric {
             self.play_edge(time(16), pin, drive);
         }
         self.expanding = NONE;
-        self.spi_free.push((signal, time(16)));
+        self.spi_free.push((self.core.pins[sck.0 as usize].part, time(16)));
         self.core.at = stamp;
         Some(answer)
+    }
+    /// When the bytes that the chip of this pin is sending are over, if that lies ahead. Masters hand over a byte when it
+    /// ends, and several at once, so its edges last longer than the call. What else the chip does, like raising a chip
+    /// select, comes after them.
+    pub(crate) fn after_spi(&mut self, pin: PinId) -> Option<Ns> {
+        if self.spi_free.is_empty() {
+            return None;
+        }
+        let (at, part) = (self.core.at, self.core.pins[pin.0 as usize].part);
+        self.spi_free.retain(|(_, end)| *end > at);
+        self.spi_free.iter().filter(|(chip, _)| *chip == part).map(|(_, end)| *end).max()
     }
     fn play_edge(&mut self, at: Ns, pin: PinId, drive: Drive) {
         self.core.at = at;

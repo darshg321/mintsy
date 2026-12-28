@@ -18,6 +18,7 @@ mod solver;
 mod spec;
 mod state;
 mod trace;
+mod usb;
 
 pub use bus::I2cResult;
 pub use clock::Clock;
@@ -27,6 +28,7 @@ pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTar
 pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
 pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};
+pub use usb::{UsbDevice, UsbPacket, UsbReply, UsbToken};
 
 /// Virtual time in nanoseconds since power-on.
 pub type Ns = u64;

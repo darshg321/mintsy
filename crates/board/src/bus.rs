@@ -67,9 +67,9 @@ pub(crate) fn joined(a: u32, b: u32) -> bool {
 
 impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
-    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad. Chips that take
-    /// whole bytes do not care when it is called between the first and the last clock. If somebody on the wires follows
-    /// single edges (`spi_by_edges`) call it when the first clock is due, because that is where the edges begin.
+    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad. Call it when the
+    /// byte ends. Whoever follows single edges on these wires sees them from then on, one byte late like UART characters, and
+    /// what the processor does next right after them.
     pub fn spi_transfer(
         &mut self,
         sck: Option<PinId>,
@@ -542,7 +542,8 @@ impl Core {
         self.report(Severity::Error, "spi-lanes", &[&name], || {
             if wired {
                 format!(
-                    "the firmware moves a byte to or from {name} on {master} data line(s), but at that point the chip uses {chip}                      or sends the other way: both get garbage"
+                    "the firmware moves a byte to or from {name} on {master} data line(s), but at that point the chip uses {chip} \
+                     or sends the other way: both get garbage"
                 )
             } else {
                 format!("the {master} data lines of the bus do not reach the same data lines of {name}: both get garbage")

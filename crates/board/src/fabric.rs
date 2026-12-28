@@ -66,8 +66,8 @@ pub struct Fabric {
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
-    /// Clock signals on which bytes were played as edges, and when the last one ends.
-    pub(crate) spi_free: Vec<(u32, Ns)>,
+    /// Chips that sent SPI bytes which were played as edges, and when the last edge is due. See `after_spi`.
+    pub(crate) spi_free: Vec<(PartId, Ns)>,
     /// Bursts on the wires, per signal, one per sending pin.
     pub(crate) waves: Vec<Vec<(PinId, Rc<Wave>)>>,
     /// Who sent the last character on each signal and when it ends.
@@ -363,20 +363,22 @@ impl Fabric {
         &self.core.processors
     }
     pub fn drive(&mut self, pin: PinId, volts: f64, ohms: f64) {
-        if self.is_sending(pin, Core::source(volts, ohms)) {
-            return;
-        }
-        if self.core.drive(pin, volts, ohms) {
-            self.settle_one();
+        if !self.is_sending(pin, Core::source(volts, ohms)) {
+            self.move_pin(pin, |core| core.drive(pin, volts, ohms));
         }
     }
     pub fn release(&mut self, pin: PinId) {
-        if self.is_sending(pin, Drive::default()) {
-            return;
+        if !self.is_sending(pin, Drive::default()) {
+            self.move_pin(pin, |core| core.release(pin));
         }
-        if self.core.release(pin) {
+    }
+    fn move_pin(&mut self, pin: PinId, change: impl FnOnce(&mut Core) -> bool) {
+        let stamp = self.core.at;
+        self.core.at = self.after_spi(pin).unwrap_or(stamp);
+        if change(&mut self.core) {
             self.settle_one();
         }
+        self.core.at = stamp;
     }
     /// The owner of a pin puts it into a steady state. That ends a clock, and a character or burst too, unless the pin is
     /// only told to do what it does between characters: then this returns true and nothing changes.
@@ -708,13 +710,23 @@ impl Fabric {
     fn execute(&mut self, command: Command) {
         match command {
             Command::Drive { pin, volts, ohms } => {
-                if !self.is_sending(pin, Core::source(volts, ohms)) {
+                if self.is_sending(pin, Core::source(volts, ohms)) {
+                    return;
+                }
+                if self.spi_free.is_empty() {
                     self.core.drive(pin, volts, ohms);
+                } else {
+                    self.move_pin(pin, |core| core.drive(pin, volts, ohms));
                 }
             }
             Command::Release { pin } => {
-                if !self.is_sending(pin, Drive::default()) {
+                if self.is_sending(pin, Drive::default()) {
+                    return;
+                }
+                if self.spi_free.is_empty() {
                     self.core.release(pin);
+                } else {
+                    self.move_pin(pin, |core| core.release(pin));
                 }
             }
             Command::Load { pin, amps } => self.core.load(pin, amps),
@@ -726,6 +738,12 @@ impl Fabric {
             Command::Serial { pin, byte } => self.carry_serial(pin, byte),
             Command::Wave { pin, wave } => self.carry_wave(pin, &wave),
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
+            Command::UsbPacket { lines, packet } => {
+                let reply = self.usb_transaction(lines, &packet);
+                let (took, host) = (packet.duration(&reply), self.core.pins[lines[0].0 as usize].part);
+                self.call(host.0 as usize, |part, ctx| part.on_usb_reply(ctx, took, reply));
+            }
+            Command::UsbReset { lines } => self.usb_reset(lines),
             Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
             Command::WantBits { pin, on } => self.want_bits(pin, on),
             Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {

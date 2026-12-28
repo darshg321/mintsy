@@ -299,7 +299,11 @@ impl Soc {
     }
 
     /// Tells a peripheral that its channel has work. Peripherals that only look when they need something are not listed.
-    fn gdma_ready(&mut self, _mem: &mut Memory, _peripheral: usize, _out: bool) {}
+    fn gdma_ready(&mut self, mem: &mut Memory, peripheral: usize, out: bool) {
+        if let dma_peripheral::I2S..dma_peripheral::LCD_CAM = peripheral {
+            self.i2s_dma_ready(mem, peripheral - dma_peripheral::I2S, usize::from(out));
+        }
+    }
 
     /// Memory to memory: one event per buffer that is read.
     fn gdma_copy(&mut self, mem: &mut Memory, channel: usize) {

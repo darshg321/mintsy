@@ -3,6 +3,8 @@
 #![allow(clippy::duplicate_mod, clippy::unwrap_used)]
 #[path = "chips_baro.rs"]
 mod chips_baro;
+#[path = "chips_card.rs"]
+mod chips_card;
 #[path = "chips_flash.rs"]
 mod chips_flash;
 #[path = "chips_imu.rs"]
@@ -11,6 +13,8 @@ mod chips_imu;
 mod chips_osd;
 #[path = "chips_support.rs"]
 mod chips_support;
+#[path = "chips_usb_host.rs"]
+mod chips_usb_host;
 #[path = "coverage_usb.rs"]
 mod coverage_usb;
 #[path = "sensors/icm456xx.rs"]

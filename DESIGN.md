@@ -178,6 +178,8 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 |---|---|---|
 | `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
+| `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
+| `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
 
 Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
@@ -344,11 +346,20 @@ them all. `Machine` fills the memories (`Part::contents`) and leaves the `over` 
 and bit-banging firmware move single pins. The fabric translates both ways, so that nobody has to care:
 
 - Edges on a chip's clock pin that no `spi_transfer` made are collected into bytes for its `SpiTarget`, and `next_out` is put
-  on its data output bit by bit at the right clock edge, for one, two or four lines. The same for `I2cTarget` (start, stop,
-  ACK, clock stretching is not needed) and for UART: a pin that `listen`s hears characters from edges.
-- A byte transfer, a character or a burst turns into edges at the right times on wires where something listens that only
-  understands edges: a processor's plain input pin, an FPGA, a logic chip (`Part::on_level` of a part that is no target of
-  that bus). Boards without such listeners pay nothing.
+  on its data output bit by bit at the right clock edge, for one, two or four lines (`lanes`). The same for `I2cTarget` (start,
+  start again, stop, ACK) and for UART: a pin that `listen`s hears characters from edges.
+- A byte transfer, a character or a burst turns into edges at the right times on wires where a pin asked for them with
+  `want_edges` (everything) or `want_bits` (only SPI and I2C bytes): a processor's plain input pin, an FPGA, a logic chip.
+  Boards without such pins pay one comparison.
+- Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
+  same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
+  master hands over many at once, more. **Keep such events and take them in the order of `at`**, not of their arrival.
+  `Fabric::spi_by_edges` tells a master that its bytes should come one by one.
+- A chip that answers has to know its next byte before the present one is complete: `SpiTarget::next_out` must return what
+  the next `exchange` will, and change nothing. `crates/parts/tests/chips_by_edges.rs` runs the tests of all SPI and I2C chips a
+  second time with a master that moves single pins; add new ones there.
+- What cannot work: a hardware SPI port has its answer when the byte ends, so another *processor* on the other end of the bus
+  (an FPGA as SPI slave) hears it but cannot answer in time. Chips and logic can.
 
 **Free-running clocks** (an oscillator module, a clock output, an FTDI chip that clocks forever) are one announcement, not
 60 million edges per second: `ctx.send_clock(pin, Clock { start, rising, hertz, divider })`, or `fabric.send_clock` for a

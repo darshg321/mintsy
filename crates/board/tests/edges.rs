@@ -2,7 +2,7 @@
 //! their times. The expected edges come from the definitions of the buses, not from the code that makes them.
 use board::{BoardSpec, Clock, Fabric, Level, Ns, PartSpec, PinEvent, PinId, PinSpec, SerialByte, Wave};
 
-const WIRES: [&str; 5] = ["SCK", "MOSI", "TX", "GND", "SPARE"];
+const WIRES: [&str; 5] = ["SCK", "MOSI", "CS", "TX", "GND"];
 
 /// Two processors on the same wires. U1 has its turn first.
 fn board() -> Fabric {
@@ -50,7 +50,9 @@ fn spi_bytes_are_the_edges_of_the_timing_diagram() {
     for mode in 0..4 {
         let (rests_high, late) = (mode & 2 != 0, mode & 1 != 0);
         let mut fabric = board();
-        let [sck, mosi, ear] = [(0, "SCK"), (0, "MOSI"), (1, "SCK")].map(|(processor, name)| pin(&fabric, processor, name));
+        let [sck, mosi, cs] = ["SCK", "MOSI", "CS"].map(|name| pin(&fabric, 0, name));
+        let ear = pin(&fabric, 1, "SCK");
+        fabric.drive(cs, 0.0, 30.0);
         fabric.drive(sck, if rests_high { 3.3 } else { 0.0 }, 30.0);
         fabric.drive(mosi, 0.0, 30.0);
         fabric.advance_to(5_000);
@@ -65,8 +67,14 @@ fn spi_bytes_are_the_edges_of_the_timing_diagram() {
         fabric.spi_transfer(Some(sck), Some(mosi), None, sent[1], 10_000_000, mode);
         fabric.advance_to(7_000);
         fabric.spi_transfer(Some(sck), Some(mosi), None, sent[2], 10_000_000, mode);
+        // the master hands over a byte when it ends and is free to go on, but nobody may see the select go up before that
+        fabric.advance_to(7_010);
+        fabric.drive(cs, 3.3, 30.0);
+        fabric.advance_to(7_900);
+        fabric.drive(cs, 0.0, 30.0);
 
-        let seen = edges(&mut fabric, 1, &["SCK", "MOSI"]);
+        let seen = edges(&mut fabric, 1, &["SCK", "MOSI", "CS"]);
+        assert_eq!(seen[2], [(7_800, true), (7_900, false)]);
         // CPHA 0 takes the bit at the first of the two edges of a clock, in the middle of the bit; CPHA 1 at the second
         let first = if late { 0 } else { 50 };
         let clocks = |from: Ns, count| train(from + first, 50, !rests_high, count);

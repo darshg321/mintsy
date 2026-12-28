@@ -46,6 +46,7 @@ fn a_host_driver_brings_it_up() {
     assert_eq!(read(&mut bench, 31) & 0xC0, 0, "nothing plugged in");
     // a full-speed device appears
     bench.drive("PLUG", 3.3);
+    bench.wait(MS);
     assert_eq!(read(&mut bench, 25) & 0x20, 0x20, "CONDETIRQ");
     assert_eq!(bench.level("INT"), Level::Low);
     assert_eq!(read(&mut bench, 31) & 0xC0, 0x80, "J state");
@@ -63,7 +64,6 @@ fn a_host_driver_brings_it_up() {
     write(&mut bench, 30, 0x10);
     bench.wait(MS);
     assert_eq!((read(&mut bench, 25) & 0x80, read(&mut bench, 31) & 0x0F), (0x80, 0x0E));
-    assert!(bench.found("usb-device-not-simulated"));
 }
 
 #[test]
