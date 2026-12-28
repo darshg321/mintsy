@@ -1,10 +1,11 @@
 //! Bytes, characters and bursts between chips, and what to tell the user when they do not arrive.
 use crate::edges::{I2cBits, SpiBits};
 use crate::part::Ctx;
-use crate::play::I2cMove;
+use crate::play::{I2C_HERTZ, I2cMove};
 use crate::solver::NONE;
 use crate::state::{Core, Pin};
 use crate::trace::{I2cKind, TraceEvent};
+use crate::transfer::{Adrift, SpiKind, lagging};
 use crate::{Fabric, Lanes, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity, Wave};
 use std::rc::Rc;
 
@@ -33,6 +34,9 @@ pub(crate) struct SpiLink {
     /// `Fabric::spi_unheard` when it was selected.
     unheard: u32,
     pub bits: SpiBits,
+    /// How the last byte arrived, by its number in `transfer.rs`, and where the chip is if it was not as sent.
+    pub way: u32,
+    adrift: Adrift,
 }
 
 pub(crate) struct I2cLink {
@@ -50,7 +54,21 @@ impl SpiLink {
         let sends = if input == output { NONE } else { core.signal(output) };
         let (clock, input, output) = (core.signal(clock), core.signal(input), sends);
         let bits = SpiBits::new(pins, quad);
-        Self { part, select, clock, input, output, pins, selected: false, clocked: 0, by_bits: false, unheard: 0, bits }
+        Self {
+            part,
+            select,
+            clock,
+            input,
+            output,
+            pins,
+            selected: false,
+            clocked: 0,
+            by_bits: false,
+            unheard: 0,
+            bits,
+            way: NONE,
+            adrift: Adrift::default(),
+        }
     }
 }
 impl I2cLink {
@@ -126,7 +144,27 @@ impl Fabric {
             if !right_mode {
                 sent >>= 1; // each side samples while the other one changes its output: everything is a bit late
             }
-            let mut received = target.exchange(&mut Ctx { core: &mut self.core, part: PartId(part as u32) }, sent);
+            let bent = if self.core.wires.is_on() && right_mode {
+                let clocks = 8 / target.lanes().count.clamp(1, 8);
+                let kind = SpiKind { part: part as u32, sck, mosi, miso, hz, mode, clocks };
+                if let Some(bits) = self.core.same_spi(link.way, &kind) {
+                    bits.clone()
+                } else {
+                    let (way, bits) = self.core.spi_way(kind, link.pins, limit);
+                    link.way = way;
+                    bits
+                }
+            } else {
+                None
+            };
+            let id = PartId(part as u32);
+            let mut received = if let Some(way) = &bent {
+                let (answer, bytes) = Self::exchange_bent(&mut self.core, target, id, &mut link.adrift, way, sent);
+                link.clocked = (link.clocked - 1).saturating_add(bytes);
+                answer
+            } else {
+                target.exchange(&mut Ctx { core: &mut self.core, part: id }, sent)
+            };
             if !right_mode {
                 received = received << 1 | 1;
             }
@@ -231,7 +269,7 @@ impl Fabric {
             return;
         }
         if selected {
-            (link.clocked, link.unheard) = (0, self.spi_unheard);
+            (link.clocked, link.unheard, link.adrift) = (0, self.spi_unheard, Adrift::default());
             for bus in self.i2c.iter_mut().filter(|bus| bus.part as usize == part && bus.pins.contains(&link.pins[1])) {
                 bus.bits.off = true;
             }
@@ -260,6 +298,16 @@ impl Fabric {
             }
         }
         let mut explained = clock == NONE || data == NONE; // why nobody answers has been said already
+        let sent = address << 1 | u8::from(read);
+        let slow = self.core.wires.is_on() && self.core.i2c_way(scl, sda, self.i2c_hz(scl));
+        self.i2c_slow.retain(|bus| *bus != scl);
+        let (address, read) = if slow {
+            self.i2c_slow.push(scl);
+            let heard = lagging(sent, 8, false, true, true);
+            (heard >> 1, heard & 1 != 0)
+        } else {
+            (address, read)
+        };
         for link in &self.i2c {
             let part = PartId(link.part);
             if !joined(link.clock, clock) || !joined(link.data, data) {
@@ -290,7 +338,8 @@ impl Fabric {
         }
         let first = address << 1 | u8::from(read);
         self.trace_i2c(Some(scl), I2cKind::Start, first);
-        let taken = self.i2c_responder(Some(scl)).is_some();
+        // the line that nobody pulls down has not risen yet after a zero
+        let taken = self.i2c_responder(Some(scl)).is_some() || (slow && sent & 1 == 0);
         if self.core.edge_pins > 0 {
             self.play_i2c(scl, sda, I2cMove::Start);
             self.play_i2c(scl, sda, I2cMove::Byte { value: first, taken });
@@ -303,7 +352,16 @@ impl Fabric {
         }
         if taken { I2cResult::Ack } else { I2cResult::Nack }
     }
+    /// Speed of the bus whose master has its clock at this pin.
+    pub(crate) fn i2c_hz(&self, scl: PinId) -> u32 {
+        self.i2c_rates.iter().find(|(clock, _)| *clock == scl).map_or(I2C_HERTZ, |(_, hz)| *hz)
+    }
+    /// A byte on a bus whose lines rise too slowly.
+    fn i2c_heard(&self, scl: Option<PinId>, value: u8) -> u8 {
+        if self.i2c_slow.iter().any(|bus| Some(*bus) == scl) { lagging(value, 8, false, true, true) } else { value }
+    }
     pub fn i2c_write(&mut self, scl: Option<PinId>, value: u8) -> bool {
+        let value = self.i2c_heard(scl, value);
         self.trace_i2c(scl, I2cKind::Write, value);
         let taken = self.with_i2c(scl, |target, ctx| target.write(ctx, value), |a, b| a | b).unwrap_or(false);
         self.play_i2c_later(scl, I2cMove::Byte { value, taken });
@@ -311,6 +369,7 @@ impl Fabric {
     }
     pub fn i2c_read(&mut self, scl: Option<PinId>) -> u8 {
         let value = self.with_i2c(scl, |target, ctx| target.read(ctx), |a, b| a & b).unwrap_or(0xFF);
+        let value = self.i2c_heard(scl, value);
         self.trace_i2c(scl, I2cKind::Read, value);
         // whether the master takes it is only known when it goes on or stops
         self.play_i2c_later(scl, I2cMove::Byte { value, taken: true });
@@ -396,6 +455,12 @@ impl Fabric {
                 continue;
             }
             let Pin { part, processor, .. } = self.core.pins[listener.0 as usize];
+            let mut byte = byte;
+            if self.core.wires.is_on()
+                && let Some(ones_late) = self.core.serial_way(sender, listener, byte.baud)
+            {
+                byte = byte.lagging(ones_late);
+            }
             if processor != NONE {
                 self.core.events[processor as usize].push(PinEvent::Serial { at: self.core.at, pin: listener, byte });
                 continue;
@@ -403,7 +468,6 @@ impl Fabric {
             if !self.core.part_info[part.0 as usize].powered {
                 continue;
             }
-            let mut byte = byte;
             if let Some((baud, inverted)) = self.core.pin_info[listener.0 as usize].listens
                 && !byte.matches(baud, inverted)
             {
