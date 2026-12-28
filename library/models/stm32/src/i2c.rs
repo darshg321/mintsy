@@ -38,8 +38,6 @@ const MSL: u32 = 1;
 const BUSY: u32 = 1 << 1;
 const TRA: u32 = 1 << 2;
 
-/// (event, error) interrupt numbers.
-
 /// What the bus is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Step {

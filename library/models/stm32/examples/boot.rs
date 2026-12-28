@@ -220,11 +220,20 @@ fn callers(machine: &Machine, names: &Firmware) -> Vec<String> {
     std::iter::once(machine.cpu().reg(14))
         .chain(stack)
         .filter(|value| value & 1 == 1)
-        .filter_map(|value| {
-            names.symbol(value & !1).filter(|(_, offset)| *offset > 0).map(|(name, offset)| format!("{name}+0x{offset:x}"))
+        .filter(|value| follows_a_call(machine, value & !1))
+        .filter_map(|value| match names.symbol(value & !1) {
+            _ if names.symbols.is_empty() => Some(format!("0x{:08x}", value & !1)),
+            symbol => symbol.filter(|(_, offset)| *offset > 0).map(|(name, offset)| format!("{name}+0x{offset:x}")),
         })
         .take(12)
         .collect()
+}
+
+/// BL or BLX in front of this address.
+fn follows_a_call(machine: &Machine, address: u32) -> bool {
+    let half = |at: u32| machine.memory().read_u16(at).unwrap_or(0);
+    let long = half(address.wrapping_sub(4)) & 0xF800 == 0xF000 && half(address.wrapping_sub(2)) & 0xD000 == 0xD000;
+    long || half(address.wrapping_sub(2)) & 0xFF87 == 0x4780
 }
 
 /// The first bytes one chip exchanges, `mosi/miso` in hexadecimal.

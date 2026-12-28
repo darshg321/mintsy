@@ -5,18 +5,12 @@
 //!
 //! A LINE goes to the serial port that the firmware makes over USB, one every 200 ms. What comes back is printed, and so is what
 //! leaves the chip over any UART.
-use board::{BoardSpec, Line, Ns, PartSpec, PinSpec, Program, SerialPort, TraceEvent};
+use board::{BoardSpec, Line, Ns, Program, SerialPort, TraceEvent};
 use machine::Machine;
-use serde_json::json;
 use std::collections::BTreeMap;
 use usb::Computer;
 
 const MS: Ns = 1_000_000;
-
-fn part(reference: &str, model: &str, pins: &[(&str, &str)]) -> PartSpec {
-    let pin = |(name, net): &(&str, &str)| PinSpec { number: (*name).into(), name: (*name).into(), net: Some((*net).into()) };
-    PartSpec { reference: reference.into(), model: model.into(), pins: pins.iter().map(pin).collect(), ..PartSpec::default() }
-}
 
 fn main() -> Result<(), String> {
     let mut words = std::env::args().skip(1);
@@ -44,55 +38,8 @@ fn main() -> Result<(), String> {
         }
         return run(&loaded.spec, &programs, ms, lines);
     }
-    let library = library::Library::built_in()?;
-    if let Some(problem) = library.problems().find(|problem| problem.file.contains(&entry)) {
-        return Err(format!("{}: {}", problem.file, problem.message));
-    }
-    let entry = library.entry(&entry).ok_or("no such entry")?;
-    let mut pins: Vec<(String, String)> = Vec::new();
-    let mut seen = std::collections::BTreeSet::new();
-    for role in entry.package.iter().flat_map(|package| package.pads.values()).filter(|role| seen.insert(*role)) {
-        let net = match role.as_str() {
-            "VDD" | "VDDA" | "VBAT" | "VREF+" => "+3V3",
-            "VSS" | "VSSA" | "VREF-" | "BOOT0" => "GND",
-            other => other,
-        };
-        pins.push((role.clone(), net.to_owned()));
-    }
-    let pins: Vec<(&str, &str)> = pins.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
-    let mut chip = part("U1", &entry.model, &pins);
-    chip.params = entry.defaults();
-    let mut battery = part("BAT1", "Battery", &[("POS", "+3V3"), ("NEG", "GND")]);
-    battery.params.insert("volts".into(), json!(3.3));
-    let host = [("VBUS", "VBUS"), ("DP", "PA12"), ("DM", "PA11"), ("GND", "GND")];
-    let mut parts = vec![chip, battery, PartSpec { external: true, ..part("PC1", "UsbHost", &host) }];
-    let osc = if pins.iter().any(|(role, _)| *role == "PH0") { ("PH0", "PH1") } else { ("PF0", "PF1") };
-    let osc = if pins.iter().any(|(role, _)| *role == "PD0") && !pins.iter().any(|(role, _)| *role == osc.0) {
-        ("PD0", "PD1")
-    } else {
-        osc
-    };
-    for (reference, hertz, pads, on) in [("X1", hse * 1e6, osc, hse > 0.0), ("X2", 32_768.0, ("PC14", "PC15"), lse)] {
-        if on {
-            let mut crystal = part(reference, "Crystal", &[("OSC1", pads.0), ("OSC2", pads.1)]);
-            crystal.params.insert("hz".into(), json!(hertz));
-            parts.push(crystal);
-        }
-    }
-    for name in ["VCAP_1", "VCAP_2"].into_iter().filter(|name| pins.iter().any(|(role, _)| role == name)) {
-        let mut capacitor = part(&format!("C{name}"), "Capacitor", &[("1", name), ("2", "GND")]);
-        capacitor.params.insert("farads".into(), json!(2.2e-6));
-        parts.push(capacitor);
-    }
-    for pad in &pulls {
-        let mut pull = part(&format!("R{pad}"), "Resistor", &[("1", "+3V3"), ("2", pad)]);
-        pull.params.insert("ohms".into(), json!(4700.0));
-        parts.push(pull);
-    }
-    let mut nets: Vec<String> = parts.iter().flat_map(|p| p.pins.iter().filter_map(|p| p.net.clone())).collect();
-    nets.sort();
-    nets.dedup();
-    let spec = BoardSpec { name: "chip".into(), processors: vec!["U1".into()], nets, parts, faults: Vec::new() };
+    let pulls: Vec<&str> = pulls.iter().map(String::as_str).collect();
+    let spec = e2e::chip::board(&entry, hse, lse, &pulls)?;
     let program = Program { processor: "U1".into(), file: firmware.into(), ..Program::default() };
     run(&spec, &[program], ms, lines)
 }

@@ -166,6 +166,7 @@ def main():
         out += ["", "[[package]]", f'footprint = ["*{letters}-{digits}*", "*{letters}{digits}*"]', "[package.pads]"]
         for pad in pads:
             role = pad["signals"][0] if pad["signals"] else "NC"
+            role = re.sub(r"^VCAP(\d)$", r"VCAP_\1", role.removesuffix("/VREF-"))
             position = pad["position"] if pad["position"].isalnum() else f'"{pad["position"]}"'
             out.append(f'{position} = "{role}"')
     print("\n".join(out))

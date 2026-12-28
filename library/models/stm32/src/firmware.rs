@@ -15,7 +15,7 @@ pub struct Firmware {
 }
 
 /// Prusa's BBF: 64 bytes of signature, SHA-256, length and kind of printer, then the application. Its bootloader puts everything
-/// behind the signature into the flash (utils/pack_fw.py of Prusa-Firmware-Buddy).
+/// behind the signature into the flash (`utils/pack_fw.py` of Prusa-Firmware-Buddy).
 const BBF_SIGNATURE: usize = 64;
 const BBF_HEAD: usize = 96;
 

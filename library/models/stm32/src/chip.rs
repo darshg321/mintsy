@@ -185,14 +185,14 @@ pub(crate) struct System {
     pub hot: u32,
 }
 
-/// Blocks of 1 KiB from 0x4000_0000, 0x4800_0000, 0x5000_0000 and 0x5800_0000, 512 of each.
+/// Blocks of 1 KiB, 512 from each of these: `0x4000_0000`, `0x4800_0000`, `0x5000_0000`, `0x5800_0000`.
 const BLOCKS: usize = 2048;
 
 /// Everything the rest of the program has to know about this chip.
 pub struct Chip {
     places: Vec<Place>,
     map: Box<[Block; BLOCKS]>,
-    /// Beyond 0x6000_0000: first address, last address, place.
+    /// Beyond `0x6000_0000`: first address, last address, place.
     far: Vec<(u32, u32, usize)>,
     vectors: [Vector; line::COUNT],
     shared: Vec<[u64; WORDS]>,
@@ -335,13 +335,11 @@ impl Chip {
         // the ADCs share a block and have a gate each, which `adc` looks at
         let block = Block { unit, gate: if unit == Unit::Adc { Gate::NONE } else { gate } };
         for kib in 0..row.kib {
-            match block_of(row.at + kib * 1024) {
-                Some(number) => self.map[number] = block,
-                None => {
-                    self.far.push((row.at, row.at + row.kib * 1024 - 1, index));
-                    break;
-                }
-            }
+            let Some(number) = block_of(row.at + kib * 1024) else {
+                self.far.push((row.at, row.at + row.kib * 1024 - 1, index));
+                break;
+            };
+            self.map[number] = block;
         }
         let bus = u8::from(row.gate.as_deref().is_some_and(|gate| gate.starts_with("APB2")));
         match unit {
@@ -497,11 +495,10 @@ fn lines(unit: Unit, name: &str, signal: &str) -> Vec<usize> {
         (Unit::Tim(n), _) => {
             let first = line::TIM + usize::from(n) * 4;
             match signal {
-                "UP" => vec![first],
                 "CC" => vec![first + 1],
                 "TRG" | "COM" => vec![first + 2],
                 "BRK" => vec![first + 3],
-                "" => vec![first], // one interrupt for everything
+                "UP" | "" => vec![first], // without a name: one interrupt for everything
                 _ => Vec::new(),
             }
         }
