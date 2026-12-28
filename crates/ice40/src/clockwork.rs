@@ -228,6 +228,8 @@ pub struct Clockwork {
     /// All inputs of the evaluator that may be clocked.
     sources: Vec<Source>,
     oscillators: Vec<(crate::design::Clock, Option<Ns>)>,
+    /// Hertz of the fast and the slow one on this very chip.
+    oscillator_hz: [u64; 2],
     plls: Vec<Pll>,
     pub remarks: Vec<Remark>,
     /// VCCPLL is in range.
@@ -235,7 +237,8 @@ pub struct Clockwork {
 }
 
 impl Clockwork {
-    pub fn new(design: &Design) -> Self {
+    /// `oscillator_hz`: the fast oscillator before its divider, and the slow one.
+    pub fn new(design: &Design, oscillator_hz: [u64; 2]) -> Self {
         let mut plls = Vec::new();
         let mut remarks = Vec::new();
         for port in design.specials.iter().filter(|s| s.cell.kind == "PLL") {
@@ -262,7 +265,7 @@ impl Clockwork {
             })
             .collect();
         let oscillators = design.clocks.iter().map(|c| (c.clone(), None)).collect();
-        Self { sources, oscillators, plls, remarks, pll_power: true }
+        Self { sources, oscillators, oscillator_hz, plls, remarks, pll_power: true }
     }
 
     /// Looks at the wires that switch oscillators and PLLs. Call it at the start and whenever a watched wire changed.
@@ -272,8 +275,8 @@ impl Clockwork {
             let [powered, enabled] = clock.on.map(|on| design.engine.watched(on));
             *started = if powered { started.or(Some(now)) } else { None };
             let rate = match clock.oscillator {
-                Oscillator::High { divider } => Rate::new(48_000_000, u64::from(divider)),
-                Oscillator::Low => Rate::new(10_000, 1),
+                Oscillator::High { divider } => Rate::new(self.oscillator_hz[0], u64::from(divider)),
+                Oscillator::Low => Rate::new(self.oscillator_hz[1], 1),
             };
             let beat = started.filter(|_| enabled).map(|at| Beat { start: at + OSCILLATOR_START, rising: true, rate });
             let input = clock.input;
@@ -306,12 +309,21 @@ impl Clockwork {
         outputs.filter_map(|o| self.beat(o.input)).map(|b| b.rate.hz()).collect()
     }
 
+    pub fn has_pll(&self) -> bool {
+        !self.plls.is_empty()
+    }
+    /// Frequencies of the oscillators that run.
+    pub fn oscillators_hz(&self) -> Vec<f64> {
+        self.oscillators.iter().filter_map(|(clock, _)| self.beat(clock.input)).map(|b| b.rate.hz()).collect()
+    }
+
     /// Next time that a PLL locks.
     fn next_lock(&self) -> Option<Ns> {
         self.plls.iter().filter(|p| !p.is_locked).filter_map(|p| p.locked_to.map(|l| l.1)).min()
     }
 
-    /// Lets the clocks run up to and including `until`, but stops as soon as a watched wire changed. Returns the time.
+    /// Lets the clocks run up to and including `until`, but stops as soon as a watched wire changed
+    /// (`Engine::take_changed` before the next call). Returns the time.
     #[inline]
     pub fn run(&mut self, design: &mut Design, until: Ns) -> Ns {
         let lock = self.next_lock().filter(|at| *at <= until);
@@ -347,7 +359,7 @@ impl Clockwork {
                 design.engine.set(source.input, walker.goes_up());
             }
             walker.advance();
-            if design.engine.take_changed() {
+            if design.engine.has_changed() {
                 return time;
             }
         }

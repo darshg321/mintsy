@@ -187,6 +187,9 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         let name = role.unwrap_or_else(|| {
             let plain = clean(&pin.function);
             let harmless = model.roles.is_empty() || matches!(plain.as_str(), "EP" | "EH" | "NC" | "PAD");
+            if model.numbered_io && !harmless {
+                return pin.number.clone();
+            }
             if !harmless {
                 nameless.push(pin.number.as_str());
             }

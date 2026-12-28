@@ -1,6 +1,7 @@
 //! Which crate simulates which processor. The names are those of the models with `processor: true` in the library.
 use board::{Fabric, PartId, PartSpec, Processor};
 use esp32s3::Esp32s3;
+use ice40::Ice40;
 use std::path::Path;
 use stm32f4::{Firmware, Stm32f4};
 
@@ -20,6 +21,8 @@ pub fn start(
             let firmware = program.map(esp32s3::Firmware::load).transpose()?;
             Box::new(Esp32s3::new(board, part, spec, firmware.as_ref())?)
         }
+        // the program is what its one-time programmable memory holds; usually there is none, and it starts from a flash
+        "ICE40" => Box::new(Ice40::new(board, part, spec, program.map(crate::read).transpose()?)?),
         _ => return Ok(None),
     }))
 }
