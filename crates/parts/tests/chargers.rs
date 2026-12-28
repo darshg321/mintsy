@@ -10,9 +10,9 @@ const S: u64 = 1_000_000_000;
 fn with_figures(line: &str, entry: &str, variant: &str) -> String {
     linked::register();
     let library = library::Library::built_in().expect("library");
-    let index = library.heads().position(|found| found.name == entry).expect("entry");
-    let rule = library.rules().find(|rule| rule.entry == index && format!("{:?}", rule.when).contains(variant));
-    let rule = rule.unwrap_or_else(|| panic!("{entry} has no {variant}"));
+    let mut rules = library.rules();
+    let rule = rules.find(|(found, rule)| found.name == entry && format!("{:?}", rule.when).contains(variant));
+    let (_, rule) = rule.unwrap_or_else(|| panic!("{entry} has no {variant}"));
     rule.params.iter().fold(line.into(), |line, (key, value)| format!("{line} {key}:{value}"))
 }
 fn figure(fabric: &Fabric, part: &str, key: &str) -> Option<f64> {

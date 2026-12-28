@@ -199,7 +199,7 @@ fn one_match(entry: &Entry, own: &Match, index: usize) -> Checked {
     }
     let path = if own.model.is_empty() { at!["model"] } else { at!["match", index, "model"] };
     needs(entry, Some(own), path)?;
-    let rule = entry.resolve(own, 0);
+    let rule = entry.resolve(own);
     let Some(model) = models::known(&rule.model) else { return Ok(()) }; // see `needs`
 
     let outer = || at!["match", index];

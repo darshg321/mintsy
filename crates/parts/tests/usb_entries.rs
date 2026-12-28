@@ -118,8 +118,7 @@ impl Bench {
 
 fn each(library: &Library, model: &str, test: impl Fn(&str, &Rule, Bench)) -> usize {
     let mut count = 0;
-    for rule in library.rules().filter(|rule| rule.model == model) {
-        let entry = library.of(rule);
+    for (entry, rule) in library.rules().filter(|(_, rule)| rule.model == model) {
         for package in &rule.package {
             test(&entry.id, rule, Bench::new(entry, rule, package));
             count += 1;
@@ -234,7 +233,7 @@ fn a_low_io_supply() {
     linked::register();
     let library = Library::built_in().expect("library");
     let entry = library.entry("ch343").expect("entry");
-    let rule = library.rules().find(|rule| library.of(rule).id == "ch343").expect("rule");
+    let (_, rule) = library.rules().find(|(entry, _)| entry.id == "ch343").expect("rule");
     let mut bench = Bench::new(entry, rule, &rule.package[0]);
     bench.drive("VCC", 0.0, 0.05);
     bench.drive("VCCIO", 1.8, 0.05);

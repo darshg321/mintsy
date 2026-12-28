@@ -21,7 +21,7 @@ pub use store::{PART, Shelf};
 
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 #[derive(Debug)]
@@ -55,11 +55,15 @@ impl Library {
 
     /// The library that comes with the program and these folders. An entry replaces one with the same id in a folder before
     /// it. An entry with a mistake is no reason to give up: see `problems`.
+    ///
+    /// A library that is not there is an error, however: without it every part would only look like an unknown one.
     pub fn open(more: &[Shelf]) -> Result<Self, String> {
-        let own = loader::library_folder().ok_or(
-            "the parts library of BoardSim is not there: it is the folder `library` beside the program, or say where it is with \
-             BOARDSIM_HOME, the folder that `library` is in",
-        )?;
+        Self::open_from(loader::library_folder(), more)
+    }
+
+    fn open_from(own: Option<PathBuf>, more: &[Shelf]) -> Result<Self, String> {
+        let hint = "It is the folder `library` beside the program; BOARDSIM_HOME can name another folder that has it";
+        let own = own.ok_or_else(|| format!("the parts library of BoardSim is not there. {hint}"))?;
         let mut all: BTreeMap<String, Head> = BTreeMap::new();
         for shelf in [Shelf { folder: own, user: false, index: true }].iter().chain(more) {
             let mut here: BTreeMap<String, Head> = BTreeMap::new();
@@ -70,6 +74,9 @@ impl Library {
                 } else {
                     here.insert(head.id.clone(), head);
                 }
+            }
+            if !shelf.user && here.is_empty() {
+                return Err(format!("the parts library {} has no entries. {hint}", shelf.folder.display()));
             }
             all.extend(here);
         }
@@ -142,7 +149,7 @@ impl Library {
         let resolve = || {
             let entry = self.full(way.item).map_err(Clone::clone)?;
             let own = entry.matches.get(way.number).ok_or_else(|| self.changed(way.item))?;
-            let rule = entry.resolve(own, way.item);
+            let rule = entry.resolve(own);
             if loader::loaded(&rule.model).is_none() && models::need(&rule.model).is_ok() {
                 // it was not at hand when the entry was read
                 self.items[way.item].head.read()?;
@@ -151,13 +158,9 @@ impl Library {
         };
         way.rule.get_or_init(resolve).as_ref()
     }
-    /// Every rule in full, which takes time.
-    pub fn rules(&self) -> impl Iterator<Item = &Rule> {
-        self.ways.iter().filter_map(|way| self.rule(way).ok())
-    }
-    /// The entry of a rule.
-    pub fn of(&self, rule: &Rule) -> &Head {
-        &self.items[rule.entry].head
+    /// Every rule in full with its entry, which takes time.
+    pub fn rules(&self) -> impl Iterator<Item = (&Entry, &Rule)> {
+        self.ways.iter().filter_map(|way| Some((self.full(way.item).ok()?, self.rule(way).ok()?)))
     }
 
     fn full(&self, index: usize) -> Result<&Entry, &Problem> {

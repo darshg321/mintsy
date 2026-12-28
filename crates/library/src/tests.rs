@@ -71,13 +71,13 @@ fn part_numbers_lead_to_their_entry() {
     let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
     for entry in library.entries().filter(|entry| !entry.generic) {
         for part in &entry.parts {
-            let fits = |rule: &&Rule| {
-                let own = library.of(rule).id == entry.id;
+            let fits = |(found, rule): &(&Entry, &Rule)| {
+                let own = found.id == entry.id;
                 let mut by_number = rule.when.iter().filter(|c| own || (c.pins.is_none() && c.footprint.is_empty()));
                 by_number
                     .any(|c| c.id.iter().any(|p| pattern::matches(p, part).is_some()) || logic::matches(&c.logic, part).is_some())
             };
-            let first = library.rules().find(fits).map(|rule| &library.of(rule).id);
+            let first = library.rules().find(fits).map(|(found, _)| &found.id);
             assert_eq!(first, Some(&entry.id), "{part}");
         }
     }
@@ -179,6 +179,22 @@ fn a_mistake_is_kept_with_its_entry() {
         let way = library.ways().iter().find(|way| library.head_of(way).id == "ams1117").unwrap();
         assert_eq!(library.when(way)[0].id, ["AMS1117-3.3*"]);
         assert!(library.rule(way).is_err());
+    }
+}
+
+/// Tests and people must not take a missing library for a board without known parts.
+#[test]
+fn a_library_that_is_not_there_is_an_error() {
+    let folder = Folder::new("empty");
+    std::fs::create_dir_all(folder.0.folder.join("models")).unwrap();
+    for (own, wanted) in [
+        (None, "is not there"),
+        (Some(folder.0.folder.clone()), "has no entries"),
+        (Some(folder.0.folder.join("nowhere")), "cannot read the library folder"),
+    ] {
+        let why = Library::open_from(own, &[]).err().unwrap();
+        // "does not exist" is what tests skip a board for
+        assert!(why.contains(wanted) && !why.contains("does not exist"), "{why}");
     }
 }
 
