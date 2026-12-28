@@ -37,6 +37,7 @@ footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOT*"]
 page = 4
 source = "functional pin description, column TSOT-23-5"
 quote = ["1 4 VIN", "2 2 GND", "5 1 VOUT", "No internal connection"]
+derived = "the first number is the pad of the TSOT-23-5, the second that of the ZQFN; EN stands as 1EN at pad 3"
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }
 
 [[package]]
@@ -44,6 +45,7 @@ footprint = ["*QFN*", "*DFN*"]
 page = 4
 source = "functional pin description, column ZQFN-4L 1x1"
 quote = ["1 4 VIN", "2 2 GND", "5 1 VOUT", "5 (Exposed"]
+derived = "the second number is the pad of the ZQFN, the first that of the TSOT-23-5; pad 5 is the exposed one, SGND"
 pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }
 
 [[match]]
