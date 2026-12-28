@@ -318,12 +318,8 @@ impl<'a> Painter<'a> {
     }
 
     pub fn finish(self) -> Vec<Paint> {
-        let paint = |layer: Layer| Paint {
-            role: layer.role,
-            colour: layer.colour,
-            width: super::short(layer.width),
-            d: layer.pen.out,
-        };
+        let paint =
+            |layer: Layer| Paint { role: layer.role, colour: layer.colour, width: super::short(layer.width), d: layer.pen.out };
         self.layers.into_iter().map(paint).filter(|paint| !paint.d.is_empty()).collect()
     }
 }

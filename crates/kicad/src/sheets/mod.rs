@@ -21,7 +21,7 @@ use crate::sch::Connected;
 use crate::sch::design::Scope;
 use crate::sexpr::{self, Node};
 use anyhow::Result;
-use ink::{Letters, Painter, Shape, Stroke, Turn};
+use ink::{Painter, Shape, Stroke};
 use looks::{Classes, Looks};
 use serde::Serialize;
 use std::collections::{BTreeSet, HashMap};
