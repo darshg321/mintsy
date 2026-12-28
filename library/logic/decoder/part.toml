@@ -65,7 +65,7 @@ pads = { 1 = "A", 2 = "B", 3 = "C", 4 = "G2A", 5 = "G2B", 6 = "G1", 7 = "Y7", 8 
 
 [[match.cell]]
 datasheet = "SCHS147 (CD74HC238)"
-page = 11
+page = 10
 source = "function table 7-2; its G2, G1, G0 are G1, G2B, G2A here"
 quote = ["H L L L L L H L L L L L L L", "H L L L L H L H L L L L L L", "H L L L H L L L H L L L L L", "H L L L H H L L L H L L L L", "H L L H L L L L L L H L L L", "H L L H L H L L L L L H L L", "H L L H H L L L L L L L H L", "H L L H H H L L L L L L L H"]
 in = ["G1", "G2A", "G2B", "C", "B", "A"]

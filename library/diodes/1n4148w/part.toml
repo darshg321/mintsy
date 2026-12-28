@@ -29,6 +29,14 @@ vf = { value = 0.7, page = 2, source = "electrical characteristics, the most at 
 ohms = { value = 3.6, page = 2, source = "electrical characteristics, forward voltage", quote = ["1.0 IF = 50mA", "1.25 IF = 150mA"], derived = "(1.25 V - 0.7 V) / 150 mA = 3.67 ohms; at 50 mA 0.88 V, at most 1.0 V" }
 amps_max = { value = 0.3, page = 2, source = "maximum ratings", quote = "Forward Continuous Current IFM 300 mA" }
 
+# In every footprint of KiCad's own library with two pads the band is at pad 1. A symbol that sees it the other way round is a diode the wrong way round.
+[[package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+page = 1
+source = "the band marks the cathode; which pad it is at comes from the footprint"
+quote = "Polarity: Cathode Band"
+pads = { 1 = "K", 2 = "A" }
+
 # in glass, DO-35
 [[match]]
 when = [{ id = ["1N4148"], pins = 2 }]

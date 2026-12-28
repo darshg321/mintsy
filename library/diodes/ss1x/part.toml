@@ -19,5 +19,13 @@ vf = { value = 0.28, page = 3, source = "figure 2, SS12 to SS14", quote = "Figur
 ohms = { value = 0.2, page = 3, source = "figure 2, SS12 to SS14", quote = "Figure 2. Forward Voltage Characteristics", derived = "0.30 V at 0.1 A and 0.48 V at 1 A: 0.2 ohms; the table on page 2 allows 500 mV at 1 A" }
 amps_max = { value = 1.0, page = 2, source = "absolute maximum ratings", quote = "Maximum Average Forward Current: 1.0 A" }
 
+# In every footprint of KiCad's own library with two pads the band is at pad 1. A symbol that sees it the other way round is a diode the wrong way round.
+[[package]]
+footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD:D_0*", "Diode_SMD:D_1*", "Diode_SMD:D_2*", "Diode_THT:D_*"]
+page = 1
+source = "the band marks the cathode; which pad it is at comes from the footprint"
+quote = "Anode Cathode"
+pads = { 1 = "K", 2 = "A" }
+
 [[match]]
 when = [{ id = ["SS12*", "SS13*", "SS14*"], pins = 2 }]

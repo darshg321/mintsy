@@ -185,6 +185,17 @@ fn a_symbol_with_other_pins_than_the_datasheet_is_found() {
         let found = identified(&part("Q1", value, symbol, sot, pads));
         assert!(found.findings.iter().any(|finding| finding.message.contains("pad 2")), "{value}: {:?}", found.findings);
     }
+    // two pins: KiCad's footprints have the band at pad 1
+    let (right, reversed): (Pads, Pads) = (&[("1", "K", "A"), ("2", "A", "B")], &[("1", "A", "A"), ("2", "K", "B")]);
+    for (value, symbol, footprint) in [
+        ("1N4148W", "Own:DIODE", "Diode_SMD:D_SOD-123"),
+        ("SS34", "Own:DIODE", "Diode_SMD:D_SMA"),
+        ("SMAJ12A", "Own:TVS", "Diode_SMD:D_SMA"),
+        ("LED", "Own:LED", "LED_SMD:LED_0603_1608Metric"),
+    ] {
+        let findings = |pads| identified(&part("D1", value, symbol, footprint, pads)).findings;
+        assert_eq!((findings(right).len(), findings(reversed).len()), (0, 2), "{value}: {:?}", findings(reversed));
+    }
     let gsd: Pads = &[("1", "G", "A"), ("2", "S", "B"), ("3", "D", "C")];
     assert!(identified(&part("Q1", "2N7002", "Device:Q_NMOS_GSD", sot, gsd)).findings.is_empty());
 }
