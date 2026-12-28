@@ -1,0 +1,22 @@
+[package]
+name = "rp2040"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[package.metadata.boardsim]
+models = ["RP2040"]
+lto = "fat"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+cortexm.workspace = true
+kit.workspace = true
+otg.workspace = true
+serde_json.workspace = true

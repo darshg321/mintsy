@@ -127,6 +127,8 @@ impl Soc {
         if (amps - before).abs() > STEP * before.max(amps) {
             self.meter.amps = amps;
             if let Some(pin) = self.supply_pin {
+                // the board may not have heard of the chip for a while
+                self.fabric.advance_to(self.ns());
                 self.fabric.load(pin, amps);
             }
         }

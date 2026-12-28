@@ -37,6 +37,8 @@ pub struct Layout {
     pub thickness: Option<f64>,
     /// Closed lines of the board's edge, the largest first: the outline, then cutouts and further boards.
     pub outline: Vec<Vec<Point>>,
+    /// How many of them only close if gaps of up to 0.25 mm are bridged.
+    pub nearly_closed: usize,
     /// Lines on the edge layer that close nothing.
     pub loose_edges: Vec<Vec<Point>>,
     pub nets: Vec<String>,
