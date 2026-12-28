@@ -1,0 +1,33 @@
+//! @MODEL@ on a bench: what a program sees of it. Type the numbers here from the datasheet, so that the test can find a mistake.
+use serde_json::json;
+use testbench::{Bench, be16, near};
+
+/// On a bus with pull-ups, 100 ms after power-up.
+fn bench() -> Bench {
+    testbench::register(&@CRATE@::MODULE);
+    // once the entry is complete, `testbench::i2c("part number", &[("VDD", "+3V3")])` takes the figures from there
+    let figures = json!({
+        "supply": [1.8, 5.5], "supply_max": 6.0, "signal_headroom": 0.3, "input_levels": [0.3, 0.7], "i2c_addresses": [0x48],
+        "start_up_us": 1000, "chip_id": 0x75, "step_c": 0.0078125,
+    });
+    testbench::i2c_model("@MODEL@", figures, &[("VDD", "+3V3")])
+}
+
+#[test]
+fn it_says_who_it_is_and_measures() {
+    let mut bench = bench();
+    assert_eq!(bench.i2c_read(0x48, 0x0F, 1), Some(vec![0x75]));
+    bench.give("temperature_c", 21.5);
+    let bytes = bench.i2c_read(0x48, 0x00, 2).expect("an answer");
+    near(f64::from(be16(&bytes) as i16) * 0.0078125, 21.5, 0.005);
+    assert_eq!(bench.i2c_read(0x49, 0x0F, 1), None, "another address");
+    bench.quiet();
+}
+
+#[test]
+fn it_is_silent_without_supply() {
+    let mut bench = bench();
+    bench.drive("+3V3", 0.0);
+    bench.wait(10 * testbench::MS);
+    assert_eq!(bench.i2c_read(0x48, 0x0F, 1), None);
+}

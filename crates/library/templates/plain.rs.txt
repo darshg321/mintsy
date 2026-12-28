@@ -1,0 +1,49 @@
+//! @MODEL@. Page and table numbers refer to its datasheet.
+//!
+//! Made by `boardsim parts new` as a small example that works: it needs its supply and says how often it was switched on. Put what
+//! the datasheet says in its place; `Part` in crates/board/src/part.rs lists what a part can hear and do. Figures come from the
+//! entry, never from here.
+use board::{Ctx, Figures, Model, Part, PartSpec};
+use serde_json::{Value, json};
+
+struct Chip {
+    /// Volts it needs, and those that destroy it.
+    supply_min: f64,
+    supply_max: f64,
+    on: bool,
+    starts: u32,
+}
+
+pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
+    let figures = Figures::new(&spec.params);
+    let [supply_min, _] = figures.range("supply");
+    Some(Box::new(Chip { supply_min, supply_max: figures.number("supply_max"), on: false, starts: 0 }))
+}
+
+impl Part for Chip {
+    fn start(&mut self, ctx: &mut Ctx) {
+        if let (Some(supply), Some(ground)) = (ctx.pin("@SUPPLY@"), ctx.pin("@GROUND@")) {
+            ctx.require_power(supply, ground, self.supply_min, self.supply_max);
+        }
+    }
+    fn on_power(&mut self, _ctx: &mut Ctx, on: bool) {
+        self.on = on;
+        self.starts += u32::from(on);
+    }
+    /// What a person sees of it while the board runs.
+    fn describe(&self) -> Value {
+        json!({ "on": self.on, "starts": self.starts })
+    }
+}
+
+pub const @ROW@: Model = Model {
+    name: "@MODEL@",
+    roles: &[@ROLES@],
+    required: &["@SUPPLY@", "@GROUND@"],
+    supplies: &[("@SUPPLY@", "@GROUND@")],
+    // an entry without these is refused, so that nothing is made up here
+    needs: &["supply", "supply_max"],
+    ..Model::CHIP
+};
+
+board::module! { parts: { &@ROW@ => new } }

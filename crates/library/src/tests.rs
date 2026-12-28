@@ -316,10 +316,7 @@ fn all_open_places_are_named_at_once() {
     let found = problems(&entry, &text);
     let open: Vec<_> =
         found.iter().filter(|p| p.message == "is still to be filled in").map(|p| (p.line, p.field.as_str())).collect();
-    assert_eq!(
-        open,
-        [(8, "datasheet[0].url"), (4, "model"), (18, "package[0].pads.3"), (11, "rules.volts.source"), (11, "rules.volts.value")]
-    );
+    assert_eq!(open, [(8, "datasheet[0].url"), (4, "model"), (18, "package[0].pads.3"), (11, "rules.volts")]);
     assert_eq!(found.len(), open.len(), "{found:?}");
 }
 

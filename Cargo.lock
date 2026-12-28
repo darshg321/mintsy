@@ -551,6 +551,7 @@ dependencies = [
  "linked",
  "loader",
  "sd_card",
+ "serde",
  "serde_json",
 ]
 
@@ -769,6 +770,17 @@ version = "0.1.0"
 dependencies = [
  "board",
  "kit",
+ "serde_json",
+]
+
+[[package]]
+name = "testbench"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "library",
+ "loader",
+ "parts",
  "serde_json",
 ]
 

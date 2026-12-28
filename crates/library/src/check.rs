@@ -102,6 +102,10 @@ fn open_places(value: &Value, path: &[Step], found: &mut Vec<Problem>) {
         Value::String(text) if text == OPEN => {
             found.push(Problem { path: path.to_vec(), message: "is still to be filled in".to_owned() });
         }
+        // a figure without a value is one open place, whatever else it lacks
+        Value::Table(table) if table.get("value").is_some_and(|value| value.as_str() == Some(OPEN)) => {
+            found.push(Problem { path: path.to_vec(), message: "is still to be filled in".to_owned() });
+        }
         Value::Table(table) => {
             for (key, value) in table.iter().filter(|(key, _)| !["quote", "page", "derived"].contains(&key.as_str())) {
                 open_places(value, &step(path, at![key]), found);

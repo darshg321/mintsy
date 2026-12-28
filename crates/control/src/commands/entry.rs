@@ -1,0 +1,283 @@
+//! Commands for whoever adds parts to the library: make an entry or a model, and see what is wrong or missing.
+use super::sheets::{facts, roots};
+use crate::args::Args;
+use crate::progress::say;
+use kicad::Library;
+use library::{Draft, Head, Problem, Trust, Unknown, Verdict, Verified, Verifier, models};
+use serde_json::{Value, json};
+use std::path::{Path, PathBuf};
+
+type Result<T = Value> = std::result::Result<T, String>;
+
+/// Names in a message.
+const SHORT: usize = 12;
+
+// ---- making -------------------------------------------------------------------------------------------------------------------
+
+pub fn new(args: &Args) -> Result {
+    let (part, model) = (args.text("part"), args.text("model"));
+    let into = match args.text("into") {
+        Some(folder) => PathBuf::from(folder),
+        None => loader::user_folders().into_iter().next().ok_or("there is no home folder: name a library folder with `into`")?,
+    };
+    std::fs::create_dir_all(&into).map_err(|error| format!("cannot make {}: {error}", into.display()))?;
+    let into = into.canonicalize().map_err(|error| format!("{}: {error}", into.display()))?;
+    loader::refresh(Some(&into));
+    let part = match (part, args.text("board")) {
+        (Some(part), Some(board)) => Some(from_board(part, Path::new(board))?),
+        (Some(part), None) => return Err(format!("which board is {part} on? `parts new {part} BOARD`")),
+        (None, _) => None,
+    };
+    if part.is_none() && model.is_none() {
+        return Err("name a part and its board, for an entry, or a `model`, for a crate that simulates something new".to_owned());
+    }
+    // a model that is there is only named in the entry; any other gets a crate
+    let known = |name: &str| models::all().any(|model| model.name == name) || loader::promised(name);
+    let roles = part.as_ref().map(library::roles).unwrap_or_default();
+    let new_crate = match model.filter(|name| !known(name)) {
+        Some(name) => Some(library::new_crate(name, &roles, &into)?),
+        None if part.is_none() => {
+            return Err(format!("there is a model {} already: `parts models` shows it", model.unwrap_or_default()));
+        }
+        None => None,
+    };
+    let (mut result, mut next) = (json!({}), Vec::new());
+    if let Some(folder) = &new_crate {
+        result["model"] = json!({ "crate": folder, "source": folder.join("src/lib.rs"), "test": folder.join("tests/chip.rs") });
+    }
+    if let Some(part) = &part {
+        loader::refresh(Some(&into));
+        let row = if new_crate.is_some() { None } else { model.map(models::need).transpose()? };
+        // the example says which figures it needs, but nobody has compiled it yet
+        let needs = row.map_or_else(|| library::example_needs(&roles), |row| row.needs);
+        let file = library::new_entry(part, model.map(|name| (name, row, needs)), &into)?;
+        let id = file.parent().and_then(Path::file_name).unwrap_or_default().to_string_lossy().into_owned();
+        let head =
+            Library::open(&with(&into))?.head(&id).cloned().ok_or_else(|| format!("{} was not found again", file.display()))?;
+        let draft = head.draft().map_err(|problem| problem.to_string())?;
+        result["entry"] = json!(id);
+        result["file"] = json!(file);
+        result["still_to_fill_in"] = draft.problems.iter().map(brief).collect();
+        next.push(format!("fill in {} from the datasheet, with page and quote", file.display()));
+        next.push(format!("`parts fetch {id}` gets the datasheet once its `title` and `url` are there"));
+        next.push(format!("`parts check {id}` says what is wrong or missing"));
+    }
+    if let (Some(folder), Some(name)) = (&new_crate, model) {
+        next.push(format!(
+            "change the example in {} into the {name}; `parts check` compiles it and runs its tests",
+            folder.display()
+        ));
+    }
+    next.push("`load` the board again: it sees new entries and models by itself".to_owned());
+    if !Library::users(None).iter().any(|shelf| shelf.folder.canonicalize().is_ok_and(|folder| folder == into)) {
+        let why =
+            "is not searched for every board: name it with `into`, put it beside a board as `library`, or into BOARDSIM_LIBRARY";
+        next.push(format!("{} {why}", into.display()));
+    }
+    result["next"] = json!(next);
+    Ok(result)
+}
+
+/// The folders of the user, and this one.
+fn with(folder: &Path) -> Vec<library::Shelf> {
+    let mut shelves = Library::users(None);
+    if !shelves.iter().any(|shelf| shelf.folder == folder) {
+        shelves.push(library::Shelf { folder: folder.to_owned(), user: true, index: false });
+    }
+    shelves
+}
+
+fn from_board(wanted: &str, board: &Path) -> Result<Unknown> {
+    let components = kicad::components(board).map_err(|error| format!("{error:#}"))?;
+    let is = |part: &&kicad::Component| part.reference == wanted || part.symbol == wanted || part.value == wanted;
+    let part = components.iter().find(is).ok_or_else(|| {
+        let all: Vec<&str> = components.iter().map(|part| part.reference.as_str()).collect();
+        format!("the board has no part or symbol {wanted}; it has {}", all.join(", "))
+    })?;
+    let pad = |pin: &kicad::Pin| library::Pad { number: pin.number.clone(), name: pin.function.clone(), kind: pin.kind.clone() };
+    Ok(Unknown {
+        reference: part.reference.clone(),
+        value: part.value.clone(),
+        symbol: part.symbol.clone(),
+        footprint: part.footprint.clone(),
+        description: part.description.clone(),
+        fields: part.fields.iter().map(|(name, value)| (name.clone(), value.clone())).collect(),
+        pads: part.pins.iter().map(pad).collect(),
+    })
+}
+
+pub fn list_models(args: &Args) -> Result {
+    let like = args.text("like").unwrap_or_default().to_ascii_lowercase();
+    let fits = |name: &str| name.to_ascii_lowercase().contains(&like);
+    let whole = |model: &models::Model| json!({ "model": model.name, "pins": model.roles, "figures_it_needs": model.needs });
+    loader::refresh(None);
+    let with_code = loader::all_sources().into_iter().flat_map(|source| source.models).filter(|name| fits(name));
+    let base = models::all().filter(|model| fits(model.name));
+    let result = if like.is_empty() {
+        // loading every model would take longer than anybody wants to wait for a list
+        json!({ "models": base.map(|model| model.name).collect::<Vec<_>>(), "with_code": with_code.collect::<Vec<_>>() })
+    } else {
+        let one = |name: String| models::need(&name).map_or_else(|why| json!({ "model": name, "why_not_shown": why }), whole);
+        json!({ "models": base.map(whole).chain(with_code.map(one)).collect::<Vec<_>>() })
+    };
+    if result["models"].as_array().is_none_or(Vec::is_empty) {
+        return Err(format!("no model is called like {like}; without `like` there is a list of all"));
+    }
+    Ok(result)
+}
+
+// ---- checking -----------------------------------------------------------------------------------------------------------------
+
+pub(super) fn brief(problem: &Problem) -> Value {
+    json!({ "line": problem.line, "field": problem.field, "message": problem.message })
+}
+
+/// The entries that are meant: those named, or the user's own, or with `everything` all there are.
+pub(super) fn chosen<'a>(library: &'a Library, names: &[String], everything: bool) -> Result<Vec<&'a Head>> {
+    if names.is_empty() {
+        let all: Vec<&Head> = library.heads().filter(|head| everything || head.user).collect();
+        if all.is_empty() {
+            return Err(
+                "there are no parts of your own in ~/.config/boardsim/library or BOARDSIM_LIBRARY: name an entry".to_owned()
+            );
+        }
+        return Ok(all);
+    }
+    let one = |name: &String| {
+        let found = library.search(name);
+        let only = if let [only] = found[..] { Some(only) } else { None };
+        library.head(name).or(only).ok_or_else(|| match found.len() {
+            0 => format!("the library has nothing like {name}"),
+            _ => format!(
+                "{name} could be {}",
+                found.iter().take(SHORT).map(|head| head.id.as_str()).collect::<Vec<_>>().join(", ")
+            ),
+        })
+    };
+    names.iter().map(one).collect()
+}
+
+/// The library, with the folder `into` if one is named.
+pub(super) fn open(args: &Args) -> Result<Library> {
+    let Some(folder) = args.text("into") else {
+        loader::refresh(None);
+        return Library::open(&Library::users(None));
+    };
+    let folder = Path::new(folder).canonicalize().map_err(|error| format!("{folder}: {error}"))?;
+    loader::refresh(Some(&folder));
+    Library::open(&with(&folder))
+}
+
+pub fn check(args: &Args) -> Result {
+    let library = open(args)?;
+    let mut verifier = Verifier::default();
+    let heads = chosen(&library, &args.texts("what"), false)?;
+    let mut entries: Vec<Value> = heads.into_iter().map(|head| check_one(head, &mut verifier)).collect();
+    if entries.len() == 1 {
+        return Ok(entries.remove(0));
+    }
+    Ok(json!({ "good": entries.iter().all(|entry| entry["good"] == true), "entries": entries }))
+}
+
+fn check_one(head: &Head, verifier: &mut Verifier) -> Value {
+    let mut wrong: Vec<Value> = Vec::new();
+    // its models first: the entry is held against them
+    let models = head.draft().map(|draft| draft.models()).unwrap_or_default();
+    let is_wanted = |source: &loader::Source| source.models.iter().any(|own| models.contains(own));
+    let crates: Vec<Value> = loader::all_sources()
+        .iter()
+        .filter(|source| is_wanted(source))
+        .map(|source| check_crate(head, source, &mut wrong))
+        .collect();
+    let mut result = json!({ "entry": head.id, "file": head.file, "good": false, "model": crates });
+    let draft = match head.draft() {
+        Ok(draft) => draft,
+        Err(problem) => {
+            result["wrong"] = json!([brief(&problem)]);
+            return result;
+        }
+    };
+    wrong.extend(draft.problems.iter().map(brief));
+    if draft.problems.is_empty() {
+        for own in &draft.entry.matches {
+            match parts::trial(&draft.entry.resolve(own)) {
+                Ok(Some(trial)) => {
+                    wrong.extend(trial.problems().into_iter().map(|why| json!({ "field": "on a bench", "message": why })));
+                    result["on_a_bench"] = json!(trial);
+                }
+                Ok(None) => {}
+                Err(why) => wrong.push(json!({ "field": "model", "message": why })),
+            }
+        }
+    }
+    let verified = verifier.verify(&draft.entry, &roots(head));
+    wrong.extend(facts(&verified, Verdict::Wrong));
+    result["good"] = json!(wrong.is_empty());
+    result["wrong"] = json!(wrong);
+    result["missing"] = json!(missing(&draft, &verified));
+    result["datasheet"] = json!({
+        "agree": verified.count(Verdict::Agrees), "to_be_checked_by_eye": verified.count(Verdict::ByEye),
+        "not_cited": verified.count(Verdict::NotCited), "wrong": verified.count(Verdict::Wrong),
+    });
+    result
+}
+
+/// Compiles the crate if that is necessary, and runs its tests if it is one of the user's.
+fn check_crate(head: &Head, source: &loader::Source, wrong: &mut Vec<Value>) -> Value {
+    let mut about = json!({ "crate": source.folder, "compiles": true });
+    if !source.file().is_file() {
+        let mut compiled = super::compile(std::slice::from_ref(source));
+        if compiled["good"] != true {
+            wrong.push(compiled["failed"][0].take());
+            about["compiles"] = json!(false);
+            return about;
+        }
+    }
+    if !head.user || !source.folder.starts_with(&head.root) {
+        return about;
+    }
+    say(&format!("running the tests of {}", source.name));
+    match loader::test(source, &head.root) {
+        Ok(tested) => {
+            about["tests_passed"] = json!(tested.passed);
+            if !tested.failed.is_empty() {
+                let told = |line: &&str| {
+                    ["  left", " right"].iter().any(|start| line.starts_with(start)) || line.contains("panicked at")
+                };
+                let said: Vec<&str> = tested.output.lines().filter(told).collect();
+                wrong.push(
+                    json!({ "field": "tests", "message": format!("failed: {}", tested.failed.join(", ")), "output": said }),
+                );
+            }
+        }
+        Err(error) => wrong.push(json!({ "field": "tests", "message": error.message, "output": error.end() })),
+    }
+    about
+}
+
+/// What an entry works without, and nobody can rely on without it.
+fn missing(draft: &Draft, verified: &Verified) -> Vec<String> {
+    let entry = &draft.entry;
+    let mut missing = Vec::new();
+    if entry.generic {
+        return missing;
+    }
+    if entry.datasheet.is_empty() {
+        missing.push("a [[datasheet]]: without one nobody can check the figures, and the status stays \"assumed\"".to_owned());
+    }
+    missing.extend(verified.documents.iter().cloned());
+    let uncited: Vec<&str> =
+        verified.facts.iter().filter(|fact| fact.verdict == Verdict::NotCited).map(|fact| fact.what.as_str()).collect();
+    if !uncited.is_empty() {
+        missing.push(format!("page and quote of {}", uncited.join(", ")));
+    }
+    for (name, text) in [("manufacturer", &entry.manufacturer), ("leaves_out", &entry.leaves_out)] {
+        if text.is_empty() {
+            missing.push(format!("`{name}`"));
+        }
+    }
+    if entry.checked.is_empty() && entry.status != Trust::Assumed {
+        missing.push("`checked`: nobody but its author has compared it with the datasheet".to_owned());
+    }
+    missing
+}

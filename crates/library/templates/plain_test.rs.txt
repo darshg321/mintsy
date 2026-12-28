@@ -1,0 +1,16 @@
+//! @MODEL@ on a bench. Type the numbers here from the datasheet, so that the test can find a mistake.
+use serde_json::json;
+use testbench::{Bench, MS, part};
+
+#[test]
+fn it_runs_from_its_supply() {
+    testbench::register(&@CRATE@::MODULE);
+    let figures = json!({ "supply": [1.8, 5.5], "supply_max": 6.0 });
+    let mut bench = Bench::new(vec![part("U1", "@MODEL@", "", figures, &[("@SUPPLY@", "+3V3"), ("@GROUND@", "GND")])]);
+    for (volts, on, starts) in [(3.3, true, 1), (1.0, false, 1), (5.0, true, 2)] {
+        bench.drive("+3V3", volts);
+        bench.wait(10 * MS);
+        assert_eq!(bench.state("U1"), json!({ "on": on, "starts": starts }), "{volts} V");
+    }
+    bench.quiet();
+}

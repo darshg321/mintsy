@@ -71,6 +71,8 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             return Identified { useless: Some(rule.model.clone()), ..useless(component, entry, &why) };
         }
         match apply(library, rule, &captures, component) {
+            // a rule for whatever else looks like this must not hide why the right one does not fit
+            Ok(identified) if near_miss.is_some() && identified.coverage.status == Status::Unmodelled => break,
             Ok(mut identified) => {
                 identified.coverage.entry.clone_from(entry);
                 return identified;

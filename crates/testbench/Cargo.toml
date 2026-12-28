@@ -1,0 +1,16 @@
+[package]
+name = "testbench"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "A bench for the tests of a chip model: a board around one chip, and a master on its SPI and I2C pins"
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+library.workspace = true
+loader.workspace = true
+parts.workspace = true
+serde_json.workspace = true

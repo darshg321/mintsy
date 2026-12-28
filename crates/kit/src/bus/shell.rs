@@ -482,6 +482,8 @@ impl<D: Device> Part for Shell<D> {
             self.common.ready = false;
             ctx.cancel(READY);
             self.common.outputs.iter().for_each(|branch| ctx.open_branch(*branch));
+            // a regulator without supply takes nothing off: left there, the drop would act as a battery and feed the rail
+            self.common.set_bus_pulls(ctx, 0.0);
             let (device, mut io) = self.split(ctx);
             device.power_off(&mut io);
             return;

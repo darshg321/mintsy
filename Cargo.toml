@@ -23,6 +23,7 @@ parts = { path = "crates/parts" }
 kit = { path = "crates/kit" }
 loader = { path = "crates/loader" }
 linked = { path = "crates/linked" }
+testbench = { path = "crates/testbench" }
 bmp280 = { path = "library/models/bmp280" }
 icm42688p = { path = "library/models/icm42688p" }
 at7456e = { path = "library/models/at7456e" }

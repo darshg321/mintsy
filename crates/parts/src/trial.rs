@@ -1,5 +1,5 @@
-//! A part alone on a bench: supplies from the middle of the range that its entry gives, everything else pulled up, as a first
-//! look at whether an entry and its model work at all.
+//! A part alone on a bench: supplies from the middle of the range that its entry gives, everything else pulled up to at most
+//! 3.3 V, as a first look at whether an entry and its model work at all.
 use board::{BoardSpec, Fabric, I2cResult, PartSpec, PinId, PinSpec, Severity};
 use library::{Rule, models};
 use serde::Serialize;
@@ -20,11 +20,32 @@ pub struct Trial {
     pub keeps_volts: f64,
 }
 
+impl Trial {
+    /// What an entry or model that works never does. The rest of a trial is worth reading, but may be as it should be: the bench
+    /// has no crystal and no feedback.
+    pub fn problems(&self) -> Vec<String> {
+        let mut found = Vec::new();
+        if !self.runs {
+            found.push(format!("it does not run with {}", Value::Object(self.supplies.clone())));
+        }
+        if self.runs && self.answers_at.is_empty() && !self.silent_at.is_empty() {
+            let list: Vec<String> = self.silent_at.iter().map(|address| format!("0x{address:02X}")).collect();
+            found.push(format!("it does not answer at any of its I2C addresses: {}", list.join(", ")));
+        }
+        if self.keeps_volts > 0.1 {
+            found.push(format!("it keeps its own supply at {:.2} V after that was switched off", self.keeps_volts));
+        }
+        found
+    }
+}
+
 const HALF_A_SECOND: u64 = 500_000_000;
 const ENOUGH_ADDRESSES: usize = 16;
 
 /// The supply of the bench: a program that drives pins. Nobody has a model for it, so the board leaves it to us.
 const BENCH: &str = "BENCH";
+/// What every signal is pulled up to.
+const PULL: &str = "/PULL-UP";
 
 fn resistor(reference: String, a: &str, b: &str, ohms: f64) -> PartSpec {
     let pin = |number: &str, net: &str| PinSpec { number: number.into(), name: number.into(), net: Some(net.into()) };
@@ -65,19 +86,26 @@ fn run(model: &models::Model, params: &Map<String, Value>, usual: f64) -> Result
     let is_supply = |role: &str| model.supplies.iter().any(|(plus, _)| *plus == role);
     let is_ground = |role: &str| model.supplies.iter().any(|(_, minus)| *minus == role) || role.contains("GND");
     let first = model.supplies.first().map_or("", |(plus, _)| *plus);
-    let (mut parts, mut pins, mut sources) = (Vec::new(), Vec::new(), Vec::new());
+    let volts = |role: &str| volts_for(role, params).unwrap_or(usual);
+    let lowest = model.supplies.iter().map(|(plus, _)| volts(plus)).fold(3.3, f64::min);
+    let (mut parts, mut pins, mut sources) = (Vec::new(), Vec::new(), vec![(PULL.to_owned(), lowest)]);
     for (at, role) in model.roles.iter().enumerate() {
+        if ["NC", "DNC", "RESV"].contains(role) {
+            pins.push(PinSpec { number: (at + 1).to_string(), name: (*role).to_owned(), net: None });
+            continue;
+        }
         let net = if is_ground(role) { "GND".to_owned() } else { format!("/{role}") };
         if is_supply(role) {
-            sources.push((net.clone(), volts_for(role, params).unwrap_or(usual)));
+            sources.push((net.clone(), volts(role)));
             parts.push(resistor(format!("RL{at}"), &net, "GND", 10e3));
         } else if !is_ground(role) {
-            parts.push(resistor(format!("R{at}"), &net, &format!("/{first}"), 1e3));
+            parts.push(resistor(format!("R{at}"), &net, PULL, 1e3));
         }
         pins.push(PinSpec { number: (at + 1).to_string(), name: (*role).to_owned(), net: Some(net) });
     }
-    let supplies = sources.iter().map(|(net, volts)| (net.trim_start_matches('/').to_owned(), (*volts).into())).collect();
-    let bus = [["/SCL", "/SCK"], ["/SDA", "/SDI"]].map(|names| pins.iter().find_map(|pin| pin.net.clone().filter(|net| names.contains(&net.as_str()))));
+    let supplies = sources[1..].iter().map(|(net, volts)| (net.trim_start_matches('/').to_owned(), (*volts).into())).collect();
+    let bus = [["/SCL", "/SCK"], ["/SDA", "/SDI"]]
+        .map(|names| pins.iter().find_map(|pin| pin.net.clone().filter(|net| names.contains(&net.as_str()))));
     let part = PartSpec { reference: "U1".into(), model: model.name.into(), params: params.clone(), pins, ..PartSpec::default() };
     parts.push(part);
     let mut wires: Vec<String> = sources.iter().map(|(net, _)| net.clone()).chain(bus.iter().flatten().cloned()).collect();
@@ -85,7 +113,12 @@ fn run(model: &models::Model, params: &Map<String, Value>, usual: f64) -> Result
     wires.sort();
     wires.dedup();
     let pin = |net: &String| PinSpec { number: net.clone(), name: net.clone(), net: Some(net.clone()) };
-    parts.push(PartSpec { reference: BENCH.into(), model: BENCH.into(), pins: wires.iter().map(pin).collect(), ..PartSpec::default() });
+    parts.push(PartSpec {
+        reference: BENCH.into(),
+        model: BENCH.into(),
+        pins: wires.iter().map(pin).collect(),
+        ..PartSpec::default()
+    });
     let mut nets: Vec<String> = parts.iter().flat_map(|part| &part.pins).filter_map(|pin| pin.net.clone()).collect();
     nets.sort();
     nets.dedup();
@@ -114,7 +147,9 @@ fn run(model: &models::Model, params: &Map<String, Value>, usual: f64) -> Result
     // nobody at an address is a finding of the bench, not of the part
     let about = fabric.findings().iter().filter(|finding| finding.severity > Severity::Info && finding.is_about("U1"));
     trial.findings = about.map(|finding| finding.message.clone()).collect();
-    for (net, _) in &sources {
+    // Left alone, the common end of the pull-ups would join every output to every input, and gates would become an oscillator
+    drive(&mut fabric, PULL, 0.0);
+    for (net, _) in &sources[1..] {
         if let Some(pin) = at(&fabric, net) {
             fabric.release(pin);
         }

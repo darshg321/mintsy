@@ -64,7 +64,7 @@ impl Verifier {
     /// `roots`: the library folders to look for documents in.
     pub fn verify(&mut self, entry: &Entry, roots: &[PathBuf]) -> Verified {
         let mut documents = Vec::new();
-        for sheet in &entry.datasheet {
+        for sheet in entry.datasheet.iter().filter(|sheet| sheet.title != crate::check::OPEN) {
             let path = sheet.path_in(roots);
             match self.state(sheet, &path) {
                 State::Right => {}

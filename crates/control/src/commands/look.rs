@@ -310,9 +310,9 @@ pub fn part(world: &mut World, args: &Args) -> Result {
     let findings: Vec<Finding> = about.collect();
     let coverage = world.loaded.coverage.iter().find(|part| part.reference == name);
     let entry = coverage.and_then(|part| world.loaded.library.entry(&part.entry)).map(|entry| {
-        let mut entry = brief(entry);
+        let mut entry = brief(&world.loaded.library, entry);
         // `parts show` has the figures
-        entry.as_object_mut().map(|entry| entry.remove("figures"));
+        entry.as_object_mut().map(|entry| (entry.remove("figures"), entry.remove("pinouts")));
         entry
     });
     let mut result = json!({

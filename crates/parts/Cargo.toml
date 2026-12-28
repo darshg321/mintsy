@@ -12,6 +12,7 @@ board.workspace = true
 kit.workspace = true
 library.workspace = true
 loader.workspace = true
+serde.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
