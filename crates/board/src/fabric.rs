@@ -143,6 +143,7 @@ impl Fabric {
                 window: (f64::NEG_INFINITY, f64::INFINITY),
                 clocks: false,
                 watched: false,
+                probed: false,
             })
             .collect();
         let mut parts = Vec::new();
@@ -225,6 +226,7 @@ impl Fabric {
                 io_volts: 3.3,
                 rails: Vec::new(),
                 io_supply: None,
+                draws: Vec::new(),
                 powered: false,
                 ran: false,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
@@ -239,6 +241,9 @@ impl Fabric {
         let mut fabric = Self::bare(core, parts, spec.name.clone());
         for index in 0..fabric.parts.len() {
             fabric.call(index, |part, ctx| part.start(ctx));
+        }
+        for (index, part) in spec.parts.iter().enumerate() {
+            fabric.core.part_info[index].draws = fabric.core.constant_draws(PartId(index as u32), &part.params);
         }
         fabric.connect();
         for (index, _) in spec.parts.iter().enumerate().filter(|(_, part)| part.external && part.pulled_out) {

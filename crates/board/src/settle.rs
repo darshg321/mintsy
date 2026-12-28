@@ -195,6 +195,10 @@ impl Fabric {
             }
         }
         self.call(index, |part, ctx| part.on_power(ctx, on));
+        if on {
+            let draws = self.core.part_info[index].draws.iter().map(|(pin, amps)| Command::Load { pin: *pin, amps: *amps });
+            self.core.queue.extend(draws);
+        }
         if on && !self.core.clocks.is_empty() {
             self.tell_clocks(index);
         }
@@ -230,6 +234,9 @@ impl Fabric {
             } else if self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
             }
+        }
+        if self.core.nets[net as usize].probed {
+            self.core.sample(net);
         }
         if self.core.nets[net as usize].watched {
             self.raise_volts(net);

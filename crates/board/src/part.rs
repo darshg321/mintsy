@@ -260,6 +260,12 @@ impl Ctx<'_> {
         self.core.volts(pin)
     }
 
+    /// For which share of the time the wire at this pin is high, if a processor sends a PWM there, perhaps through resistors, that is
+    /// so fast that only its average is on the wire. An LED conducts in just that share of the time.
+    pub fn pwm_share(&self, pin: PinId) -> Option<f64> {
+        self.core.pwm_share(pin)
+    }
+
     /// Hear about every change of the voltage at this pin, through `on_volts`. Only for parts that need more than the level,
     /// such as the input of a monitor or of an ADC: a wire that is not watched costs nothing. Call it in `start`.
     pub fn watch_volts(&mut self, pin: PinId) {

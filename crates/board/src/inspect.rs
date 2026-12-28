@@ -8,9 +8,8 @@ use std::collections::VecDeque;
 
 /// Regulators, chargers and switches get this long to come up, or a supply to come back.
 const PATIENCE: Ns = 500_000_000;
-/// No part of a board works at this temperature for long. The estimate is good to a factor of two, so half of the warming
-/// has to be enough to get there.
-const TOO_HOT: f64 = 150.0;
+/// No part of a board works at this temperature for long. The coolest that it can be has to be this hot.
+const TOO_HOT: f64 = 175.0;
 
 impl Fabric {
     /// Looks at the supplies and at the heat. Whoever runs the board calls it every 100 ms or so of board time, always at the
@@ -25,12 +24,13 @@ impl Fabric {
             if info.external || info.pins.len() > 100 {
                 continue;
             }
-            let Some(reading) = self.estimate(index).filter(|reading| reading.warming() / 2.0 > TOO_HOT) else { continue };
+            let Some(reading) = self.estimate(index).filter(|reading| reading.coolest() > TOO_HOT) else { continue };
             let name = self.core.part_info[index].reference.clone();
             self.core.report(Severity::Error, Kind::Limits, &[&name], || {
-                Story::new(format!("{name} gets far too hot"))
-                    .shows("power", format!("{:.2} W", reading.watts))
-                    .shows("temperature, estimated", format!("{:.0} °C", reading.celsius))
+                Story::new(format!("{name} gets far too hot")).shows("power", format!("{:.2} W", reading.watts)).shows(
+                    "temperature, estimated",
+                    format!("{:.0} °C to {:.0} °C", reading.celsius_range[0], reading.celsius_range[1]),
+                )
             });
         }
     }

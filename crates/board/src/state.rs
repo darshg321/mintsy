@@ -4,6 +4,7 @@ use crate::clock::{Clock, Running};
 use crate::ears::Ear;
 use crate::paths::{Join, Paths};
 use crate::play::Play;
+use crate::probe::Probes;
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
 use crate::{
@@ -43,6 +44,8 @@ pub(crate) struct Net {
     pub clocks: bool,
     /// A pin on it is watched for its voltage.
     pub watched: bool,
+    /// An oscilloscope has a probe on it.
+    pub probed: bool,
 }
 
 pub(crate) struct Pin {
@@ -101,6 +104,8 @@ pub(crate) struct PartInfo {
     pub rails: Vec<Rail>,
     /// Where its signal pins get what they drive high, if it said so.
     pub io_supply: Option<PinId>,
+    /// Supply current that its entry names, in amperes, for a chip that always takes about the same.
+    pub draws: Vec<(PinId, f64)>,
     pub powered: bool,
     /// It has had its supply at some time, so somebody may have switched it off on purpose.
     pub ran: bool,
@@ -167,6 +172,7 @@ pub(crate) struct Core {
     pub ears: Vec<Ear>,
     pub plays: Vec<Play>,
     pub trace: Trace,
+    pub probes: Probes,
 }
 
 pub(crate) fn level_at(volts: f64, vil_max: f64, vih_min: f64) -> Level {
@@ -235,6 +241,7 @@ impl Core {
             ears: Vec::new(),
             plays: Vec::new(),
             trace: Trace::default(),
+            probes: Probes::default(),
         }
     }
 

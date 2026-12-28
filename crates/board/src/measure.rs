@@ -28,10 +28,13 @@ pub struct PartReading {
     pub watts: f64,
     /// Estimate from the power and the size of the package, on a board in still air.
     pub celsius: f64,
+    /// The real temperature is somewhere in here: such an estimate is good to a factor of two.
+    pub celsius_range: [f64; 2],
 }
 
 /// Kelvin per watt from a part to the air around it, by its number of pins. Typical values of the JEDEC tables that data
 /// sheets quote (SOT-23 about 200, SO-8 about 120, QFP-48 and QFN about 40 to 60): good to a factor of two.
+const UNSURE: f64 = 2.0;
 fn kelvin_per_watt(pins: usize) -> f64 {
     match pins {
         0..=2 => 250.0,
@@ -43,9 +46,9 @@ fn kelvin_per_watt(pins: usize) -> f64 {
 }
 
 impl PartReading {
-    /// How much warmer than the air it is.
-    pub(crate) fn warming(&self) -> f64 {
-        self.celsius - AMBIENT
+    /// How hot it is at least.
+    pub(crate) fn coolest(&self) -> f64 {
+        self.celsius_range[0]
     }
 }
 
@@ -118,6 +121,7 @@ fn read_part(core: &Core, solver: &Solver, index: usize) -> Option<PartReading> 
         pins[at].amps -= rest;
     }
     let watts: f64 = pins.iter().map(|pin| pin.volts.unwrap_or(0.0) * pin.amps).sum();
-    let celsius = AMBIENT + watts.max(0.0) * kelvin_per_watt(pins.len());
-    Some(PartReading { powered: info.powered, pins, watts, celsius })
+    let warmer = watts.max(0.0) * kelvin_per_watt(pins.len());
+    let [celsius, coolest, hottest] = [1.0, 1.0 / UNSURE, UNSURE].map(|share| AMBIENT + share * warmer);
+    Some(PartReading { powered: info.powered, pins, watts, celsius, celsius_range: [coolest, hottest] })
 }

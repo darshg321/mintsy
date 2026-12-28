@@ -9,6 +9,7 @@
 use crate::solver::{Drive, EXACT_AMPS, Lists, NONE, RAIL_SHARE, STIFF, Solver};
 use crate::state::Core;
 use crate::{PartId, PinId};
+use serde_json::{Map, Value};
 
 /// An output and the supply that it is fed from.
 #[derive(Debug, Clone, Copy)]
@@ -266,4 +267,54 @@ impl Core {
             }
         }
     }
+    /// Figures of an entry for a chip that takes about the same all the time: `supply_ua` at its first rail, and `supply_vcc_ua`
+    /// at the pin `VCC`, in microamperes. A model that knows more passes on what it knows with `Ctx::load`.
+    pub fn constant_draws(&self, part: PartId, params: &Map<String, Value>) -> Vec<(PinId, f64)> {
+        let info = &self.part_info[part.0 as usize];
+        let figures = params.iter().filter_map(|(key, value)| Some((key.strip_suffix("_ua")?, value.as_f64()? / 1e6)));
+        let place = |key: &str| {
+            if key == "supply" {
+                return info.rails.first().map(|rail| rail.supply);
+            }
+            let role = key.strip_prefix("supply_")?;
+            info.pins
+                .iter()
+                .copied()
+                .find(|pin| self.pin_info[pin.0 as usize].name.eq_ignore_ascii_case(role) && self.net(*pin) != NONE)
+        };
+        figures.filter_map(|(key, amps)| Some((place(key)?, amps))).collect()
+    }
+    /// For which share of the time the wire at this pin is high, if a processor sends a PWM there, directly or through resistors,
+    /// that is too fast to be made of edges. The voltage is the average then.
+    pub fn pwm_share(&self, pin: PinId) -> Option<f64> {
+        /// What stands between a pin and an LED.
+        const NETS: usize = 4;
+        let mut near = [NONE; NETS];
+        near[0] = self.net(pin);
+        let mut count = usize::from(near[0] != NONE);
+        for at in 0..NETS {
+            let net = *near[..count].get(at)?;
+            if self.solver.is_stiff(net) {
+                continue;
+            }
+            for index in self.solver.feeds_on.of(net) {
+                let feed = &self.solver.feeds[*index as usize];
+                if feed.siemens > 0.0 && feed.share < STEADY && self.pins[feed.pin as usize].processor != NONE {
+                    return Some(feed.share);
+                }
+            }
+            for index in self.solver.net_edges.of(net) {
+                let edge = &self.solver.edges[*index as usize];
+                let other = if edge.a == net { edge.b } else { edge.a };
+                if !edge.switched && count < NETS && !near.contains(&other) {
+                    near[count] = other;
+                    count += 1;
+                }
+            }
+        }
+        None
+    }
 }
+
+/// An output at this share of its supply or more is simply high: a processor looks at its supply only now and then.
+const STEADY: f64 = 0.98;
