@@ -3,7 +3,7 @@
 //! The one of `KiCad` may not be copied, but labels, pin names and values only fit where they stand if every letter takes the
 //! same space. So the widths are those of `KiCad` (measured on its plots), and the letters are our own.
 //!
-//! A letter is drawn on a grid: 21 steps are the height of a capital, 14 that of a small letter, `y` points up from the base line.
+//! A letter is drawn on a grid: 21 steps are the height of a capital, 14 that of a small letter, `y` points up from the foot of a letter.
 //! `4,0 4,21` is a line, `|` begins another one. `h9,14` goes to 9,14 in a quarter of an ellipse that starts horizontally, `v9,14`
 //! in one that starts vertically.
 use crate::geometry::Point;
@@ -13,6 +13,8 @@ use std::sync::LazyLock;
 /// Grid steps in the height of a capital.
 const GRID: f64 = 21.0;
 const SPACE: i32 = 16;
+/// Letters stand a step below the base line.
+const FOOT: f64 = -1.0;
 /// Part of a letter's width that is only distance to the next one, in heights.
 const GAP: f64 = 0.2;
 /// What a tab ends at a multiple of, in heights.
@@ -319,8 +321,17 @@ fn strokes(drawn: &str) -> Vec<Stroke> {
     drawn.split('|').map(stroke).collect()
 }
 
+/// The space beside a letter, 5 steps on either side of a stem. The table above has 4, which would look crowded.
+fn spaced(name: char, width: f64, mut strokes: Vec<Stroke>) -> Letter {
+    if name.is_alphanumeric() || "%&@?*$".contains(name) {
+        let narrower = ((width - 10.0) / (width - 8.0)).max(0.8);
+        strokes.iter_mut().flatten().for_each(|(x, _)| *x = width / 2.0 + (*x - width / 2.0) * narrower);
+    }
+    Letter { width, strokes }
+}
+
 static FONT: LazyLock<HashMap<char, Letter>> = LazyLock::new(|| {
-    let letter = |(name, width, drawn): &(char, i32, &str)| (*name, Letter { width: f64::from(*width), strokes: strokes(drawn) });
+    let letter = |(name, width, drawn): &(char, i32, &str)| (*name, spaced(*name, f64::from(*width), strokes(drawn)));
     let mut font: HashMap<char, Letter> = LETTERS.iter().map(letter).collect();
     font.insert('□', Letter { width: f64::from(UNKNOWN.0), strokes: strokes(UNKNOWN.1) });
     for (names, twins) in TWINS {
@@ -392,7 +403,7 @@ impl Line {
                 let known = FONT.get(&letter).or_else(|| FONT.get(&'□'));
                 let Some(known) = known else { continue };
                 let scale = size / GRID;
-                let at = |(x, y): &(f64, f64)| (self.x + x * scale, up + y * scale);
+                let at = |(x, y): &(f64, f64)| (self.x + x * scale, up + (y + FOOT) * scale);
                 self.strokes.extend(known.strokes.iter().map(|stroke| stroke.iter().map(at).collect()));
                 self.x += known.width * scale;
             }
@@ -452,7 +463,7 @@ pub fn write(text: &str, style: Style) -> Vec<Vec<Point>> {
     for (row, text) in lines.iter().enumerate() {
         let mut line = Line::default();
         line.set(text.trim_end_matches('\r'), 1.0, 0.0, 0);
-        let width = (line.x - GAP).max(0.0) * wide;
+        let width = line.x * wide;
         let left = match style.side.0 {
             ..0 => edge,
             0 => -width / 2.0,
@@ -508,9 +519,10 @@ mod tests {
         for (text, steps) in [("H", 22), ("H H", 60), ("H+", 48), ("~{H}", 22)] {
             assert!((width(text) - (f64::from(steps) / 21.0 - 0.2)).abs() < 1e-9, "{text}");
         }
-        // at this size a step is 0.1 mm; an H is drawn from 4 to 18
-        assert_eq!(extent("H H", style((-1, -1))), [0.4, 0.0, 5.6, 2.1]);
-        assert_eq!(extent("H H", style((1, 1))), [-5.18, -2.46, 0.02, -0.36]);
+        // at this size a step is 0.1 mm; an H is drawn from 5 to 17
+        assert_eq!(extent("H H", style((-1, -1))), [0.5, 0.1, 5.5, 2.2]);
+        assert_eq!(extent("H H", style((1, 1))), [-5.5, -2.36, -0.5, -0.26]);
+        assert_eq!(extent("H H", style((0, 0))), [-2.5, -1.13, 2.5, 0.97]);
         assert_eq!(write("A\nB", style((0, 0))).len(), 3, "two lines");
     }
 

@@ -308,8 +308,8 @@ impl Draft<'_> {
         let (upright, side) = turned(turn, super::is_upright(node), letters.side);
         letters.side = side;
         let mut at = node.child("at").and_then(point)?;
-        // KiCad centres it in a space that is one and a half lines wider at both ends
-        let aside = f64::from(-side[0]) * (1.5 - 1.0 / 1.52) * letters.pen(PEN);
+        // KiCad centres it in a space that is one and a half lines wider at both ends, but without the gap after the last letter
+        let aside = f64::from(-side[0]) * ((1.5 - 1.0 / 1.52) * letters.pen(PEN) - 0.1 * letters.wide);
         if upright {
             at.y -= aside;
         } else {
