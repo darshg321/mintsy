@@ -1,6 +1,6 @@
 //! Real projects on the author's machine. Each test is skipped when its project is absent.
 #![allow(clippy::unwrap_used)]
-use kicad::{CopperKind, Loaded, Source, Status, load_board};
+use kicad::{Loaded, NetCopper, Source, Status, draw, load_board};
 use std::path::{Path, PathBuf};
 
 fn boards() -> PathBuf {
@@ -128,15 +128,23 @@ fn mini_air_copper_agrees_with_the_schematic() {
 }
 
 #[test]
-fn mini_air_routing_is_there_to_draw() {
+fn mini_air_can_be_drawn() {
     let Some(loaded) = mini_air(Source::Schematic, &[]) else { return };
-    let kinds = |net: &str, kind: CopperKind| loaded.copper_of(net).filter(|copper| copper.kind == kind).count();
-    assert!(kinds("/ICM_SCK", CopperKind::Track) > 0);
-    assert_eq!(kinds("/ICM_SCK", CopperKind::Zone), 0);
-    assert!(kinds("GND", CopperKind::Zone) > 0);
-    // the battery feeds J1 and the ESC cable: two nets on the board, one in the simulation
+    let board = draw(&loaded.pcb).unwrap();
+    let copper = |net: &str| -> Vec<&NetCopper> {
+        [&board.front, &board.back]
+            .into_iter()
+            .flat_map(|side| &side.copper)
+            .filter(|copper| copper.net.as_deref() == Some(net))
+            .collect()
+    };
+    assert!(copper("/ICM_SCK").iter().any(|copper| !copper.tracks.is_empty()));
+    assert!(copper("/ICM_SCK").iter().all(|copper| copper.zones.is_empty()));
+    assert!(copper("GND").iter().any(|copper| !copper.zones.is_empty()));
+    // the battery feeds J1 and the ESC cable: two nets on the board, one in the simulation, and the page has to find both
     let battery = net(&loaded, "BAT1.POS");
-    let drawn: std::collections::BTreeSet<_> = loaded.copper_of(battery).filter_map(|copper| copper.net.as_deref()).collect();
+    let merged = loaded.merged_nets.iter().filter(|(_, into)| *into == battery).map(|(drawn, _)| drawn.as_str());
+    let drawn: std::collections::BTreeSet<_> = merged.chain([battery]).filter(|net| !copper(net).is_empty()).collect();
     assert_eq!(drawn.into_iter().collect::<Vec<_>>(), ["/V_ESC", "Net-(J1-Pin_2)"]);
 }
 

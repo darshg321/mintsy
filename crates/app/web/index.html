@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="light dark">
 <title>boardsim</title>
 <link rel="icon" href="/icon.svg">
@@ -11,26 +11,30 @@
 </head>
 <body>
 <header id="bar">
-  <h1 id="name">boardsim</h1>
-  <div id="search">
-    <input id="find" type="search" placeholder="Find a part, a net or a command" aria-label="Find a part, a net or a command" autocomplete="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits">
-    <ul id="hits" role="listbox" hidden></ul>
+  <div id="who">
+    <h1><button id="name" class="plain" aria-haspopup="true" aria-expanded="false">boardsim</button></h1>
+    <button id="status" class="plain" hidden><span id="sign" aria-hidden="true"></span><span id="says" role="status"></span></button>
   </div>
-  <output id="clock" title="Simulated time">0.00 s</output>
-  <button id="run">Pause</button>
+  <div id="search">
+    <input id="find" type="search" placeholder="Find" aria-label="Find a part, a net, a setting or a command" autocomplete="off" autocapitalize="off" spellcheck="false" role="combobox" aria-expanded="false" aria-controls="hits">
+    <ul id="hits" role="listbox" aria-label="Found" hidden></ul>
+  </div>
+  <div id="plugs"></div>
+  <button id="run" hidden>Pause</button>
 </header>
-<p id="notice" role="alert" hidden></p>
-<main>
-  <section id="board" aria-label="Board">
-    <svg id="pcb" role="img" aria-label="Circuit board"></svg>
-    <div id="view">
-      <button id="side" aria-pressed="false" title="Look at the other side">Back</button>
-      <button id="fit" title="Show the whole board">Fit</button>
-    </div>
+<div id="notice" role="alert" hidden><span id="notice-text"></span><button id="notice-close" class="plain" aria-label="Close">×</button></div>
+<main id="main">
+  <section id="start" aria-label="Load a board" hidden></section>
+  <section id="board" aria-label="Board" hidden>
+    <svg id="pcb" tabindex="0" role="group" aria-label="The board. Arrow keys move it, plus and minus zoom."></svg>
+    <div id="probe" hidden></div>
   </section>
-  <div id="side-panels">
-    <nav id="tabs" aria-label="Panels"></nav>
-    <section id="panel" aria-live="off"></section>
+  <aside id="beside" hidden></aside>
+  <section id="tool" hidden></section>
+  <div id="foot" hidden>
+    <nav id="tools" aria-label="Tools"></nav>
+    <button id="whole" class="plain" hidden>Whole board</button>
+    <button id="turn" class="plain">Show back</button>
   </div>
 </main>
 </body>

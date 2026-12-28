@@ -4,7 +4,6 @@ use crate::args::Args;
 use crate::serial::{Terminal, USUAL_BAUD};
 use crate::session::seconds;
 use crate::world::World;
-use board::SerialPort;
 use serde_json::{Value, json};
 use std::process::Command;
 use usb::vhci::{Cables, Connection, Hub};
@@ -15,46 +14,59 @@ type Result<T = Answer> = std::result::Result<T, String>;
 const PATIENCE: board::Ns = 10_000_000_000;
 
 pub fn shown(port: &Terminal) -> Value {
-    json!({ "name": port.name, "path": port.path, "ready": port.ready, "open_at_baud": port.baud, "received_bytes": port.received })
+    let mut shown = json!({
+        "name": port.name, "ready": port.ready, "open_at_baud": port.baud, "received_bytes": port.received,
+    });
+    if let Some(path) = &port.path {
+        shown["path"] = json!(path);
+    }
+    if let Some(trouble) = &port.trouble {
+        shown["trouble"] = json!(trouble);
+    }
+    shown
 }
 
 pub fn usb(world: &mut World, _args: &Args) -> Result {
-    if let Some(cables) = &world.cables {
-        return Ok(Answer::Now(connected(cables)));
-    }
     let ports = world.ports();
     let device = |(_, part, device): (usize, &str, &usb::Description)| {
-        let own = ports.iter().filter(|port| port.name.split(' ').next() == Some(part)).map(|port| port.path.as_str());
+        let own = ports.iter().filter(|port| port.name.split(' ').next() == Some(part)).map(|port| port.name.as_str());
         let id = format!("{:04x}:{:04x}", device.vendor, device.product);
         json!({ "part": part, "id": id, "name": device.name, "serial_ports": own.collect::<Vec<_>>() })
     };
-    let own = |port: &usb::Port| json!({ "part": port.part, "name": port.name, "serial_ports": [port.path] });
-    let devices: Vec<Value> = world.computer.devices().map(device).chain(world.own_ports().map(own)).collect();
-    Ok(Answer::Now(
-        json!({ "connected_to_this_computer": false, "devices": devices, "still_starting": world.computer.is_busy() }),
-    ))
+    let own = |port: &usb::Port| json!({ "part": port.part, "name": port.name, "serial_ports": [port.name] });
+    let here = world.computer.devices().map(device).chain(world.own_ports().map(own)).collect::<Vec<_>>();
+    let real = world.cables.as_ref().map_or_else(Vec::new, connected);
+    let devices = [real, here].concat();
+    let mut result = json!({
+        "connected_to_this_computer": world.cables.is_some(), "devices": devices,
+        "still_starting": world.computer.is_busy(),
+    });
+    if let Some(why) = &world.unconnected {
+        result["why_not_connected"] = json!(why);
+    }
+    Ok(Answer::Now(result))
 }
 
-fn connected(cables: &Cables) -> Value {
+fn connected(cables: &Cables) -> Vec<Value> {
     let device = |c: Connection| json!({ "part": c.reference, "plugged_in": c.plugged, "files": c.files, "trouble": c.trouble });
-    json!({ "connected_to_this_computer": true, "devices": cables.connections().into_iter().map(device).collect::<Vec<_>>() })
+    cables.connections().into_iter().map(device).collect()
 }
 
 /// Time for the kernel to find the devices and to make their files.
 const APPEAR: board::Ns = 3_000_000_000;
 
 pub fn connect(world: &mut World, _args: &Args) -> Result {
-    world.connect().map_err(|error| format!("{error}; `setup usb` says what it takes"))?;
+    world.connect()?;
     let ready = |world: &mut World| {
         let connections = world.cables.as_ref().map_or_else(Vec::new, Cables::connections);
         connections.iter().any(|c| c.plugged)
             && connections.iter().all(|c| !c.plugged || !c.files.is_empty() || c.trouble.is_some())
     };
-    let then = |world: &mut World| Ok(Answer::Now(world.cables.as_ref().map_or(Value::Null, connected)));
+    let then = |world: &mut World| usb(world, &Args::default());
     Ok(Answer::Later(Wait { until: world.now() + APPEAR, early: Some(Box::new(ready)), then: Box::new(then) }))
 }
 pub fn disconnect(world: &mut World, args: &Args) -> Result {
-    world.cables = None;
+    world.disconnect();
     usb(world, args)
 }
 
@@ -70,20 +82,7 @@ pub fn list(world: &mut World, _args: &Args) -> Result {
     Ok(Answer::Now(json!({ "serial_ports": world.ports().iter().map(shown).collect::<Vec<_>>() })))
 }
 
-/// While this computer has the USB devices, their serial ports are files like any other.
-fn ours(world: &World) -> Result<()> {
-    match &world.cables {
-        None => Ok(()),
-        Some(cables) => {
-            let files: Vec<String> =
-                cables.connections().iter().flat_map(|c| &c.files).map(|file| file.display().to_string()).collect();
-            Err(format!("this computer has the USB devices now: use {}, or `usb disconnect` first", files.join(", ")))
-        }
-    }
-}
-
 fn take(world: &mut World, wanted: Option<&str>, until: Option<&str>) -> Result<Value> {
-    ours(world)?;
     let port = world.terminals.find(wanted)?;
     let was_closed = !world.terminals.is_open(port);
     if was_closed {
@@ -93,6 +92,9 @@ fn take(world: &mut World, wanted: Option<&str>, until: Option<&str>) -> Result<
     let mut result = json!({ "port": world.ports()[port].name, "time": seconds(world.now()), "text": text });
     if let Some(until) = until {
         result["found"] = json!(text.contains(until));
+    }
+    if let Some(trouble) = &world.ports()[port].trouble {
+        return Err(format!("the port cannot be opened: {trouble}"));
     }
     if was_closed {
         result["note"] = json!("the port was closed and is open now; what came before is lost, as with a real one");
@@ -120,25 +122,17 @@ pub fn read(world: &mut World, args: &Args) -> Result {
 }
 
 pub fn write(world: &mut World, args: &Args) -> Result {
-    ours(world)?;
     let port = world.terminals.find(args.text("port"))?;
     if !world.terminals.is_open(port) {
         world.terminals.open(port, Some(USUAL_BAUD));
-        world.terminals.collect(&mut world.computer);
+        world.collect();
     }
     let mut text = args.must("text").to_owned();
     if !args.flag("raw") {
         text.push('\n');
     }
-    let own = world.computer.port(port).ok_or("this port is gone")?;
-    if !own.ready {
-        return Err(format!(
-            "the computer does not see {} now: no supply, no cable, or its program has not started it",
-            own.name
-        ));
-    }
-    own.send(text.as_bytes());
-    Ok(Answer::Now(json!({ "port": own.name, "sent_bytes": text.len() })))
+    world.terminals.send(&mut world.computer, port, text.as_bytes())?;
+    Ok(Answer::Now(json!({ "port": world.ports()[port].name, "sent_bytes": text.len() })))
 }
 
 pub fn open(world: &mut World, args: &Args) -> Result {

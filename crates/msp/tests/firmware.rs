@@ -5,33 +5,32 @@ use machine::Machine;
 use msp::messages::{ApiVersion, BoardInfo, DetectedSensors, FcVariant, Motors, RawImu, Status};
 use msp::{Client, Error, Link, RebootMode};
 use std::path::PathBuf;
+use usb::Computer;
 
-struct Usb(Machine);
+struct Usb {
+    machine: Machine,
+    computer: Computer,
+}
 
 impl Link for Usb {
     fn send(&mut self, data: &[u8]) -> Result<(), String> {
-        self.with(|port| port.send(data));
+        self.computer.port(0).expect("a port").send(data);
         Ok(())
     }
     fn receive(&mut self, ms: u32) -> Result<Vec<u8>, String> {
-        self.0.run_for(u64::from(ms) * 1_000_000)?;
-        Ok(self.with(|port| port.take()))
+        self.computer.run_for(&mut self.machine, u64::from(ms) * 1_000_000)?;
+        Ok(self.computer.port(0).map(SerialPort::take).unwrap_or_default())
     }
 }
 
 impl Usb {
-    /// Uses the only serial port of the board.
-    fn with<R>(&mut self, action: impl FnOnce(&mut dyn SerialPort) -> R) -> R {
-        let (part, index) = self.0.ports()[0].clone();
-        self.0.serial(&part, index, action).expect("a port")
-    }
     /// Milliseconds until the PC has opened or lost the port.
     fn wait(&mut self, open: bool) -> u32 {
         for ms in 0..3000 {
-            if self.with(|port| port.ready()) == open {
+            if self.computer.ports().first().is_some_and(|port| port.ready) == open {
                 return ms;
             }
-            self.0.run_for(1_000_000).expect("the CPU keeps running");
+            self.computer.run_for(&mut self.machine, 1_000_000).expect("the CPU keeps running");
         }
         panic!("waited 3 s for the port to {}", if open { "open" } else { "close" });
     }
@@ -51,17 +50,17 @@ fn mini_air() -> Option<Usb> {
         eprintln!("skipped: no firmware image");
         return None;
     }
-    Some(Usb(Machine::new(&loaded.spec, parts::model, &loaded.programs).expect("a board that can run it")))
+    let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs).expect("a board that can run it");
+    let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
+    Some(Usb { machine, computer })
 }
 
 #[test]
 fn betaflight_answers_over_usb() {
     let Some(mut usb) = mini_air() else { return };
     usb.wait(true);
-    let (_, chip) = usb.0.processors().next().expect("a processor");
-    let device = chip.status()["usb"]["device"].clone();
-    assert_eq!((&device["vendor"], &device["product"]), (&0x0483.into(), &0x5740.into()));
-    assert_eq!(device["manufacturer_name"], "Betaflight");
+    let (_, _, device) = usb.computer.devices().next().expect("a device");
+    assert_eq!((device.vendor, device.product, device.manufacturer.as_str()), (0x0483, 0x5740, "Betaflight"));
 
     let mut fc = Client::new(usb);
     assert_eq!(fc.get::<ApiVersion>().expect("version").major, 1);

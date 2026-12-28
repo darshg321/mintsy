@@ -10,6 +10,7 @@ workspace = true
 [dependencies]
 control.workspace = true
 kicad.workspace = true
+linux.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }

@@ -2,8 +2,10 @@
 //! (`usb_core.c`, `usb_dcd_int.c`, `usbd_cdc_core.c`). Register bits are spelled out again here on purpose: sharing
 //! them with the model would hide a wrong one.
 use super::OtgFs;
-use board::Ns;
+use board::{Ns, SerialPort, UsbFunction};
 use std::collections::VecDeque;
+use std::ops::{Deref, DerefMut};
+use usb::Computer;
 
 const MS: Ns = 1_000_000;
 const EPENA_CNAK: u32 = 1 << 31 | 1 << 26;
@@ -69,6 +71,7 @@ struct Driver {
     echo: bool,
     accept: bool,
     stall_texts: bool,
+    clears_halts: bool,
     configured: bool,
     // what happened
     requests: Vec<(u8, u16, u16)>,
@@ -99,6 +102,7 @@ impl Driver {
             echo: true,
             accept: true,
             stall_texts: false,
+            clears_halts: false,
             configured: false,
             requests: Vec::new(),
             line_coding: Vec::new(),
@@ -109,15 +113,6 @@ impl Driver {
             suspends: 0,
             ticks: 0,
         }
-    }
-
-    fn plugged_in(config: Config) -> Self {
-        let mut driver = Self::new(config);
-        driver.usb.set_cable(true);
-        driver.init();
-        driver.run_for(400 * MS);
-        assert!(driver.usb.configured() && driver.configured);
-        driver
     }
 
     // every access takes a few bus cycles
@@ -444,6 +439,7 @@ impl Driver {
                 self.line_state = value;
                 self.send_status();
             }
+            (0x02, 1) if self.clears_halts => self.send_status(),
             _ => self.stall_ep0(),
         }
     }
@@ -499,104 +495,184 @@ impl Driver {
     }
 }
 
+impl usb::Board for Driver {
+    fn now(&self) -> Ns {
+        self.now
+    }
+    fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        Self::run_for(self, ns);
+        Ok(())
+    }
+    fn usb(&mut self, _reference: &str, action: &mut dyn FnMut(&mut dyn UsbFunction)) -> bool {
+        action(self.usb.at(self.now));
+        true
+    }
+    fn serial(&mut self, _reference: &str, _index: usize, _action: &mut dyn FnMut(&mut dyn SerialPort)) -> bool {
+        false
+    }
+}
+
+/// The driver on a chip that is plugged into a computer, with a terminal program that opens the serial port whenever there
+/// is one.
+struct Desk {
+    driver: Driver,
+    computer: Computer,
+    typed: Vec<u8>,
+}
+
+impl Deref for Desk {
+    type Target = Driver;
+    fn deref(&self) -> &Driver {
+        &self.driver
+    }
+}
+impl DerefMut for Desk {
+    fn deref_mut(&mut self) -> &mut Driver {
+        &mut self.driver
+    }
+}
+
+impl Desk {
+    fn new(config: Config) -> Self {
+        let mut driver = Driver::new(config);
+        let computer = Computer::new(&mut driver, ["U1"]);
+        Self { driver, computer, typed: Vec::new() }
+    }
+    fn plugged_in(config: Config) -> Self {
+        let mut desk = Self::new(config);
+        desk.usb.set_cable(true);
+        desk.init();
+        desk.run_for(400 * MS);
+        assert!(desk.is_open() && desk.configured);
+        desk
+    }
+    fn is_open(&self) -> bool {
+        self.computer.ports().first().is_some_and(|port| port.ready) && self.driver.usb.is_configured()
+    }
+    fn send(&mut self, data: &[u8]) {
+        self.typed.extend(data);
+    }
+    fn take(&mut self) -> Vec<u8> {
+        self.computer.port(0).map(SerialPort::take).unwrap_or_default()
+    }
+    fn run_for(&mut self, ns: Ns) {
+        let end = self.driver.now + ns;
+        while self.driver.now < end {
+            if let Some(port) = self.computer.port(0).filter(|port| port.ready) {
+                (port.open, port.settings.baud) = (true, 115_200);
+                port.to_board.extend(self.typed.drain(..));
+            }
+            let step = MS.min(end - self.driver.now);
+            self.computer.run_for(&mut self.driver, step).unwrap();
+        }
+    }
+}
+
 fn bytes(len: usize) -> Vec<u8> {
     (0..len).map(|i| (i * 7 + i / 251) as u8).collect()
 }
 
 #[test]
 fn enumerates_like_a_pc() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
     assert_eq!(d.line_coding, [0x00, 0xC2, 0x01, 0x00, 0, 0, 8]);
     assert_eq!(d.line_state, 3);
     assert_eq!(d.resets, 2);
+    // the size of endpoint 0, another reset, the address; then what the computer wants to know
+    assert_eq!(d.requests[..3], [(6, 0x0100, 0), (5, 1, 0), (6, 0x0100, 0)]);
     let requests: Vec<u8> = d.requests.iter().map(|r| r.0).collect();
-    assert_eq!(requests, [6, 5, 6, 6, 6, 6, 6, 6, 6, 9, 0x20, 0x22]);
+    assert_eq!(requests, [6, 5, 6, 6, 6, 6, 6, 6, 9, 0x20, 0x22]);
     assert_eq!(d.rd(0x800) >> 4 & 0x7F, 1, "address");
-    let identity = d.usb.identity().expect("identity");
-    assert_eq!((identity.vendor, identity.product), (0x0483, 0x5740));
-    assert_eq!(identity.manufacturer_name, "Betaflight");
-    assert_eq!(identity.product_name, "STM32 Virtual COM Port, 64 byte");
-    assert_eq!(identity.serial, "0x8000000");
+    let (_, _, device) = d.computer.devices().next().expect("a device");
+    assert_eq!((device.vendor, device.product), (0x0483, 0x5740));
+    assert_eq!(device.manufacturer, "Betaflight");
+    assert_eq!(device.name, "STM32 Virtual COM Port, 64 byte");
+    assert_eq!(device.serial, "0x8000000");
 }
 
 #[test]
 fn nothing_happens_without_a_cable() {
-    let mut d = Driver::new(BETAFLIGHT);
+    let mut d = Desk::new(BETAFLIGHT);
     d.init();
     d.run_for(1000 * MS);
-    assert!(!d.usb.configured());
+    assert!(!d.is_open());
     assert_eq!(d.requests.len(), 0);
     // plugging in later works too
     d.usb.set_cable(true);
     d.run_for(300 * MS);
-    assert!(d.usb.configured());
+    assert!(d.is_open());
 }
 
 #[test]
 fn echoes_short_and_long_data() {
     for config in [BETAFLIGHT, Config { tx_transfer: 512, rx_transfer: 256, ..BETAFLIGHT }] {
-        let mut d = Driver::plugged_in(config);
+        let mut d = Desk::plugged_in(config);
         for len in [1, 5, 63, 64, 65, 128, 1000, 4096] {
             let data = bytes(len);
             d.received.clear();
-            d.usb.host_send(&data);
+            d.send(&data);
             d.run_for(60 * MS);
             assert_eq!(d.received, data, "{len} bytes to the device");
-            assert_eq!(d.usb.host_take(), data, "{len} bytes back");
+            assert_eq!(d.take(), data, "{len} bytes back");
             assert_eq!(d.tx, Tx::Idle, "zero-length packet of {len} bytes taken");
         }
     }
 }
 
+/// The device has no room for the empty packet when the computer has it ready, right after a full one.
 #[test]
-fn full_packets_end_with_an_empty_one() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
-    d.usb.host_send(&bytes(128));
-    d.run_for(10 * MS);
-    d.usb.host_send(&bytes(10));
+fn an_empty_packet_waits_for_its_turn() {
+    let mut d = Desk::plugged_in(BETAFLIGHT);
+    d.out_lengths.clear();
+    let mut transfer = usb::Transfer::output_with_end(1, bytes(128), 64);
+    while transfer.poll(d.driver.usb.at(d.driver.now)).is_none() {
+        d.driver.run_for(usb::FRAME);
+    }
+    d.run_for(MS);
+    d.send(&bytes(10));
     d.run_for(10 * MS);
     assert_eq!(d.out_lengths, [64, 64, 0, 10]);
 }
 
 #[test]
 fn finds_endpoints_in_the_descriptors() {
-    let mut d = Driver::plugged_in(Config { cdc_in: 3, cdc_out: 2, cdc_cmd: 1, ..BETAFLIGHT });
+    let mut d = Desk::plugged_in(Config { cdc_in: 3, cdc_out: 2, cdc_cmd: 1, ..BETAFLIGHT });
     let data = bytes(300);
-    d.usb.host_send(&data);
+    d.send(&data);
     d.run_for(20 * MS);
     assert_eq!(d.received, data);
-    assert_eq!(d.usb.host_take(), data);
+    assert_eq!(d.take(), data);
 }
 
 #[test]
 fn survives_a_reboot_mid_stream() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
     let data = bytes(5000);
-    d.usb.host_send(&data);
+    d.send(&data);
     d.run_for(MS);
     let before = d.received.len();
     assert!(before > 64 && before < data.len());
 
     d.usb.reset();
-    assert!(!d.usb.configured() && !d.usb.irq());
+    assert!(!d.is_open() && !d.usb.irq());
     d.outgoing.clear();
     d.run_for(200 * MS);
-    assert!(!d.usb.configured());
+    assert!(!d.is_open());
     d.init();
     d.run_for(400 * MS);
-    assert!(d.usb.configured());
+    assert!(d.is_open());
     // whatever the device had accepted is gone with it, the rest arrives in order
     assert_eq!(d.received, data, "accepted before the reset: {before}");
-    let echoed = d.usb.host_take();
+    let echoed = d.take();
     assert!(data.ends_with(&echoed[echoed.len() - 1000..]));
 }
 
 #[test]
 fn waits_for_a_busy_device() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
     d.accept = false;
     let data = bytes(1000);
-    d.usb.host_send(&data);
+    d.send(&data);
     d.run_for(500 * MS);
     // one packet fills the only transfer the firmware armed
     assert_eq!(d.received.len(), 64);
@@ -608,14 +684,14 @@ fn waits_for_a_busy_device() {
 
 #[test]
 fn an_idle_port_costs_no_events() {
-    let mut d = Driver::plugged_in(Config { unmask_sof: false, ..BETAFLIGHT });
+    let mut d = Desk::plugged_in(Config { unmask_sof: false, ..BETAFLIGHT });
     assert_eq!(d.usb.next_event(), None);
     let frame = d.rd(0x808) >> 8 & 0x7FF;
     d.now += 5 * MS;
     assert_eq!((d.rd(0x808) >> 8).wrapping_sub(frame) & 0x7FF, 5, "frames are still counted");
     assert_ne!(d.rd(0x014) & 1 << 3, 0, "and flagged");
 
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
     let before = d.ticks;
     d.run_for(1000 * MS);
     assert_eq!(d.ticks - before, 1000, "one event per frame");
@@ -623,12 +699,12 @@ fn an_idle_port_costs_no_events() {
 
 #[test]
 fn unplugging_suspends_and_replugging_enumerates_again() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
     let suspends = d.suspends;
     d.usb.set_cable(false);
-    d.usb.host_send(b"not lost, ");
+    d.send(b"not lost, ");
     d.run_for(2 * MS);
-    assert!(!d.usb.configured());
+    assert!(!d.is_open());
     assert_eq!(d.suspends, suspends);
     d.run_for(2 * MS);
     assert_eq!(d.suspends, suspends + 1);
@@ -637,72 +713,120 @@ fn unplugging_suspends_and_replugging_enumerates_again() {
 
     d.usb.set_cable(true);
     d.run_for(300 * MS);
-    assert!(d.usb.configured());
-    d.usb.host_send(b"hello");
+    assert!(d.is_open());
+    d.send(b"hello");
     d.run_for(20 * MS);
-    assert_eq!(d.usb.host_take(), b"not lost, hello");
+    assert_eq!(d.take(), b"not lost, hello");
 }
 
 #[test]
 fn stalled_strings_are_optional() {
-    let mut d = Driver::new(BETAFLIGHT);
+    let mut d = Desk::new(BETAFLIGHT);
     d.stall_texts = true;
     d.usb.set_cable(true);
     d.init();
     d.run_for(400 * MS);
-    assert!(d.usb.configured());
-    assert_eq!(d.usb.identity().map(|i| i.product_name.as_str()), Some(""));
+    assert!(d.is_open());
+    assert_eq!(d.computer.devices().next().map(|(_, _, device)| device.name.as_str()), Some(""));
+}
+
+/// USB 2.0, 9.4.5: a halted endpoint answers with STALL until the halt is cleared, and begins again with DATA0.
+#[test]
+fn a_halted_endpoint_is_reported_until_it_is_cleared() {
+    let mut d = Desk::plugged_in(BETAFLIGHT);
+    d.send(b"odd"); // so that the toggles are not where they began
+    d.run_for(10 * MS);
+    assert_eq!(d.take(), b"odd");
+    d.modify(0x920, 0, 1 << 21);
+    d.modify(0xB20, 0, 1 << 21);
+    let now = d.now;
+    let device = d.driver.usb.at(now);
+    assert_eq!(usb::Transfer::input(0x81, 64, 64).poll(device), Some(Err(usb::Trouble::Stall)));
+    assert_eq!(usb::Transfer::output(1, vec![1]).poll(device), Some(Err(usb::Trouble::Stall)));
+    assert!(!device.is_halted(0x82) && !device.is_halted(3), "the others are fine");
+    // the firmware clears both when it is told to, and DATA0 is next
+    d.modify(0x920, 1 << 21, 1 << 28);
+    d.modify(0xB20, 1 << 21, 1 << 28);
+    d.clears_halts = true;
+    for endpoint in [0x81, 0x01] {
+        let setup = [0x02, 1, 0, 0, endpoint, 0, 0, 0];
+        assert_eq!(usb::control(&mut d.driver, "U1", setup, &[], 100 * MS), Ok(Vec::new()));
+    }
+    d.received.clear();
+    d.send(b"again");
+    d.run_for(10 * MS);
+    assert_eq!(d.take(), b"again");
+    assert_eq!(d.received, b"again");
+}
+
+/// Nobody asks for the answer any more, and then the same question comes again: the device hears it twice.
+#[test]
+fn a_question_that_was_given_up_is_asked_again() {
+    let mut d = Desk::plugged_in(BETAFLIGHT);
+    let count = |d: &Desk| d.requests.iter().filter(|request| request.1 == 0x0303).count();
+    let before = count(&d);
+    let setup = [0x80, 6, 3, 3, 9, 4, 255, 0];
+    assert_eq!(d.usb.control(setup, &[]), board::Control::Later);
+    d.driver.run_for(100 * MS);
+    assert_eq!(usb::control(&mut d.driver, "U1", setup, &[], 100 * MS).map(|text| text.len()), Ok(20));
+    assert_eq!(count(&d), before + 2);
 }
 
 #[test]
 fn the_host_keeps_trying_a_device_that_does_not_answer() {
-    let mut d = Driver::new(BETAFLIGHT);
+    let mut d = Desk::new(BETAFLIGHT);
     d.usb.set_cable(true);
     d.init();
     d.modify(0x008, 1, 0);
     d.run_for(3000 * MS);
-    assert!(!d.usb.configured());
+    assert!(!d.is_open());
     assert_eq!(d.requests.len(), 0);
     d.modify(0x008, 0, 1);
     d.run_for(3000 * MS);
-    assert!(d.usb.configured());
+    assert!(d.is_open());
 }
 
 #[test]
 fn a_core_reset_alone_makes_the_host_start_over() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
+    d.wr(0x010, 1);
+    assert_eq!(d.rd(0x038) >> 16 & 1, 1, "the pull-up is back at once");
+    d.run_for(MS);
+    assert!(!d.is_open());
     d.init();
-    assert!(!d.usb.configured());
     d.run_for(400 * MS);
-    assert!(d.usb.configured());
+    assert!(d.is_open());
 }
 
 #[test]
-fn a_reader_who_stops_reading_holds_the_device_back() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
-    let data = bytes(100_000);
+fn a_computer_that_does_not_look_holds_the_device_back() {
+    let mut d = Desk::plugged_in(BETAFLIGHT);
+    let data = bytes(10_000);
     d.outgoing.extend(&data);
+    d.driver.run_for(1000 * MS);
+    assert_eq!(d.outgoing.len(), data.len() - 64);
     d.run_for(1000 * MS);
-    assert!(d.outgoing.len() > 30_000);
-    let mut got = d.usb.host_take();
-    d.run_for(1000 * MS);
-    got.extend(d.usb.host_take());
-    assert_eq!(got, data);
+    assert_eq!(d.take(), data);
 }
 
+/// 19 packets of 64 bytes per frame is the limit of the bus. A firmware that gets one packet ready at a time gets one across
+/// each time the computer looks.
 #[test]
 fn bulk_data_moves_at_full_speed_rates() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
-    d.outgoing.extend(bytes(50_000));
-    d.run_for(50 * MS);
-    // 19 packets of 64 bytes per frame is the limit of the bus
-    let rate = d.usb.host_take().len() / 50;
-    assert!((600..=1216).contains(&rate), "{rate} bytes per ms");
+    let rate = |config| {
+        let mut d = Desk::plugged_in(config);
+        d.outgoing.extend(bytes(100_000));
+        d.run_for(50 * MS);
+        d.take().len() / 50
+    };
+    let (single, many) = (rate(BETAFLIGHT), rate(Config { tx_transfer: 512, ..BETAFLIGHT }));
+    assert!((480..=512).contains(&single), "{single} bytes per ms");
+    assert!((900..=1216).contains(&many), "{many} bytes per ms");
 }
 
 #[test]
 fn global_nak_and_endpoint_disable_report_back() {
-    let mut d = Driver::plugged_in(BETAFLIGHT);
+    let mut d = Desk::plugged_in(BETAFLIGHT);
     d.modify(0x018, 1 << 4, 0);
     d.wr(0x804, 1 << 9);
     assert_eq!(d.rd(0x014) & 1 << 7, 0);
@@ -721,29 +845,29 @@ fn global_nak_and_endpoint_disable_report_back() {
 
 #[test]
 fn vbus_sensing_needs_bus_power_on_its_pin() {
-    let mut d = Driver::new(Config { gccfg: 1 << 16 | 1 << 19, ..BETAFLIGHT });
+    let mut d = Desk::new(Config { gccfg: 1 << 16 | 1 << 19, ..BETAFLIGHT });
     d.usb.set_cable(true);
     d.init();
     d.run_for(500 * MS);
-    assert!(!d.usb.configured() && d.requests.is_empty());
+    assert!(!d.is_open() && d.requests.is_empty());
     assert_eq!(d.rd(0x000) & 1 << 19, 0, "no session");
 
     d.usb.set_vbus(true);
     d.run_for(400 * MS);
-    assert!(d.usb.configured());
+    assert!(d.is_open());
     assert_ne!(d.rd(0x000) & 1 << 19, 0, "BSVLD");
     assert_ne!(d.rd(0x014) & 1 << 30, 0, "SRQINT");
 
     d.usb.set_vbus(false);
     d.run_for(MS);
-    assert!(!d.usb.configured());
+    assert!(!d.is_open());
     assert_eq!(d.rd(0x004), 1 << 2, "SEDET");
 }
 
 #[test]
 fn a_fifo_layout_the_chip_cannot_hold_is_reported() {
     let faults = |rx_fifo, tx_fifo| {
-        let mut d = Driver::plugged_in(Config { rx_fifo, tx_fifo, ..BETAFLIGHT });
+        let mut d = Desk::plugged_in(Config { rx_fifo, tx_fifo, ..BETAFLIGHT });
         let mut found = Vec::new();
         for _ in 0..2 {
             d.outgoing.extend(b"hello");

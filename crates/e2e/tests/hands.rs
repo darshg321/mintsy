@@ -60,8 +60,12 @@ fn ultisense() {
     // the button at the enable pin holds the chip in reset, and it boots again afterwards
     let pressed = hands.part("press", "SW3");
     assert_eq!(pressed["while_pressed"]["processors"]["U1"]["is"]["state"], "held in reset", "{pressed}");
-    assert!(pressed["changed"]["printed"].to_string().contains("entry 0x"), "the ROM speaks: {pressed}");
+    assert!(pressed["after_release"]["printed"].to_string().contains("entry 0x"), "the ROM speaks: {pressed}");
     assert_eq!(hands.state("U1"), "running");
+    // that was a finger, not a mistake of the board
+    let about = hands.ask("findings", &json!({ "about": "U1" }));
+    let silent = |f: &Value| f["kind"] == "silent" && f["severity"] != "info";
+    assert!(!about["findings"].as_array().unwrap().iter().any(silent), "{about}");
 
     // BOOT held while RESET is pressed: the ROM waits for a download
     hands.part("hold", "SW2");
@@ -70,6 +74,14 @@ fn ultisense() {
     hands.part("release", "SW2");
     hands.part("press", "SW3");
     assert_eq!(hands.state("U1"), "running");
+
+    // the cell lasts as long as its charge allows at this rate: 1000 mAh, 60 % full
+    hands.part("unplug", "J1");
+    let power = hands.ask("consumption", &json!({}));
+    let (amps, hours) = (&power["supplies"][0]["amps"], &power["hours_of_battery_at_most"]["BAT1"]);
+    let expected = 0.6 / amps.as_f64().unwrap();
+    assert!((hours.as_f64().unwrap() / expected - 1.0).abs() < 0.05, "{expected}: {power}");
+    hands.part("plug", "J1");
 
     // on the battery alone it goes on, but no computer sees it
     hands.run(1.0);
@@ -108,7 +120,7 @@ fn mini_air() {
     let pressed = hands.part("press", "SW2");
     let (was, is) = moved(&pressed["while_pressed"]["volts"]["/BOOT0"]);
     assert!(was.as_f64().unwrap() < 0.3 && is.as_f64().unwrap() > 3.0, "{pressed}");
-    assert_eq!(pressed["changed"], "nothing");
+    assert_eq!(pressed["after_release"], "as before");
 
     // it flies on when the cable is pulled, and is dark without the battery too
     hands.part("unplug", "U9");

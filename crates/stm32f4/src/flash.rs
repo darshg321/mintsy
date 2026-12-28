@@ -161,6 +161,7 @@ impl Soc {
         let at = self.clock.cycles_at(self.ns() + time);
         self.events.set(slot::FLASH, at);
         self.skew += at - self.now;
+        self.is_stalled = true;
         self.run_events(mem, at);
     }
 

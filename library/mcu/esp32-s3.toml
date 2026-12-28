@@ -4,7 +4,7 @@ description = "Wi-Fi and Bluetooth chip: two cores at 240 MHz, 512 KB of RAM, QF
 manufacturer = "Espressif"
 parts = ["ESP32-S3", "ESP32-S3FN8", "ESP32-S3FH4R2", "ESP32-S3R2", "ESP32-S3R8"]
 status = "assumed"
-leaves_out = "Wi-Fi and Bluetooth, USB OTG, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors"
+leaves_out = "Wi-Fi and Bluetooth, USB OTG, camera and LCD interface, SD/MMC host, TWAI, ULP coprocessors, touch sensors, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals, of the flash and of the transmitter"
 model = "ESP32S3"
 
 [[datasheet]]
@@ -63,6 +63,9 @@ GPIO47 = ["IO47", "IO47/*", "GPIO47/*", "SPICLK_P"]
 GPIO48 = ["IO48", "IO48/*", "GPIO48/*", "SPICLK_N"]
 
 [rules]
+current_ma = { value = [[40, 13.2, 16.2, 18.7], [80, 22.0, 28.4, 33.1], [160, 27.6, 39.9, 49.6], [240, 32.9, 51.2, 66.2]], source = "table 5-9, typical with peripheral clocks off: MHz, then mA with both cores in WAITI, one and both running 32-bit instructions" }
+radio_ma = { value = 88, source = "table 5-7, receiving 802.11b/g/n HT20 with idle cores, peak" }
+sleep_ua = { value = [240, 8, 1], source = "table 5-10, typical: light sleep, deep sleep with RTC memory and peripherals, CHIP_PU low" }
 supply = { value = [3.0, 3.6], source = "table 5-2" }
 flash_mb = { value = 0, source = "table 1-1: none in the package" }
 psram_mb = { value = 0, source = "table 1-1: none in the package" }

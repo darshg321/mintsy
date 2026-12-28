@@ -5,8 +5,7 @@
 //! With a firmware file the board is only the supply, an 8 MHz crystal and an ICM-42688-P stand-in on the pads the
 //! Mini-Air uses. With a `board.toml` it is the real netlist with the real chip models. The ELF is optional and
 //! only names the addresses. `trace=U6` prints the first bytes on the wire to and from one chip,
-//! `fault="cut U2.1"` (repeatable) breaks the real board first, see DESIGN.md for the syntax, and
-//! `ask="get osd_displayport_device;save;status"` replaces the questions put to Betaflight's CLI at the end.
+//! `fault="cut U2.1"` (repeatable) breaks the real board first, see DESIGN.md for the syntax.
 use board::{BoardSpec, Ctx, Fabric, ModelFactory, Ns, Part, PartSpec, PinId, PinSpec, Processor, SpiTarget, TraceEvent};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -240,41 +239,6 @@ impl Wiretap {
     }
 }
 
-/// Type one command into Betaflight's CLI over USB and print the answer.
-fn ask(machine: &mut Machine, command: &str) -> Result<(), String> {
-    machine.otg().host_take();
-    machine.otg().host_send(format!("{command}\n").as_bytes());
-    let mut answer = Vec::new();
-    for _ in 0..60 {
-        machine.run_for(10_000_000)?;
-        answer.extend(machine.otg().host_take());
-    }
-    println!("--- {command}\n{}", String::from_utf8_lossy(&answer).replace('\r', ""));
-    Ok(())
-}
-
-/// Ask everything in `commands`. `save` restarts the firmware, so the CLI is opened again after it.
-fn interview(machine: &mut Machine, commands: &str, wiretap: &mut Wiretap) -> Result<(), String> {
-    ask(machine, "#")?;
-    for command in commands.split(';').map(str::trim) {
-        let resets = machine.resets();
-        ask(machine, command)?;
-        wiretap.listen(machine);
-        if machine.resets() != resets {
-            for _ in 0..60 {
-                machine.run_for(100_000_000)?;
-                if machine.otg().configured() {
-                    break;
-                }
-            }
-            machine.run_for(1_000_000_000)?;
-            wiretap.listen(machine);
-            ask(machine, "#")?;
-        }
-    }
-    Ok(())
-}
-
 fn main() -> Result<(), String> {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let first = Path::new(arguments.first().ok_or("usage: boot <firmware.hex | board.toml> [firmware.elf] [milliseconds]")?);
@@ -343,12 +307,6 @@ fn main() -> Result<(), String> {
     let wall = began.elapsed().as_secs_f64();
     let samples: u32 = seen.values().sum();
     println!("simulated {total} ms in {:.0} ms of wall time: {:.2}x real time", wall * 1000.0, total as f64 / 1000.0 / wall);
-    if machine.otg().configured() {
-        let questions = arguments.iter().find_map(|a| a.strip_prefix("ask="));
-        interview(&mut machine, questions.unwrap_or("status;tasks;flash_info"), &mut wiretap)?;
-    } else {
-        println!("USB is not configured, so the CLI cannot be asked: {:?}", machine.otg().identity());
-    }
     let mut profile: Vec<_> = seen.into_iter().collect();
     profile.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
     for (name, count) in profile.iter().take(25) {

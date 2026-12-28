@@ -368,6 +368,11 @@ impl Fabric {
             self.move_pin(pin, |core| core.drive(pin, volts, ohms));
         }
     }
+    /// Supply current that a processor draws at a pin, on top of what its other pins do.
+    pub fn load(&mut self, pin: PinId, amps: f64) {
+        self.core.load(pin, amps);
+        self.settle();
+    }
     pub fn release(&mut self, pin: PinId) {
         if !self.is_sending(pin, Drive::default()) {
             self.move_pin(pin, |core| core.release(pin));

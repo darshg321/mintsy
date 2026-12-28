@@ -1,10 +1,11 @@
 #!/bin/bash
-# Are the USB devices of a simulated board real for this computer? Run it after the commands of `boardsim usb setup`.
+# Are the USB devices of a simulated board real for this computer? Run it after the commands of `boardsim setup usb`.
 #
 #   tools/check-usb.sh BOARD [BITSTREAM]
 #
 # BOARD is what `boardsim run` takes. With a BITSTREAM the FPGA programmers iceyprog.py and iceprog are tried as well.
-# Nothing here needs root. Only devices on the virtual port are used: a real board that is plugged in is left alone.
+# Nothing here needs root. Only the devices of the board are used: a real one that is plugged in is left alone, and so is
+# another simulated one.
 board=$1 bitstream=$2
 [ -n "$board" ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
 boardsim=${BOARDSIM:-boardsim}
@@ -27,31 +28,38 @@ for id in /sys/bus/usb/devices/*/idVendor; do
 done
 
 [ -w "$hub/attach" ]; result "the virtual USB port can be used" $?
-[ $failed = 0 ] || { "$boardsim" usb setup; exit 1; }
+[ $failed = 0 ] || { "$boardsim" setup usb; exit 1; }
 
 "$boardsim" run "$board" --name check-usb > "$log" 2>&1 &
 simulation=$!
 until "$boardsim" --on check-usb usb connect >> "$log" 2>&1; do kill -0 $simulation 2>/dev/null || break; sleep 0.5; done
 trap 'kill $simulation 2>/dev/null; wait $simulation 2>/dev/null; rm -f "$log"' EXIT
 
+# the files in /dev that lead to the board, as the simulation says
+files() { "$boardsim" --on check-usb usb --json 2>/dev/null | grep -o '"/dev/[^"]*"' | tr -d '"' | sort -u; }
 # until the kernel has found what there is: nothing new for two seconds, thirty at most
 before='' quiet=0
 for _ in $(seq 60); do
-  now=$(find "$hub"/usb*/ -mindepth 2 \( -name idVendor -o -name 'tty[AU]*' \) 2>/dev/null | sort)
+  now=$(files)
   if [ -n "$now" ] && [ "$now" = "$before" ]; then quiet=$((quiet + 1)); else quiet=0; fi
   before=$now
   [ $quiet -ge 4 ] && break
   kill -0 $simulation 2>/dev/null || break
   sleep 0.5
 done
-devices=$(find "$hub"/usb*/ -mindepth 2 -name idVendor -printf '%h\n' 2>/dev/null | sort)
+devices=$(for file in $(echo "$before" | grep /dev/bus/usb/); do
+  bus=$(basename "$(dirname "$file")")
+  for device in $(find "$hub"/usb*/ -mindepth 2 -name devnum -printf '%h\n'); do
+    [ "$(cat "$device/busnum") $(cat "$device/devnum")" = "$((10#$bus)) $((10#${file##*/}))" ] && echo "$device"
+  done
+done)
 [ -n "$devices" ]; result "the kernel finds a device" $? "$(cat "$log")"
 for device in $devices; do
   id=$(cat "$device/idVendor"):$(cat "$device/idProduct")
   lsusb -d "$id" > /dev/null 2>&1; result "lsusb shows $id" $? "$(lsusb -d "$id" 2>&1)"
 done
 
-ports=$(find "$hub"/usb*/ -name 'tty[AU]*[0-9]' -path '*/tty*' -printf '%f\n' 2>/dev/null | sort -u)
+ports=$(echo "$before" | sed -n 's|^/dev/\(tty.*\)|\1|p')
 [ -n "$ports" ]; result "there are serial ports" $? "$ports"
 for port in $ports; do
   text=$(timeout 20 "$python" - "/dev/$port" 2>&1 << 'END'
@@ -94,7 +102,7 @@ fi
 
 kill $simulation; wait $simulation 2>/dev/null
 for _ in $(seq 20); do
-  left=$(find "$hub"/usb*/ -mindepth 2 -name idVendor 2>/dev/null)
+  left=$(for device in $devices; do [ -e "$device/idVendor" ] && echo "$device"; done)
   [ -z "$left" ] && break
   sleep 0.25
 done

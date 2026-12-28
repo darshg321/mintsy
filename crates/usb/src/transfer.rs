@@ -85,7 +85,10 @@ impl Transfer {
                 if *sent == data.len() && std::mem::take(ends) {
                     device.bulk_out(*endpoint, &[]);
                 }
-                (*sent == data.len()).then(|| Ok(Vec::new()))
+                if *sent == data.len() {
+                    return Some(Ok(Vec::new()));
+                }
+                device.is_halted(*endpoint).then_some(Err(Trouble::Stall))
             }
             Self::In { endpoint, packet, limit, data } => {
                 while let Some(packets) = device.bulk_in(*endpoint, *limit - data.len()) {
@@ -95,7 +98,7 @@ impl Transfer {
                         return Some(Ok(std::mem::take(data)));
                     }
                 }
-                None
+                device.is_halted(*endpoint).then_some(Err(Trouble::Stall))
             }
         }
     }

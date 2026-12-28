@@ -39,8 +39,9 @@ const SIGNS: [(&str, &str, &str); 14] = [
 struct Line {
     text: String,
     outlet: Outlet,
-    /// Has come from the other outlet too.
-    twice: bool,
+    times: u32,
+    /// How many of them have come from the other outlet too.
+    twice: u32,
 }
 
 #[derive(Debug, Default)]
@@ -55,8 +56,11 @@ pub(crate) struct Console {
 }
 
 impl Console {
-    pub fn lines(&self) -> impl Iterator<Item = &str> {
-        self.lines.iter().map(|line| line.text.as_str())
+    /// A line that came several times in a row has its count behind it.
+    pub fn lines(&self) -> impl Iterator<Item = String> {
+        self.lines
+            .iter()
+            .map(|Line { text, times, .. }| if *times > 1 { format!("{text} ({times} times)") } else { text.clone() })
     }
     pub fn keep_all(&mut self) {
         self.record.get_or_insert_default();
@@ -88,15 +92,19 @@ impl Soc {
             return;
         }
         // the ROM and the bootloader print on both outlets, one faster than the other
-        let same = |l: &&mut Line| l.outlet != outlet && !l.twice && l.text == line;
+        let same = |l: &&mut Line| l.outlet != outlet && l.twice < l.times && l.text == line;
         if let Some(before) = self.console.lines.iter_mut().find(same) {
-            before.twice = true;
+            before.twice += 1;
+            return;
+        }
+        if let Some(last) = self.console.lines.back_mut().filter(|last| last.outlet == outlet && last.text == line) {
+            last.times += 1;
             return;
         }
         if self.console.lines.len() == LINES {
             self.console.lines.pop_front();
         }
-        self.console.lines.push_back(Line { text: line.to_owned(), outlet, twice: false });
+        self.console.lines.push_back(Line { text: line.to_owned(), outlet, times: 1, twice: 0 });
         // "E (123) boot: No bootable app ..." names an error; an information about the partition table does not
         let Some((_, code, what)) = SIGNS.iter().find(|(sign, ..)| line.contains(sign)) else { return };
         if line.starts_with("I (") || line.contains("\u{1b}[0;32m") {
@@ -137,6 +145,6 @@ mod tests {
         for (outlet, text) in both {
             text.bytes().for_each(|byte| soc.print(outlet, byte));
         }
-        assert_eq!(soc.console.lines().collect::<Vec<_>>(), ["a", "b", "c", "c"]);
+        assert_eq!(soc.console.lines().collect::<Vec<_>>(), ["a", "b", "c (2 times)"]);
     }
 }

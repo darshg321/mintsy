@@ -119,7 +119,11 @@ impl Before {
             return Answer::Now(result.into());
         };
         Wait::until(world.now() + self.react, move |world| {
-            result.insert("changed".into(), moment.changes(world, &self.near));
+            let changes = moment.changes(world, &self.near);
+            // after a press the question is whether everything is as it was
+            let (key, nothing) =
+                if result.contains_key("while_pressed") { ("after_release", "as before") } else { ("changed", "nothing") };
+            result.insert(key.into(), if changes == "nothing" { json!(nothing) } else { changes });
             result.insert("time".into(), seconds(world.now()).into());
             Ok(result.into())
         })
@@ -144,12 +148,12 @@ pub fn press(world: &mut World, args: &Args) -> Result {
     let near = vec![part.clone()];
     let pressing = Moment::now(world, &near);
     let before = Before::new(world, near.clone(), args)?;
-    world.board().set(&part, "closed", &json!(true))?;
+    world.push(&part, true)?;
     let let_go = move |world: &mut World| {
         let while_pressed = pressing.changes(world, &near);
         // a press that `hold` turned into a longer one goes on
         if !world.settings.get(&(part.clone(), "closed".into())).is_some_and(|held| *held == true) {
-            world.board().set(&part, "closed", &json!(false))?;
+            world.push(&part, false)?;
         }
         let result = json!({ "pressed": part, "ms": time as f64 / 1e6, "while_pressed": while_pressed });
         Ok(before.answer(world, table(result)))
@@ -166,7 +170,8 @@ pub fn release(world: &mut World, args: &Args) -> Result {
 fn move_button(world: &mut World, args: &Args, down: bool) -> Result {
     let (part, _) = wanted(world, args, "button", |grip| grip == Grip::Button)?;
     let before = Before::new(world, vec![part.clone()], args)?;
-    world.set(&part, "closed", json!(down))?;
+    world.push(&part, down)?;
+    world.set(&part, "closed", json!(down))?; // so that it is still held after a restart
     let result = json!({ "button": part, "held": down });
     Ok(before.answer(world, table(result)))
 }

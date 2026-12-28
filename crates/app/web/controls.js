@@ -1,7 +1,9 @@
 // Controls for the settings that parts offer: a button, a slider, three numbers, a colour or a line of text each.
+import { act, h } from "/dom.js";
+import { live } from "/live.js";
 import { digits, fromHex, sliderScale, toHex } from "/model.js";
 
-export function makeControls({ h, act, live }, groups) {
+export function makeControls(groups) {
   const refreshers = [];
 
   // One request at a time per control; the newest value wins.

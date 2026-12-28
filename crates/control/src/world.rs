@@ -7,8 +7,9 @@ use machine::Machine;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use std::time::{Duration, Instant};
 use usb::Computer;
-use usb::vhci::{Cables, Hub};
+use usb::vhci::{Cables, Connection, Hub};
 
 /// Which board, and what is different from its file.
 #[derive(Debug, Clone, Default)]
@@ -21,8 +22,13 @@ pub struct Plan {
 
 /// Longest stretch between two looks at the outside world. Short enough for a responsive serial port.
 const SLICE: Ns = 5_000_000;
+const USB_SLICE: Ns = 1_000_000;
 /// How often the computer looks after its devices while no program uses one of them.
 const IDLE_LOOK: Ns = 1_000_000;
+/// The USB devices are taken for unused by this computer when nothing has happened for this long.
+const USB_REST: Ns = 20_000_000;
+/// How often to look which serial ports they have become. It reads a dozen small files.
+const FILES_EVERY: Duration = Duration::from_millis(200);
 /// How long supplies stay off in a power cycle: long enough for every rail and chip to notice.
 const POWER_OFF: Ns = 100_000_000;
 /// Plugs that supply the board.
@@ -35,6 +41,13 @@ pub struct World {
     pub computer: Computer,
     /// USB cables to the computer this program runs on. While they are there `computer` leaves the devices alone.
     pub cables: Option<Cables>,
+    /// Why there are none although somebody wanted them.
+    pub unconnected: Option<String>,
+    /// Serial ports that the cables have become, with their parts, and when they were last looked for.
+    files: Vec<(String, PathBuf)>,
+    looked: Instant,
+    /// The kernel or a chip had something to say at this time.
+    last_use: Ns,
     pub terminals: Terminals,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
@@ -46,6 +59,8 @@ pub struct World {
     next_probe: u64,
     /// How each processor got its program at last, also when it has none now.
     pub ways: Vec<Program>,
+    /// Which button was down, from and to.
+    presses: Vec<(String, Ns, Ns)>,
     /// Something that supplies the board was in at some time since it was switched on.
     had_supply: bool,
     /// Why no program runs any more.
@@ -71,12 +86,17 @@ impl World {
             machine,
             computer,
             cables: None,
+            unconnected: None,
+            files: Vec::new(),
+            looked: Instant::now(),
+            last_use: 0,
             terminals: Terminals::default(),
             settings: BTreeMap::new(),
             plugged: BTreeMap::new(),
             due: Vec::new(),
             probes: BTreeMap::new(),
             next_probe: 0,
+            presses: Vec::new(),
             had_supply: false,
             trouble: None,
             generation: 1,
@@ -87,11 +107,13 @@ impl World {
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
         let Built { loaded, ways, machine, computer } = build(&plan, true)?;
         (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
+        self.last_use = 0;
         if self.cables.take().is_some() {
-            self.connect()?; // to the devices of the new board
+            self.connect_if_possible(); // the devices of the new board
         }
         self.due.clear();
         self.probes.clear();
+        self.presses.clear();
         self.terminals.restart();
         (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
@@ -116,18 +138,20 @@ impl World {
     pub fn advance(&mut self, most: Ns) -> Ns {
         let start = self.now();
         self.had_supply = self.had_supply || self.has_supply();
-        let mut end = start + most.min(SLICE);
+        // a program on this computer waits for each answer, so with cables the slices are shorter
+        let mut end = start + most.min(if self.cables.is_some() { USB_SLICE } else { SLICE });
         end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
         while self.now() < end {
             let is_used = |port: &usb::Port| port.open && port.device.is_some();
-            let is_busy = self.cables.is_some() || self.computer.ports().iter().any(is_used);
+            let is_used = self.computer.ports().iter().any(is_used);
+            let is_busy = is_used || self.cables.is_some() && self.now() < self.last_use + USB_REST;
             let step = if is_busy { usb::FRAME } else { IDLE_LOOK };
             // a processor that locked up does not stop the rest of the board
             self.trouble = self.machine.run_for(step.min(end - self.now())).err();
-            match &mut self.cables {
-                Some(cables) => _ = cables.poll(&mut self.machine),
-                None => self.computer.poll(&mut self.machine),
+            self.computer.poll(&mut self.machine);
+            if self.cables.as_mut().is_some_and(|cables| cables.poll(&mut self.machine)) {
+                self.last_use = self.now();
             }
         }
         let now = self.now();
@@ -136,7 +160,7 @@ impl World {
         for (_, part, key, value) in due {
             let _ = self.machine.board().set(&part, &key, &value);
         }
-        self.terminals.collect(&mut self.computer);
+        self.collect();
         if !self.probes.is_empty() {
             let events = self.machine.board().take_trace();
             for probe in self.probes.values_mut() {
@@ -146,11 +170,72 @@ impl World {
         now - start
     }
 
+    /// While no time passes the devices still have to answer this computer: whoever opens or closes a port of a paused board
+    /// would otherwise wait in the kernel, where nothing can end it.
+    pub fn attend(&mut self) {
+        if let Some(cables) = &mut self.cables {
+            cables.poll(&mut self.machine);
+            self.collect();
+        }
+    }
+
+    /// Fetches what the serial ports got.
+    pub fn collect(&mut self) {
+        if let Some(cables) = &self.cables
+            && self.looked.elapsed() >= FILES_EVERY
+        {
+            self.looked = Instant::now();
+            let ports = |c: Connection| {
+                let is_port = |path: &PathBuf| path.to_str().is_some_and(|path| path.starts_with("/dev/tty"));
+                c.files.into_iter().filter(is_port).map(move |path| (c.reference.clone(), path))
+            };
+            self.files = cables.connections().into_iter().filter(|c| c.plugged).flat_map(ports).collect();
+        }
+        self.terminals.collect(&mut self.computer, &self.files);
+    }
+
     /// Plugs the USB devices of the board into this computer. Needs the setup that `setup usb` describes.
     pub fn connect(&mut self) -> Result<(), String> {
+        if self.cables.is_some() {
+            return Ok(());
+        }
         let hub = Hub::open()?;
-        let references: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
-        self.cables = Some(Cables::new(hub, &mut self.machine, references.iter().map(String::as_str)));
+        let all: Vec<String> = self.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
+        let cables = Cables::new(hub, &mut self.machine, all.iter().map(String::as_str));
+        let taken: Vec<String> = cables.connections().into_iter().map(|connection| connection.reference).collect();
+        if taken.is_empty() {
+            return Err("this board has no USB device that can be plugged into this computer".into());
+        }
+        // a chip that is only simulated as a serial port stays with the simulated computer
+        let others = all.iter().filter(|part| !taken.contains(part)).map(String::as_str);
+        self.computer = Computer::new(&mut self.machine, others);
+        let program = std::env::current_exe().map_err(|error| format!("this program: {error}"))?;
+        (self.cables, self.unconnected) = (Some(cables), None);
+        self.terminals = Terminals::with(program);
+        Ok(())
+    }
+    /// The same, or a word about why not in `unconnected`.
+    pub fn connect_if_possible(&mut self) {
+        self.unconnected = self.connect().err();
+    }
+    /// Pulls them out of this computer. The simulated one gets them.
+    pub fn disconnect(&mut self) {
+        if self.cables.take().is_some() {
+            let all = self.loaded.spec.parts.iter().map(|part| part.reference.as_str());
+            self.computer = Computer::new(&mut self.machine, all);
+            (self.files, self.terminals) = (Vec::new(), Terminals::default());
+        }
+    }
+
+    /// Closes or opens a push button.
+    pub fn push(&mut self, part: &str, down: bool) -> Result<(), String> {
+        self.machine.board().set(part, "closed", &json!(down))?;
+        let now = self.now();
+        if down {
+            self.presses.push((part.to_owned(), now, Ns::MAX));
+        } else if let Some((.., end)) = self.presses.iter_mut().rfind(|(button, ..)| button == part) {
+            *end = now;
+        }
         Ok(())
     }
 
@@ -290,9 +375,17 @@ impl World {
         if !self.had_supply && !self.has_supply() {
             blame_missing_supply(&mut all);
         }
+        // a chip that somebody holds in reset is silent, but nothing is wrong with it
+        let by_hand = |at: Ns| self.presses.iter().any(|(_, from, to)| (*from..=*to).contains(&at));
+        let runs = |part: &String| self.loaded.spec.processors.contains(part);
+        for finding in &mut all {
+            if finding.kind == Kind::Silent && by_hand(finding.first_ns) && finding.parts.iter().all(runs) {
+                finding.severity = Severity::Info;
+            }
+        }
         sorted(&all)
     }
-    fn has_supply(&mut self) -> bool {
+    pub fn has_supply(&mut self) -> bool {
         self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
     }
     pub fn count(&mut self, severity: Severity) -> usize {

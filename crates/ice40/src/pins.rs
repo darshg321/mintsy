@@ -182,10 +182,25 @@ impl Pins {
     pub fn port_level(&self, port: Port) -> Level {
         self.ports[port as usize].map_or(Level::Floating, |pad| self.pads[pad].level)
     }
+    /// What an input makes of a voltage between low and high. The data sheet leaves that open, but the buffer does choose, near
+    /// the middle of its limits (0.8 V and 2.0 V at 3.3 V, table 4.13). A wire that two outputs fight over ends up there. One
+    /// that really floats has no voltage and stays undecided.
+    pub fn decide(&self, board: &Fabric, place: usize, level: Level) -> Level {
+        if level != Level::Floating {
+            return level;
+        }
+        let pad = &self.pads[place];
+        let middle = (self.volts[pad.bank] / 2.0).min(1.4);
+        match board.volts(pad.pin) {
+            Some(volts) if volts > middle => Level::High,
+            Some(_) => Level::Low,
+            None => Level::Floating,
+        }
+    }
     /// The present levels, whatever is still on its way as an event.
     pub fn refresh(&mut self, board: &Fabric) {
-        for pad in &mut self.pads {
-            pad.level = board.level(pad.pin);
+        for place in 0..self.pads.len() {
+            self.pads[place].level = self.decide(board, place, board.level(self.pads[place].pin));
         }
     }
     /// The number that the `CBSEL` pins spell, `None` when this chip is not known to have them.

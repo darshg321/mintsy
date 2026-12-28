@@ -1,5 +1,6 @@
 //! The three ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
-use crate::page::{Site, serve};
+use crate::files::Shelf;
+use crate::page::{FILES, Site, serve};
 use crate::{cli, mcp};
 use control::{Desk, Keep};
 use serde_json::{Map, Value, json};
@@ -108,6 +109,11 @@ fn an_agents_journey() {
         (&missing[0]["parts"], &missing[0]["value"], missing.as_array().unwrap().len()),
         (&json!(["U3"]), &json!("XY1234"), 1)
     );
+    let next = board["next"].as_array().unwrap();
+    assert!(
+        next[0].as_str().unwrap().contains("does not have U3") && next[1].as_str().unwrap().contains("`program`"),
+        "{next:?}"
+    );
     // its USB socket has a cable without anybody saying so; pulled out, nothing supplies the board
     assert_eq!(board["processors"]["U1"]["state"], "starting");
     let controls = agent.must("controls", &json!({}));
@@ -160,7 +166,7 @@ fn an_agents_journey() {
     let scope = json!({ "nets": ["/BUTTON"], "seconds": 0.02, "samples": 20, "full": true });
     let pressed = agent.must("press", &json!({ "part": "SW1", "ms": 20 }));
     assert!(pressed["while_pressed"]["volts"]["/BUTTON"]["is"].as_f64().unwrap() < 0.01, "{pressed}");
-    assert_eq!(pressed["changed"], "nothing");
+    assert_eq!(pressed["after_release"], "as before");
     agent.must("hold", &json!({ "part": "SW1" }));
     assert!(agent.must("scope", &scope)["nets"][0]["highest"].as_f64().unwrap() < 0.01);
     // no time passes for somebody who does not want to wait, so there is nothing to tell either
@@ -171,6 +177,26 @@ fn an_agents_journey() {
     assert!(agent.tool("switch", &json!({ "part": "SW1" })).unwrap_err().contains("push button"));
     assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
     assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
+
+    // where the power goes: what the cable delivers is what the parts take, here 33 mA through the button
+    agent.must("fault", &json!({ "fault": "value R2 100" }));
+    agent.must("hold", &json!({ "part": "SW1" }));
+    let power = agent.must("consumption", &json!({ "full": true }));
+    let (supply, taken) = (&power["supplies"][0], power["watts_in_all_parts"].as_f64().unwrap());
+    assert_eq!(supply["part"], "PC1");
+    let wanted = 5.0 * 0.033; // from 5 V, whatever the regulator turns into heat
+    assert!((supply["watts"].as_f64().unwrap() / wanted - 1.0).abs() < 0.1, "{power}");
+    assert!((supply["watts"].as_f64().unwrap() - taken).abs() < 0.02 * taken + 1e-4, "{power}");
+    let regulator = agent.must("measure", &json!({ "at": "U2" }));
+    assert!(regulator["watts"].as_f64().unwrap() > 0.0 && regulator["celsius"].as_f64().unwrap() >= 25.0, "{regulator}");
+    let pin = agent.must("measure", &json!({ "at": "U2.OUT" }));
+    assert!(pin["amps"].as_f64().unwrap() < 0.0 && pin["volts"].as_f64().unwrap() > 3.2, "current comes out of it: {pin}");
+    assert!(agent.tool("measure", &json!({ "at": "U2", "against": "GND" })).unwrap_err().contains("U2.1"));
+    // nobody knows what the processor takes, and that is said instead of shown as nothing
+    assert!(power["not_counted"].as_str().unwrap().contains("U1"), "{power}");
+    assert!(agent.must("measure", &json!({ "at": "U1" }))["note"].as_str().unwrap().contains("no figure"));
+    agent.must("release", &json!({ "part": "SW1" }));
+    agent.must("repair", &json!({}));
 
     // it breaks something, reads what is wrong with which net, and repairs it
     let broken = agent.must("fault", &json!({ "fault": "short +3V3 GND" }));
@@ -191,6 +217,28 @@ fn an_agents_journey() {
     let own = |session: &Value| ["test-", "demo"].iter().any(|start| session["name"].as_str().unwrap().starts_with(start));
     assert!(left["sessions"].as_array().unwrap().iter().all(own), "{left}");
     assert!(left["sessions"].as_array().unwrap().iter().all(|session| session["name"] != board["name"]), "{left}");
+}
+
+/// Somebody else's board must not feel what was meant for one that has been switched off.
+#[test]
+fn a_board_that_is_off_is_not_replaced_by_another() {
+    let demo = Demo::new("gone");
+    let load = |agent: &mut Agent, name: &str| {
+        agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true, "name": name }))
+    };
+    let (mut mine, mut other) = (Agent::new(), Agent::new());
+    load(&mut mine, "test-gone-mine");
+    load(&mut other, "test-gone-other");
+    mine.must("stop", &json!({}));
+    for (tool, given) in [("stop", json!({})), ("press", json!({ "part": "SW1" })), ("state", json!({}))] {
+        let error = mine.tool(tool, &given).unwrap_err();
+        assert!(error.contains("test-gone-mine has been switched off") && error.contains("`use`"), "{tool}: {error}");
+    }
+    assert_eq!(other.must("state", &json!({}))["time"], 0.0, "nobody has touched it");
+    // on purpose it goes
+    mine.must("use", &json!({ "name": "test-gone-other" }));
+    mine.must("press", &json!({ "part": "SW1", "ms": 1, "react": 0 }));
+    other.must("stop", &json!({}));
 }
 
 // ---- the page --------------------------------------------------------------------------------------------------
@@ -214,7 +262,7 @@ impl Bench {
         desk.call("load", given.as_object().unwrap().clone()).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let page = listener.local_addr().unwrap();
-        let site = Arc::new(Site { desk: desk.clone(), artwork: Mutex::default() });
+        let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default(), shelf: Shelf::new(demo.0.join("state")) });
         std::thread::spawn(move || serve(&listener, &site));
         Self { page, desk, _demo: demo }
     }
@@ -287,10 +335,34 @@ fn the_page_has_its_data_and_carries_commands() {
     assert!(bench.call("measure", &json!({ "at": "VBUS" })).unwrap()["volts"].as_f64().unwrap() > 4.5);
     assert!(bench.call("dance", &json!({})).unwrap_err().contains("no command dance"));
 
+    // without a board file there is no drawing, and the page makes one of the schematic
+    assert_eq!(bench.get("/drawing.json").0, 404);
+    let start = bench.json("/start.json");
+    assert!(start["boards"].is_array() && start["running"].as_array().unwrap().iter().any(|session| session["here"] == true));
+    let folder = format!("{}/", env!("CARGO_MANIFEST_DIR"));
+    let found = bench.json(&format!("/files.json?in={folder}"));
+    assert!(found.as_array().unwrap().contains(&json!(format!("{folder}web/"))));
+
     // what somebody else's page must not do: press buttons here, or pass for this one under a name of its own
     let foreign = format!("Host: {}\r\nOrigin: https://example.com\r\n", bench.page);
     assert_eq!(bench.ask("POST /api/pause", &foreign, "{}").0, 403);
+    assert_eq!(bench.ask("POST /drop?name=1&path=a.kicad_pcb", &foreign, "x").0, 403);
     assert_eq!(bench.ask("GET /board.json", "Host: evil.example.com\r\n", "").0, 403);
+}
+
+/// Every file of the page is part of the program, and together they stay small.
+#[test]
+fn the_page_is_whole_and_small() {
+    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+    for entry in std::fs::read_dir(web).unwrap().map(Result::unwrap).filter(|entry| entry.path().is_file()) {
+        let name = entry.file_name().into_string().unwrap();
+        let served = if name == "index.html" { "/".to_owned() } else { format!("/{name}") };
+        assert!(FILES.iter().any(|(path, ..)| *path == served), "{name} is not served");
+    }
+    let size: usize = FILES.iter().map(|(.., text)| text.len()).sum();
+    assert!(size < 160_000, "{size} bytes");
+    let strange = |text: &str| text.replace("http://www.w3.org/2000/svg", "").contains("//cdn") || text.contains("@import");
+    assert!(FILES.iter().all(|(.., text)| !strange(text)), "it needs nothing from elsewhere");
 }
 
 #[test]
@@ -310,9 +382,10 @@ fn events_send_everything_once_and_then_changes() {
     assert!(second["ns"].as_u64() > first["ns"].as_u64());
     assert!(second["parts"]["R3"].is_null() && second["findings"].is_null(), "unchanged");
     // built again: everything once more
-    let (now, given) = (second["board"].clone(), json!({ "fault": "remove R1" }));
+    assert!(second["board"].is_null() && second["volts"].as_array().is_none_or(|volts| volts.len() < nets / 2), "{second}");
+    let given = json!({ "fault": "remove R1" });
     bench.call("fault", &given).unwrap();
-    let again = std::iter::repeat_with(next).find(|update| update["board"] != now).unwrap();
+    let again = std::iter::repeat_with(next).find(|update| update["board"].is_string()).unwrap();
     assert!(again["parts"]["U2"].is_object() && again["parts"]["R1"].is_null());
 }
 
@@ -327,11 +400,15 @@ fn the_page_runs() {
     };
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     let bench = Bench::new("runs");
-    for (script, argument) in
-        [("test/model.mjs", web.join("model.js").into_os_string()), ("test/page.mjs", format!("http://{}", bench.page).into())]
-    {
-        let run = std::process::Command::new(&node).arg(web.join(script)).arg(argument).output().unwrap();
+    let page = || format!("http://{}", bench.page).into();
+    let runs: [(&str, Vec<std::ffi::OsString>); 3] = [
+        ("test/model.mjs", vec![web.join("model.js").into()]),
+        ("test/run.mjs", vec![page(), "phone".into()]),
+        ("test/run.mjs", vec![page()]), // switches the board off at the end
+    ];
+    for (script, arguments) in runs {
+        let run = std::process::Command::new(&node).arg(web.join(script)).args(&arguments).output().unwrap();
         let printed = [run.stdout, run.stderr].concat();
-        assert!(run.status.success(), "{script}: {}", String::from_utf8_lossy(&printed));
+        assert!(run.status.success(), "{script} {arguments:?}: {}", String::from_utf8_lossy(&printed));
     }
 }

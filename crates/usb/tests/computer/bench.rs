@@ -102,6 +102,9 @@ struct VirtualPort {
     echo: VecDeque<u8>,
     baud: u32,
     lines: u16,
+    /// Its program hangs: it stays plugged in and refuses everything.
+    hangs: bool,
+    is_out: bool,
 }
 impl VirtualPort {
     fn descriptor(kind: u8, index: u8) -> Option<Vec<u8>> {
@@ -135,19 +138,26 @@ impl Part for VirtualPort {
     fn on_timer(&mut self, _ctx: &mut Ctx, _token: u32) {
         self.answer = true;
     }
+    fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
+        match key {
+            "hangs" => self.hangs = value == true,
+            _ => self.is_out = value == false,
+        }
+        Ok(())
+    }
     fn describe(&self) -> Value {
         json!({ "baud": self.baud, "lines": self.lines })
     }
 }
 impl UsbFunction for VirtualPort {
     fn attached(&self) -> bool {
-        true
+        !self.is_out
     }
     fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
         if self.asked != Some(setup) {
             (self.asked, self.answer) = (Some(setup), false);
         }
-        if !self.answer {
+        if !self.answer || self.hangs {
             return Control::Later;
         }
         (self.asked, self.answer) = (None, false);
@@ -170,14 +180,14 @@ impl UsbFunction for VirtualPort {
         }
     }
     fn bulk_out(&mut self, _endpoint: u8, data: &[u8]) -> usize {
-        let taken = data.len().min(64);
+        let taken = if self.hangs { 0 } else { data.len().min(64) };
         self.echo.extend(data[..taken].to_ascii_uppercase());
         taken
     }
     fn bulk_in(&mut self, endpoint: u8, limit: usize) -> Option<Vec<u8>> {
         // the other one tells about modem lines, of which this device has none
         let count = self.echo.len().min(limit).min(64);
-        (count > 0 && endpoint == 0x81).then(|| self.echo.drain(..count).collect())
+        (count > 0 && endpoint == 0x81 && !self.hangs).then(|| self.echo.drain(..count).collect())
     }
 }
 

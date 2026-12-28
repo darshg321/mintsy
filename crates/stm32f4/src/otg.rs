@@ -1,26 +1,26 @@
-//! USB `OTG_FS`: the STM32F405 device controller, plugged into a virtual PC.
+//! USB `OTG_FS`: the device controller of the STM32F405.
 //!
-//! `otg_device.rs` is the register file firmware talks to. `otg_host.rs` is the PC at the other end of the cable: it
-//! enumerates whatever the firmware describes and exposes its serial port as a byte stream. This file ties the two
-//! to virtual time. Nothing here runs unless the firmware touches a register or `next_event` falls due.
+//! `otg_device.rs` is the register file that firmware talks to, `otg_wire.rs` the bus to a computer. The computer itself is
+//! somewhere else: it uses the chip as a `UsbFunction`, whether it is this program or the kernel of a real one. This file
+//! ties them to virtual time. Nothing here runs unless the firmware touches a register, a computer wants something or
+//! `next_event` falls due.
 #[path = "otg_device.rs"]
 mod device;
 #[path = "otg_fifo.rs"]
 mod fifo;
-#[path = "otg_host.rs"]
-mod host;
 #[cfg(test)]
 #[path = "otg_tests.rs"]
 mod tests;
+#[path = "otg_wire.rs"]
+mod wire;
 
-use board::Ns;
+use board::{Control, Ns, UsbFunction};
 use device::Device;
-use host::Host;
-pub use host::Identity;
+use wire::Wire;
 
 pub struct OtgFs {
     device: Device,
-    host: Host,
+    wire: Wire,
     /// Latest time the simulation told us about.
     now: Ns,
     next: Option<Ns>,
@@ -34,13 +34,13 @@ impl Default for OtgFs {
 
 impl OtgFs {
     pub fn new() -> Self {
-        Self { device: Device::new(), host: Host::new(), now: 0, next: None }
+        Self { device: Device::new(), wire: Wire::new(), now: 0, next: None }
     }
 
-    /// Chip reset or RCC peripheral reset. The pull-up goes away, so the PC sees the device leave.
+    /// Chip reset or RCC peripheral reset. The pull-up goes away, so the computer sees the device leave.
     pub fn reset(&mut self) {
         self.device.reset();
-        self.host.lose_device();
+        self.wire.lose_device();
         self.next = None;
     }
 
@@ -49,7 +49,7 @@ impl OtgFs {
         self.now = now;
         let value = self.device.read(offset, now);
         if Device::read_has_effect(offset) {
-            self.settle(now);
+            self.settle();
         }
         value
     }
@@ -57,11 +57,11 @@ impl OtgFs {
     pub fn write(&mut self, offset: u32, value: u32, now: Ns) {
         self.now = now;
         self.device.write(offset, value, now);
-        self.settle(now);
+        self.settle();
     }
 
-    /// When to call `tick` next. May lie in the past after `set_cable`, `host_send` or `host_take`, which do not know
-    /// the time: call `tick` as soon as possible then.
+    /// When to call `tick` next. May lie in the past after `set_cable` and `set_vbus`, which do not know the time: call
+    /// `tick` as soon as possible then.
     pub fn next_event(&self) -> Option<Ns> {
         self.next
     }
@@ -69,8 +69,8 @@ impl OtgFs {
     pub fn tick(&mut self, now: Ns) {
         self.now = now;
         self.device.tick(now);
-        self.host.tick(now, &mut self.device);
-        self.settle(now);
+        self.wire.tick(now, &mut self.device);
+        self.settle();
     }
 
     /// Level of the `OTG_FS` global interrupt, IRQ 67.
@@ -78,9 +78,9 @@ impl OtgFs {
         self.device.irq()
     }
 
-    /// D+/D- reach a PC and VBUS is up.
+    /// D+/D- reach a computer and VBUS is up.
     pub fn set_cable(&mut self, connected: bool) {
-        if self.host.set_cable(connected) {
+        if self.wire.set_cable(connected) {
             self.wake();
         }
     }
@@ -99,43 +99,51 @@ impl OtgFs {
         self.device.take_fault()
     }
 
-    /// Bytes written to the virtual serial port. They wait here until the device accepts them, also while the
-    /// firmware reboots or the cable is out.
-    pub fn host_send(&mut self, data: &[u8]) {
-        if !data.is_empty() {
-            self.host.send(data);
-            self.wake();
-        }
+    /// A computer has chosen a configuration.
+    pub fn is_configured(&self) -> bool {
+        self.wire.is_configured()
     }
 
-    /// Everything the serial port received since the last call.
-    pub fn host_take(&mut self) -> Vec<u8> {
-        let (data, was_full) = self.host.take();
-        if was_full {
-            self.wake();
-        }
-        data
-    }
-
-    /// The PC has enumerated the device and opened its serial port.
-    pub fn configured(&self) -> bool {
-        self.host.is_open()
-    }
-
-    /// What the device calls itself, once the PC has read its descriptors.
-    pub fn identity(&self) -> Option<&Identity> {
-        self.host.identity()
+    /// The port for a computer that looks at it at this time. Afterwards `next_event` and `irq` may have changed.
+    pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction {
+        self.now = self.now.max(now);
+        self
     }
 
     fn wake(&mut self) {
         self.next = Some(self.now);
     }
 
-    fn settle(&mut self, now: Ns) {
-        self.host.follow(now, &mut self.device);
-        self.device.follow_bus(now, self.host.drives_bus());
+    fn settle(&mut self) {
+        self.wire.follow(self.now, &mut self.device);
+        self.device.follow_bus(self.now, self.wire.is_driven());
         self.device.update_irq();
-        self.next = earliest(self.device.next_event(), self.host.next_event());
+        self.next = earliest(self.device.next_event(), self.wire.next_event());
+    }
+}
+
+/// `at` sets the time for these.
+impl UsbFunction for OtgFs {
+    fn attached(&self) -> bool {
+        self.wire.is_attached()
+    }
+    fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
+        let answer = self.wire.control(self.now, &mut self.device, setup, data);
+        self.settle();
+        answer
+    }
+    fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize {
+        let count = self.wire.bulk_out(self.now, &mut self.device, endpoint, data);
+        self.settle();
+        count
+    }
+    fn bulk_in(&mut self, endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
+        let packet = self.wire.bulk_in(self.now, &mut self.device, endpoint);
+        self.settle();
+        packet
+    }
+    fn is_halted(&self, endpoint: u8) -> bool {
+        self.wire.is_halted(&self.device, endpoint)
     }
 }
 

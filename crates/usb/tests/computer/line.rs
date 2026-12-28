@@ -77,10 +77,9 @@ fn the_example_of_the_documentation() {
     // in pieces, as a network brings them
     for byte in [hex(INPUT), hex(OUTPUT), report.clone()].concat() {
         host.write_all(&[byte]).expect("writes");
-        device.poll(&mut hid).expect("understands");
+        device.poll(&mut hid, 0).expect("understands");
     }
     assert_eq!(hid.got, report);
-    assert!(hid.asked > 1, "a transfer without data waits");
     let without_frame = |text: &str| {
         let mut bytes = hex(text);
         bytes[28..32].fill(0);
@@ -88,7 +87,7 @@ fn the_example_of_the_documentation() {
     };
     assert_eq!(everything(&mut host), without_frame(OUTPUT_ANSWER), "the other direction does not wait for it");
     hid.ready.push_back(report.clone());
-    device.poll(&mut hid).expect("runs");
+    device.poll(&mut hid, 4_000_000).expect("runs");
     assert_eq!(everything(&mut host), [without_frame(INPUT_ANSWER), report].concat());
 }
 
@@ -97,21 +96,42 @@ fn a_transfer_is_given_up() {
     let (mut host, line) = pair();
     let (mut device, mut hid) = (Device::new(line), Hid::default());
     host.write_all(&hex(INPUT)).expect("writes");
-    device.poll(&mut hid).expect("runs");
+    device.poll(&mut hid, 0).expect("runs");
     let unlink = |sequence: &str| hex(&format!("00000002 {sequence} 0001000f 00000000 00000000 00000d05 {}", "00".repeat(24)));
     let answer =
         |sequence: &str, status: &str| hex(&format!("00000004 {sequence} {} {status} {}", "00".repeat(12), "00".repeat(24)));
     host.write_all(&unlink("00000d07")).expect("writes");
-    device.poll(&mut hid).expect("runs");
+    device.poll(&mut hid, 4_000_000).expect("runs");
     // -104, ECONNRESET, and nothing about the transfer itself any more
     assert_eq!(everything(&mut host), answer("00000d07", "ffffff98"));
     hid.ready.push_back(vec![1; 64]);
-    device.poll(&mut hid).expect("runs");
+    device.poll(&mut hid, 8_000_000).expect("runs");
     assert!(everything(&mut host).is_empty() && hid.ready.len() == 1);
     // too late: it has been answered
     host.write_all(&unlink("00000d08")).expect("writes");
-    device.poll(&mut hid).expect("runs");
+    device.poll(&mut hid, 12_000_000).expect("runs");
     assert_eq!(everything(&mut host), answer("00000d08", "00000000"));
+}
+
+/// The interval of the examples is 4: at full speed an interrupt endpoint gets its turn every 4 ms.
+#[test]
+fn an_interrupt_endpoint_is_asked_in_its_interval() {
+    let (mut host, line) = pair();
+    let (mut device, mut hid) = (Device::new(line), Hid::default());
+    for sequence in 0..4 {
+        host.write_all(&hex(&INPUT.replace("00000d05", &format!("0000000{sequence}")))).expect("writes");
+        hid.ready.push_back(vec![sequence; 64]);
+    }
+    let mut answered = Vec::new();
+    for now in (0..20_000_000).step_by(usb::FRAME as usize) {
+        device.poll(&mut hid, now).expect("runs");
+        let answer = everything(&mut host);
+        if !answer.is_empty() {
+            assert_eq!(answer[48..], [answered.len() as u8; 64]);
+            answered.push(now / 1_000_000);
+        }
+    }
+    assert_eq!(answered, [0, 4, 8, 12]);
 }
 
 #[test]
@@ -126,7 +146,7 @@ fn a_line_that_ends_or_makes_no_sense() {
         if data.is_empty() {
             drop(host);
         }
-        assert_eq!(Device::new(line).poll(&mut Hid::default()).expect_err("over").kind(), kind);
+        assert_eq!(Device::new(line).poll(&mut Hid::default(), 0).expect_err("over").kind(), kind);
     }
 }
 
@@ -242,8 +262,9 @@ impl Board for Remote {
         self.fabric.now()
     }
     fn run_for(&mut self, ns: Ns) -> Result<(), String> {
+        let now = self.fabric.now();
         for (reference, device, _) in &mut self.ends {
-            self.fabric.usb(reference, |chip| device.poll(chip).expect("the line holds")).expect("has a USB port");
+            self.fabric.usb(reference, |chip| device.poll(chip, now).expect("the line holds")).expect("has a USB port");
         }
         Board::run_for(&mut self.fabric, ns)
     }

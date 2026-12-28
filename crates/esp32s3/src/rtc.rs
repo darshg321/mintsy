@@ -108,7 +108,8 @@ pub(crate) mod int {
 
 /// Opens the registers of the super watchdog (TRM 13.3.2).
 const SUPER_KEY: u32 = 0x8F1D_312A;
-/// "Slightly less than one second" (TRM 13.3).
+/// "Slightly less than one second" (TRM 13.3). The manual does not say so, but it cannot run in download mode: neither the ROM
+/// nor `esptool` on a UART feeds it, and chips stay in that mode for minutes.
 const SUPER_TICKS: Ticks = TICK_HZ / 100 * 95;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -256,7 +257,7 @@ impl Soc {
 
     pub(crate) fn rtc_update(&mut self) {
         let r = &self.rtc;
-        let super_at = if r.super_on() { r.super_fed + SUPER_TICKS } else { NEVER };
+        let super_at = if r.super_on() && self.flash_boot { r.super_fed + SUPER_TICKS } else { NEVER };
         let next = r.watchdog.next(|s| r.hold(s)).min(super_at).min(r.alarm_at());
         let pending = r.reg(reg::INT_RAW) & r.reg(reg::INT_ENA) != 0;
         self.events.set(slot::RTC, next);
@@ -276,7 +277,7 @@ impl Soc {
             self.rtc_raise(int::MAIN_TIMER);
             self.wake(crate::sleep::TIMER);
         }
-        if self.rtc.super_on() && self.rtc.super_fed + SUPER_TICKS <= now {
+        if self.rtc.super_on() && self.flash_boot && self.rtc.super_fed + SUPER_TICKS <= now {
             self.rtc.super_fed = now;
             self.ask_reset(ResetCause::SuperWatchdog);
         }
@@ -315,7 +316,7 @@ impl Soc {
             // the power state machine is idle, everything is powered (XPD bits) and may be woken
             reg::LOW_POWER_ST => 1 << 27 | 1 << 19 | 1 << 18 | 1 << 8 | 1 << 6 | 1 << 4 | 1 << 2 | 1,
             reg::DATE => 0x210_1271,
-            _ => self.rtc.regs[offset as usize / 4],
+            _ => self.rtc.regs.get(offset as usize / 4).copied().unwrap_or(0),
         }
     }
 
@@ -454,7 +455,11 @@ impl Soc {
             | reg::EXT_WAKEUP1_STATUS
             | reg::REJECT_CAUSE
             | reg::WAKEUP_CAUSE => {}
-            _ => self.rtc.regs[offset / 4] = value,
+            _ => {
+                if let Some(register) = self.rtc.regs.get_mut(offset / 4) {
+                    *register = value;
+                }
+            }
         }
         self.rtc_update();
     }

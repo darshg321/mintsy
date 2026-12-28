@@ -43,6 +43,7 @@ version = "0.1.0"
 dependencies = [
  "control",
  "kicad",
+ "linux",
  "serde",
  "serde_json",
  "tungstenite",
@@ -84,6 +85,7 @@ dependencies = [
  "board",
  "kicad",
  "library",
+ "linux",
  "machine",
  "parts",
  "png",
@@ -344,6 +346,7 @@ dependencies = [
  "kicad",
  "machine",
  "parts",
+ "usb",
 ]
 
 [[package]]
@@ -488,6 +491,7 @@ dependencies = [
  "kicad",
  "parts",
  "serde_json",
+ "usb",
 ]
 
 [[package]]

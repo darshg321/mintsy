@@ -15,6 +15,8 @@ mod jobs;
 mod pace;
 mod port;
 mod program;
+#[cfg(target_os = "linux")]
+mod sleep;
 mod transfer;
 pub mod usbip;
 #[cfg(target_os = "linux")]

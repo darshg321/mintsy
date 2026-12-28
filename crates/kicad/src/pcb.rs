@@ -1,6 +1,5 @@
 //! Reads the copper out of a `.kicad_pcb`: tracks, arcs, vias, pads, filled zones and drawings on copper.
 use crate::geometry::{Bounds, Point, Shape, arc, bezier};
-use crate::layout::{Copper, CopperKind, Footprint, Layout, Pad};
 use crate::netlist::{Component, Netlist, Pin, function_name, natural_key, without_pad};
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
@@ -33,7 +32,7 @@ pub struct Item {
     pub shapes: Vec<Shape>,
     /// The net `KiCad` believes it is on. Only used to order the work and to describe shorts.
     pub net: String,
-    /// Index into `Layout::pads`.
+    /// Index into `Pcb::pads`.
     pub pad: Option<usize>,
     /// Footprint it belongs to, if that footprint is a net tie: its copper joins nets on purpose.
     pub net_tie: Option<usize>,
@@ -46,10 +45,22 @@ impl Item {
     }
 }
 
+/// A pad with copper.
+#[derive(Debug)]
+pub struct Pad {
+    pub reference: String,
+    /// Empty for copper without a pin.
+    pub number: String,
+    /// Net name written in the board file. `None` for unused pads.
+    pub net: Option<String>,
+}
+
 #[derive(Debug, Default)]
 pub struct Pcb {
     pub items: Vec<Item>,
-    pub layout: Layout,
+    pub pads: Vec<Pad>,
+    /// References of all footprints.
+    pub footprints: Vec<String>,
     pub layer_names: Vec<String>,
     /// The footprints, with what their pads say about pins and nets.
     parts: Vec<Component>,
@@ -124,37 +135,6 @@ impl Pcb {
         let notes = vec!["there is no schematic: parts, pins and nets are those of the board file".to_owned()];
         Netlist { notes, ..Netlist::assemble(components, nets) }
     }
-
-    /// All copper except the pads, for drawing.
-    pub fn routing(&self) -> Vec<Copper> {
-        let mut routing = Vec::new();
-        for item in &self.items {
-            let kind = match item.what {
-                What::Track => CopperKind::Track,
-                What::Via => CopperKind::Via,
-                What::Zone => CopperKind::Zone,
-                What::Drawing => CopperKind::Drawing,
-                What::Pad => continue,
-            };
-            routing.extend(item.shapes.iter().map(|shape| {
-                let (points, filled, radius) = shape.outline();
-                Copper {
-                    kind,
-                    net: Some(item.net.clone()).filter(|net| !net.is_empty()),
-                    layers: names(&self.layer_names, item.layers),
-                    points: points.iter().map(|p| [p.x, p.y]).collect(),
-                    width: radius * 2.0,
-                    filled,
-                }
-            }));
-        }
-        routing
-    }
-}
-
-/// Names of the layers in a set.
-fn names(all: &[String], set: Layers) -> Vec<String> {
-    all.iter().enumerate().filter(|(bit, _)| set >> bit & 1 == 1).map(|(_, name)| name.clone()).collect()
 }
 
 /// Where a footprint sits.
@@ -285,15 +265,8 @@ impl Reader {
         let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
         let reference = property("Reference").or_else(|| old_style("reference")).unwrap_or_default();
         let value = property("Value").or_else(|| old_style("value")).unwrap_or_default();
-        let index = pcb.layout.footprints.len();
-        pcb.layout.footprints.push(Footprint {
-            reference: reference.to_owned(),
-            value: value.to_owned(),
-            x: place.at.x,
-            y: place.at.y,
-            degrees: place.degrees,
-            back: node.text("layer") == Some("B.Cu"),
-        });
+        let index = pcb.footprints.len();
+        pcb.footprints.push(reference.to_owned());
         let fields = node.children("property").filter_map(|property| Some((property.arg(0)?, property.arg(1)?)));
         let fields = fields.filter(|(name, text)| !matches!(*name, "Reference" | "Value") && !text.is_empty());
         let mut words = node.children("attr").flat_map(Node::args).filter_map(Node::as_atom);
@@ -340,44 +313,27 @@ impl Reader {
         if node.child("padstack").is_some() {
             pcb.notes.push(format!("{reference} has pads that differ per layer; the front shape is used on all"));
         }
-        let item = Item { what: What::Pad, layers, shapes, net: self.net(node), pad: Some(pcb.layout.pads.len()), net_tie };
+        let item = Item { what: What::Pad, layers, shapes, net: self.net(node), pad: Some(pcb.pads.len()), net_tie };
         // an item without copper would leave its pad pointing at nothing
-        let Some(bounds) = item.bounds() else { return };
-        let size = |index| node.child("size").and_then(|size| size.number(index)).unwrap_or(0.0);
-        // "(drill 0.3)" or "(drill oval 0.6 1.2)"
-        let drill = node.child("drill").and_then(|drill| drill.number(0).or_else(|| drill.number(1))).unwrap_or(0.0);
-        pcb.layout.pads.push(Pad {
-            reference: reference.to_owned(),
-            number: node.arg(0).unwrap_or_default().to_owned(),
-            shape: node.arg(2).unwrap_or_default().to_owned(),
-            x: place.at.x,
-            y: place.at.y,
-            width: size(0),
-            height: size(1),
-            degrees: place.degrees,
-            bounds: [bounds.min.x, bounds.min.y, bounds.max.x, bounds.max.y],
-            drill,
-            layers: names(&self.layers, layers),
-            net: Some(item.net.clone()).filter(|net| !net.is_empty()),
-        });
+        if item.bounds().is_none() {
+            return;
+        }
+        let net = Some(item.net.clone()).filter(|net| !net.is_empty());
         let number = node.arg(0).unwrap_or_default();
+        pcb.pads.push(Pad { reference: reference.to_owned(), number: number.to_owned(), net: net.clone() });
         if let Some(part) = pcb.parts.last_mut().filter(|_| !number.is_empty()) {
             let function = node.text("pinfunction").unwrap_or_default();
             part.pins.push(Pin {
                 number: number.to_owned(),
                 function: function_name(without_pad(function, number)),
                 kind: node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned(),
-                net: Some(item.net.clone()).filter(|net| !net.is_empty()),
+                net,
             });
         }
         pcb.items.push(item);
     }
 
     fn drawing(&self, node: Node, place: &Place, net_tie: Option<usize>, pcb: &mut Pcb) {
-        if node.children("layer").any(|layer| layer.arg(0) == Some("Edge.Cuts")) {
-            let edge = outline(node).map(|(points, ..)| points.into_iter().map(|p| place.apply(p)).map(|p| [p.x, p.y]).collect());
-            pcb.layout.outline.extend(edge);
-        }
         let layers = self.layers_of(node);
         if layers == 0 {
             return;

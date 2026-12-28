@@ -3,7 +3,6 @@ use crate::commands::{Answer, Command, Does, Wait};
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
-use kicad::{Copper, Layout};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,9 +10,12 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-const PUBLISH_EVERY: Duration = Duration::from_millis(33);
+/// The page shows ten states a second. Putting one together takes about a millisecond.
+const PUBLISH_EVERY: Duration = Duration::from_millis(100);
 /// Wait for orders while nothing runs.
 const IDLE: Duration = Duration::from_millis(250);
+/// The same while this computer has the USB devices of the board.
+const IDLE_WITH_CABLES: Duration = Duration::from_millis(20);
 /// When the simulation falls further behind its speed than this, the lost time is given up.
 const MOST_LAG: Duration = Duration::from_millis(100);
 const GONE: &str = "this session has ended";
@@ -64,11 +66,9 @@ pub struct Live {
     pub ended: bool,
 }
 
-/// The board as a thing: where its parts and its copper are.
+/// The board as a thing: its file, for a drawing of it.
 #[derive(Debug, Default)]
 pub struct Drawn {
-    pub layout: Layout,
-    pub routing: Vec<Copper>,
     /// As `kicad::Loaded::merged_nets`.
     pub merged_nets: BTreeMap<String, String>,
     pub pcb: PathBuf,
@@ -187,6 +187,7 @@ impl Runner {
             // somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway
             let hurry = !self.running && !self.waiting.is_empty();
             let wait = match (self.running || hurry, self.speed) {
+                (false, _) if self.world.cables.is_some() => IDLE_WITH_CABLES,
                 (false, _) => IDLE,
                 (true, Some(speed)) if !hurry => self.pace.until_due(self.world.now(), speed),
                 (true, _) => Duration::ZERO,
@@ -211,6 +212,11 @@ impl Runner {
             if self.running || hurry {
                 self.pass_time();
                 if self.last_publish.elapsed() >= PUBLISH_EVERY || !self.answers.is_empty() {
+                    self.publish();
+                }
+            } else if self.world.cables.is_some() {
+                self.world.attend();
+                if self.last_publish.elapsed() >= IDLE {
                     self.publish();
                 }
             }
@@ -276,8 +282,9 @@ impl Runner {
             }
             Order::Attach { client, port, output } => self.world.terminals.attach(client, port, output),
             Order::Data { client, data } => {
-                if let Some(port) = self.world.terminals.port_of(client).and_then(|port| self.world.computer.port(port)) {
-                    board::SerialPort::send(port, &data);
+                if let Some(port) = self.world.terminals.port_of(client) {
+                    // a device that is not there hears nothing, as in reality
+                    let _ = self.world.terminals.send(&mut self.world.computer, port, &data);
                 }
             }
             Order::Detach { client } => self.world.terminals.detach(client),
@@ -310,12 +317,7 @@ impl Runner {
         if self.generation != world.generation {
             self.generation = world.generation;
             self.spec = Arc::new(world.loaded.spec.clone());
-            self.drawn = Arc::new(Drawn {
-                layout: std::mem::take(&mut world.loaded.layout),
-                routing: std::mem::take(&mut world.loaded.routing),
-                merged_nets: world.loaded.merged_nets.clone(),
-                pcb: world.loaded.pcb.clone(),
-            });
+            self.drawn = Arc::new(Drawn { merged_nets: world.loaded.merged_nets.clone(), pcb: world.loaded.pcb.clone() });
             self.screens.clear();
         }
         let mut describe = world.machine.board().describe();
