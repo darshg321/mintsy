@@ -619,6 +619,11 @@ impl App {
             Done::Hold(part) => self.hands.hold(&self.link, &self.now, &part),
             Done::Switch(part, position) => self.hands.switch(&self.link, &part, &position),
             Done::Plug(plug, into) => self.hands.plug(&self.link, &plug, into),
+            Done::Connect(part) => {
+                self.choose(Some(Thing::part(&part)));
+                self.detail.connect = Some(crate::connect::Connect::new(&self.link, &part));
+            }
+            Done::Describe(part) => self.describe(&part),
             Done::Copy(text) => self.ctx.copy_text(text),
             Done::Remark(remark) => self.review.open(remark),
         }

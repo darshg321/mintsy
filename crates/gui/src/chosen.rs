@@ -193,16 +193,18 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
             |lack| format!("It is not in the library yet, so it does nothing here: {}.", lack.says().trim_end_matches('.')),
         );
         ui.add(egui::Label::new(says).wrap());
-        if lack.is_some()
-            && link(ui, "Describe it").on_hover_text("Makes an entry for it in your own library, from its symbol").clicked()
-        {
-            app.answer(Some(crate::tools::problems::Reply::Describe(name.to_owned())));
+        if lack.is_some() {
+            describe_link(app, ui, name);
         }
         return None;
     };
     let (says, is_bad) = sentence(board, now, name);
     let c = theme::of(ui);
     ui.add(egui::Label::new(RichText::new(says).color(if is_bad { c.warning } else { c.dim })).wrap());
+    let is_lacking = board.lacks.contains(name);
+    if is_lacking {
+        describe_link(app, ui, name);
+    }
     handles(app, ui, board, now, name);
     problems(app, ui, board, now, name);
     let mut to = inside(ui, board, name);
@@ -231,10 +233,10 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     let reads = reads.unwrap_or_default();
     let mut lines = Vec::new();
     // a chip whose own need is not known seems to give what its pins do
-    if let Some(power) = reads["watts"].as_f64().filter(|power| *power >= 0.0) {
+    if let Some(power) = reads["watts"].as_f64().filter(|power| *power >= 0.0 && !is_lacking) {
         lines.push(("power".to_owned(), watts(power)));
     }
-    if let Some(warm) = reads["celsius"].as_f64() {
+    if let Some(warm) = reads["celsius"].as_f64().filter(|_| !is_lacking) {
         lines.push(("temperature, roughly".to_owned(), format!("{warm:.0} °C")));
     }
     for lamp in now.lamps.get(name).into_iter().flatten() {
@@ -289,6 +291,12 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     }
     library(app, ui, name, &reads);
     to
+}
+
+fn describe_link(app: &mut App, ui: &mut Ui, name: &str) {
+    if link(ui, "Describe it").on_hover_text("Makes an entry for it in your own library, from its symbol").clicked() {
+        app.describe(name);
+    }
 }
 
 /// The parts of a module like a Raspberry Pi Pico, which are parts of the board like all others, or the module that a part sits on.

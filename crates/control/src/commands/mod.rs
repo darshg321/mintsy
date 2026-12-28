@@ -259,7 +259,7 @@ static COMMANDS: &[Command] = &[
     command("switch", "Move a switch, jumper or knob, which stays there", &[
         PART, may("position", Kind::Any, "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"), REACT,
     ], Does::Board(hands::switch)),
-    command("plug", "Put a cable, battery, card or module into its connector while the board runs; with `model`, something new", &[
+    command("plug", "Put a cable, supply, battery, card or module into its connector while the board runs; with `model`, something new", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),
         may("model", Kind::Text, "something new: what it is; `plugs` lists the models. The board starts again with it"),
         may("at", Kind::Text, "something new: the connector it goes into. Contacts that are called alike meet, `wires` says the others"),

@@ -131,6 +131,10 @@ pub enum Done {
     Hold(String),
     Switch(String, Value),
     Plug(String, bool),
+    /// Something new goes into this connector.
+    Connect(String),
+    /// A part that the library lacks.
+    Describe(String),
     Copy(String),
     /// A remark of the review.
     Remark(usize),

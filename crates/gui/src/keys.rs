@@ -156,7 +156,7 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
     deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
     deed(Action::UsualSize, "Usual text size", "Text, bars and signs as they were at first", &["Ctrl+0"]),
-    deed(Action::Theme, "Dark, light, or as the system", "Changes the colours", &[]),
+    deed(Action::Theme, "Dark, light, or as the system", "Changes the theme", &[]),
     deed(Action::Settings, "Settings", "Theme, sizes, mouse and keys", &["Ctrl+,"]),
     deed(Action::Keys, "Change the keys", "Shows every key, to give it another one", &["Ctrl+K"]),
     deed(Action::Menu, "Menu", "Everything in its usual order", &["F1"]),

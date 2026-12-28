@@ -57,11 +57,11 @@ pub fn use_own_folder(folder: Option<PathBuf>) {
     *OWN.write().unwrap_or_else(PoisonError::into_inner) = folder;
 }
 
-/// Where a user keeps parts of his own, for all boards: `~/.config/boardsim/library` unless the settings say otherwise, then the folders in `$BOARDSIM_LIBRARY`,
+/// Where a user keeps parts of his own, for all boards: `library` beside his settings, `~/.config/boardsim/library`, unless the settings say otherwise, then the folders in `$BOARDSIM_LIBRARY`,
 /// separated like those in a PATH. They need not exist.
 pub fn user_folders() -> Vec<PathBuf> {
     let chosen = OWN.read().unwrap_or_else(PoisonError::into_inner).clone();
-    let own = chosen.or_else(|| Some(host::home_dir()?.join(".config/boardsim/library")));
+    let own = chosen.or_else(|| Some(host::config_dir()?.join("library")));
     let named = std::env::var_os("BOARDSIM_LIBRARY").filter(|named| !named.is_empty());
     // a browser has no such lists, not even a way to take them apart
     let named: Vec<PathBuf> = named.map_or_else(Vec::new, |named| std::env::split_paths(&named).collect());

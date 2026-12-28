@@ -279,8 +279,7 @@ static FILE: OnceLock<PathBuf> = OnceLock::new();
 
 /// `$XDG_CONFIG_HOME/boardsim/settings.toml`
 pub fn usual_file() -> Option<PathBuf> {
-    let set = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).filter(|path| path.is_absolute());
-    Some(set.or_else(|| Some(host::home_dir()?.join(".config")))?.join("boardsim/settings.toml"))
+    Some(host::config_dir()?.join("settings.toml"))
 }
 /// Once, by the main of a program that somebody uses. Without it everything is as usual: tests must not depend on who runs them.
 pub fn use_file(file: PathBuf) {
