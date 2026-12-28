@@ -1,7 +1,7 @@
 //! The PicoROM-28 of Martin Donlon with the released firmware and the released tool of its maker, both unchanged. The board has the copper
 //! of its layout: it works on the bench, so nothing may go wrong with it here.
 #![allow(clippy::unwrap_used)]
-use board::{Kind, Ns, Severity};
+use board::{Kind, Level, Ns, PartSpec, PinSpec, Severity};
 use e2e::Session;
 use kicad::Source;
 use machine::Machine;
@@ -29,7 +29,8 @@ fn machine(empty: bool) -> Machine {
 }
 /// What the tool of the maker sends to ask for a setting (`pico_link.h`): type 21, the length, the name.
 fn ask(machine: &mut Machine, name: &str) -> String {
-    let packet = [&[21, name.len() as u8], name.as_bytes()].concat();
+    let mut packet = [&[21, name.len() as u8], name.as_bytes()].concat();
+    packet.resize(38, 0);
     write(machine, CHIP, 1, &packet, SECOND).unwrap();
     let answer = read(machine, CHIP, 0x81, 64, 38, SECOND).unwrap();
     assert_eq!((answer[0], usize::from(answer[1])), (22, answer.len() - 2), "{answer:?}");
@@ -111,4 +112,61 @@ fn the_makers_tool_works_with_it() {
     assert!(!text.contains("No PicoROMs"), "{text}");
     let (code, text) = run(&["get", &name, "build_version"]);
     assert!(code == Some(0) && text.contains("2.1"), "{code:?} {text}");
+}
+
+/// The program in the socket changes the address and wants the byte 100 ns later: so fast the firmware calls itself
+/// ("P28_27C512_100ns"). One core looks at the pins, a FIFO and a state machine bring the byte out. The address comes to the pins of the
+/// processor here, behind the level shifters.
+#[test]
+fn it_answers_a_running_bus_in_time() {
+    if !e2e::is_here("picorom") {
+        return;
+    }
+    let mut loaded = kicad::load_board(&board(), Source::Schematic, &[]).unwrap();
+    let chip = loaded.spec.parts.iter().find(|part| part.reference == CHIP).unwrap();
+    let pads = chip.pins.iter().filter(|pin| pin.name.starts_with("GPIO"));
+    let pins: Vec<PinSpec> = pads.map(|pin| PinSpec { number: pin.name.clone(), ..pin.clone() }).collect();
+    loaded.spec.parts.push(PartSpec { reference: "BUS".into(), model: "Connector".into(), pins, ..PartSpec::default() });
+    let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
+    circuit::lay(&loaded, machine.board());
+    find(&mut machine, CHIP).unwrap();
+
+    // type 6: address and data
+    let image = |address: u32| (address.wrapping_mul(0x9E37_79B9) >> 13) as u8;
+    let bases = [0x0000_u32, 0x1230, 0xFFE0];
+    for base in bases {
+        let data = (base..base + 32).map(image);
+        let packet: Vec<u8> = [6, 36].into_iter().chain(base.to_le_bytes()).chain(data).collect();
+        write(&mut machine, CHIP, 1, &packet, SECOND).unwrap();
+    }
+    assert_eq!(ask(&mut machine, "build_version"), "2.1");
+
+    let bus = machine.board().part("BUS").unwrap();
+    let pad = |machine: &mut Machine, pad: u32| machine.board().pin_of(bus, &format!("GPIO{pad}")).unwrap();
+    let pads: Vec<_> = (0..26).map(|index| pad(&mut machine, index)).collect();
+    // both enable lines low
+    for enable in [24, 25] {
+        machine.board().drive(pads[enable], 0.0, 30.0);
+    }
+    machine.run_for(MS).unwrap();
+    let start = std::time::Instant::now();
+    let (mut old, mut random) = (None, 1_u32);
+    let mut wrong = Vec::new();
+    for _ in 0..5_000 {
+        random = random.wrapping_mul(0x915F_77F5).wrapping_add(0x6C07_8965);
+        let address = bases[(random >> 8) as usize % 3] + (random >> 16) % 32;
+        let moves = old.map_or(0xFFFF, |old: u32| old ^ address);
+        for line in (0..16).filter(|line| moves >> line & 1 != 0) {
+            machine.board().drive(pads[line], if address >> line & 1 != 0 { 3.3 } else { 0.0 }, 30.0);
+        }
+        old = Some(address);
+        machine.run_for(100).unwrap();
+        let byte = (0..8).fold(0, |byte, bit| byte | u8::from(machine.board().level(pads[16 + bit]) == Level::High) << bit);
+        if byte != image(address) {
+            wrong.push((address, byte, image(address)));
+        }
+        machine.run_for(150 + u64::from(random >> 4) % 100).unwrap();
+    }
+    println!("5000 reads, 1.6 milliseconds of the board, in {:.0?}", start.elapsed());
+    assert!(wrong.is_empty(), "{} wrong, the first {:04x?}", wrong.len(), wrong[0]);
 }

@@ -54,7 +54,9 @@ impl Soc {
         for (block, rhythm) in round.rhythms.iter_mut().enumerate() {
             *rhythm = round.feeds[block].then(|| self.pio[block].rhythm(now));
         }
-        *round = Round { began: now, private, moves: self.moves, feeds: round.feeds, rhythms: round.rhythms, ..Round::default() };
+        // field by field: a rhythm is large, and this happens every few cycles of a short loop
+        (round.began, round.private, round.moves) = (now, private, self.moves);
+        (round.spoilt, round.looked, round.fed) = (false, false, [false; 2]);
     }
 
     /// See `Bus::came_round`.
