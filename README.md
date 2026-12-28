@@ -10,6 +10,10 @@ It reads projects of KiCad 7 and later by itself; KiCad does not have to be inst
 
     cargo build --release -p boardsim          # cargo is in ~/.cargo/bin
     alias boardsim=$PWD/target/release/boardsim
+    boardsim parts build                       # compiles the models of parts, a minute the first time
+
+`tools/package.sh FOLDER` puts the program, its library and the compiled models into a folder that can be moved anywhere and needs no
+compiler.
 
     boardsim run ~/coding/ultisense            # switches the board on and shows its page, until Ctrl-C
 

@@ -31,11 +31,17 @@ fn main() -> Result<(), String> {
     let board = board.ok_or("which board.toml?")?;
     if linked {
         linked::register();
-    } else {
-        loader::allow_building(true);
     }
-    let start = Instant::now();
-    let loaded = kicad::load_board(Path::new(&board), kicad::Source::Schematic, &[]).map_err(|error| format!("{error:#}"))?;
+    let load = || kicad::load_board(Path::new(&board), kicad::Source::Schematic, &[]).map_err(|error| format!("{error:#}"));
+    let mut start = Instant::now();
+    let mut loaded = load()?;
+    if !loader::unbuilt().is_empty() {
+        for model in loader::build(&loader::unbuilt(), &mut |_| ()) {
+            model.result.map_err(|error| format!("{}: {error}", model.name))?;
+        }
+        start = Instant::now();
+        loaded = load()?;
+    }
     if programs.is_empty() {
         programs = loaded.programs;
     }

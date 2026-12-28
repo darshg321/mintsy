@@ -19,10 +19,11 @@ fn bare(words: &[&str]) -> Command {
     command
 }
 fn program(words: &[&str]) -> Command {
-    // the first look at the board compiles its processor, which may take a minute: before anybody measures time
+    // the processor of the demo board, before anybody measures time: it takes up to a minute when it has changed
     static COMPILED: std::sync::Once = std::sync::Once::new();
     COMPILED.call_once(|| {
-        let _ = bare(&["check", concat!(env!("CARGO_MANIFEST_DIR"), "/tests/demo/demo.net")]).output();
+        let output = bare(&["parts", "build", "stm32f4"]).output().unwrap();
+        assert!(output.status.success(), "{}", text(&output));
     });
     let mut command = bare(words);
     command.env("BOARDSIM_SESSIONS", sessions());
