@@ -421,7 +421,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
             .cloned()
             .chain(copper.assumed().iter().map(|own| format!("{}: {} ({})", own.what, own.taken, own.why)))
             .collect(),
-        not_judged: not_judged(board, wish),
+        not_judged: not_judged(board, wish).into_iter().chain(numbers.silent.take()).collect(),
     }
 }
 
