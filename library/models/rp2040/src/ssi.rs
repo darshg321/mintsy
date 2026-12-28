@@ -121,6 +121,24 @@ impl Ssi {
 }
 
 impl Soc {
+    /// Nothing is under way or waits to be fetched.
+    pub(crate) fn ssi_rests(&self) -> bool {
+        let ssi = &self.ssi;
+        !ssi.is_busy() && ssi.tx.is_empty() && ssi.rx.is_empty() && ssi.free_at <= self.now && self.due(slot::SSI) == NEVER
+    }
+    /// Until when the flash would answer the last question the same way.
+    pub(crate) fn flash_same_until(&mut self) -> Cycles {
+        let sck = self.ssi_pin(0);
+        match &self.nor {
+            Some(nor) => match nor.same_until(self.line.ns(self.now)) {
+                board::Ns::MAX => NEVER,
+                until => self.line.cycle(until),
+            },
+            // a chip on the board changes with an event there
+            None if self.fabric.is_spi_same_again(sck) => self.due(slot::BOARD),
+            None => 0,
+        }
+    }
     fn ssi_pin(&self, line: usize) -> Option<PinId> {
         let pad = QSPI + line;
         self.gpio.pins[pad].filter(|_| self.gpio.selected(function::XIP) >> pad & 1 != 0)
@@ -425,9 +443,5 @@ impl Soc {
         self.gpio.oe[function::XIP] = 0b111 << QSPI;
         self.set_due(slot::SSI, NEVER);
         self.gpio_update();
-    }
-    /// See `Bus::steady`.
-    pub(crate) fn ssi_steady(&self, offset: u32) -> Cycles {
-        if matches!(offset, 0x60..=0xEC) { 0 } else { self.due(slot::SSI) }
     }
 }

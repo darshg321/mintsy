@@ -219,6 +219,10 @@ impl Gpio {
     pub fn rests(&self, pad: usize) -> Option<bool> {
         ((self.disabled | self.oe_over.low) >> pad & 1 != 0).then(|| self.levels >> pad & 1 != 0)
     }
+    /// CTRL of the pads of the flash.
+    pub fn flash_ctrl(&self) -> [u32; PADS - QSPI] {
+        std::array::from_fn(|line| self.ctrl[QSPI + line])
+    }
     /// Pads that carry this function.
     pub fn selected(&self, function: usize) -> u64 {
         self.select[function]
@@ -302,7 +306,8 @@ impl Soc {
 
     /// Put these pads into the state they should be in.
     fn gpio_touch(&mut self, mut pads: u64) {
-        self.moves += 1;
+        // the select line of the flash is looked at in `rounds.rs`
+        self.moves += u64::from(pads & BANK0 != 0);
         self.at_board();
         while pads != 0 {
             let pad = pads.trailing_zeros() as usize;
@@ -406,7 +411,9 @@ impl Soc {
         if changed & gpio.watched != 0 {
             self.irq_changed();
         }
-        self.pio_inputs(changed as u32);
+        if changed & BANK0 != 0 {
+            self.pio_inputs(changed as u32);
+        }
         if changed & self.gpio.select[function::PWM] != 0 {
             self.pwm_inputs(changed, seen);
         }

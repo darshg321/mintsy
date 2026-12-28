@@ -908,9 +908,10 @@ impl Bus for Soc {
             0xD00 => self.sio_steady(offset),
             // memory by another name; what the other core writes to memory is seen a turn later anyway
             0x210 | 0x150..=0x15F => NEVER,
+            // `rounds.rs` looks whether the interface to the flash rests before and after
+            0x180..=0x18F => NEVER,
             0x500 => self.dma_steady(),
             0x502 | 0x503 => self.pio_steady((address >> 20 & 1) as usize, offset),
-            0x180..=0x18F => self.ssi_steady(offset & 0xFF),
             0x400 => match (address >> 14) & 0x3F {
                 0..=4 | 7 | 8 | 12 | 22 | 25 | 27 => NEVER,
                 5 | 6 => self.gpio_steady(),

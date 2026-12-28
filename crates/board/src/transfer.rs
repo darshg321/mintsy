@@ -199,6 +199,10 @@ impl Core {
         });
         (index as u32, self.wires.transfers.spi[index].bits.clone())
     }
+    /// Whether bytes of this way arrive as others than were sent.
+    pub fn is_bent(&self, index: u32) -> bool {
+        self.wires.transfers.spi.get(index as usize).is_some_and(|way| way.bits.is_some())
+    }
     /// The kept answer, if it is still for this kind.
     pub fn same_spi(&self, index: u32, kind: &SpiKind) -> Option<&Option<Rc<SpiBent>>> {
         self.wires.transfers.spi.get(index as usize).filter(|way| way.kind == *kind).map(|way| &way.bits)

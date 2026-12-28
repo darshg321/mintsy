@@ -292,6 +292,24 @@ impl Fabric {
         answer
     }
 
+    /// Whether every chip at this clock says `SpiTarget::is_same_again`, and nobody follows what goes over the wires.
+    pub fn is_spi_same_again(&mut self, sck: Option<PinId>) -> bool {
+        let clock = sck.map_or(NONE, |pin| self.core.signal(pin));
+        if self.core.trace.on || self.core.bits_wanted([sck, None]) {
+            return false;
+        }
+        let mut any = false;
+        for index in self.spi_on.range(clock) {
+            let link = &self.spi[self.spi_on.at(index) as usize];
+            let target = self.parts[link.part as usize].as_mut().and_then(|part| part.spi());
+            if link.by_bits || self.core.is_bent(link.way) || !target.is_some_and(|target| target.is_same_again()) {
+                return false;
+            }
+            any = true;
+        }
+        any
+    }
+
     /// Did a chip put out the byte that `spi_transfer` returned last, or was it only what an idle line reads as?
     pub fn spi_answered(&self) -> bool {
         self.spi_answered

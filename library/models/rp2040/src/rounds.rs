@@ -1,5 +1,5 @@
 //! Loops of a core that use the bus and still change nothing: taking a lock and giving it back, dividing the same numbers, putting the same
-//! word into a FIFO of a state machine that takes it out again. Two cores that do nothing else are the usual state of a program on this chip,
+//! word into a FIFO of a state machine that takes it out again, asking the flash whether it is still busy. Two cores that do nothing else are the usual state of a program on this chip,
 //! see `idle.rs` in `cortexm`. Here is what the bus knows about such a round.
 use crate::pio::{Rhythm, SYNC};
 use crate::sio::Private;
@@ -15,6 +15,10 @@ pub(crate) struct Round {
     spoilt: bool,
     /// It read the pins.
     looked: bool,
+    /// It used the interface of the flash, which had nothing to do when the round began, with the pads set up like this.
+    asked: bool,
+    rested: bool,
+    pads: [u32; 6],
     /// PIO blocks whose transmit FIFOs it wrote to, in this round and in the one before.
     fed: [bool; 2],
     feeds: [bool; 2],
@@ -31,6 +35,8 @@ impl Soc {
         // SIO: GPIO_IN and GPIO_HI_IN
         if matches!(address, 0xD000_0004 | 0xD000_0008) {
             self.rounds[self.core].looked = true;
+        } else if address >> 20 == 0x180 {
+            self.rounds[self.core].asked = true;
         }
     }
     /// A core writes to the bus.
@@ -40,6 +46,9 @@ impl Soc {
         match (address >> 20, address & 0xF_FFFC) {
             // pins, dividers, interpolators, locks
             (0xD00, 0x10..=0x4C | 0x60..=0x17C) => {}
+            // data for the flash, and CTRL of its pads: programs select it by hand
+            (0x180, 0x60..=0xEC) => round.asked = true,
+            (0x400, _) if matches!(address & 0xF_CFFC, 0x1_8000..=0x1_802C) => round.asked = true,
             // the transmit FIFOs
             (0x502 | 0x503, 0x10..=0x1C) => round.fed[(address >> 20 & 1) as usize] = true,
             _ => round.spoilt = true,
@@ -49,7 +58,9 @@ impl Soc {
     pub(crate) fn round_begins(&mut self, now: Cycles) {
         let core = self.core;
         let private = self.sio_private(core, now);
+        let (rested, pads) = (self.ssi_rests(), self.gpio.flash_ctrl());
         let round = &mut self.rounds[core];
+        (round.asked, round.rested, round.pads) = (false, rested, pads);
         round.feeds = round.fed;
         for (block, rhythm) in round.rhythms.iter_mut().enumerate() {
             *rhythm = round.feeds[block].then(|| self.pio[block].rhythm(now));
@@ -75,15 +86,21 @@ impl Soc {
                 return 0;
             }
         }
+        let asked = round.asked;
+        if asked && !(round.rested && self.ssi_rests() && round.pads == self.gpio.flash_ctrl()) {
+            return 0;
+        }
+        let until = if asked { self.flash_same_until() } else { NEVER };
+        let round = &self.rounds[self.core];
         if !round.looked && round.fed == [false; 2] {
-            return NEVER;
+            return until;
         }
         // the pins were at rest, and nobody else is about to move one
         if self.gpio.inputs.changed() + SYNC > round.began {
             return 0;
         }
         let others = (slot::PIO..=slot::DMA).filter(|slot| *slot == slot::DMA || !round.fed[slot - slot::PIO]);
-        others.map(|slot| self.due(slot)).fold(NEVER, Cycles::min)
+        others.map(|slot| self.due(slot)).fold(until, Cycles::min)
     }
 
     /// See `Bus::pass`.

@@ -65,6 +65,18 @@ fn part(reference: &str, model: &str, pins: &[String]) -> PartSpec {
     PartSpec { reference: reference.into(), model: model.into(), pins: pins.iter().map(pin).collect(), ..PartSpec::default() }
 }
 
+/// Asks a flash that erases a sector for its state again and again, and moves GPIO16 when that is over.
+const WAITING: ([(u32, u32); 7], [u16; 13]) = (
+    [(0, 0x4001_800C), (2, 0x200), (3, 0x300), (4, 5), (5, 0x1800_0000), (6, 0xD000_001C), (7, 1 << 16)],
+    [
+        0x6002, 0x662C, 0x662C, // loop: str r2,[r0]; str r4,[r5,#96]; str r4,[r5,#96]
+        0x6A69, 0x2902, 0xD1FC, // wait: ldr r1,[r5,#36]; cmp r1,#2; bne wait
+        0x6E29, 0x6E29, 0x6003, // ldr r1,[r5,#96]; ldr r1,[r5,#96]; str r3,[r0]
+        0x0849, 0xD2F4, // lsrs r1,r1,#1; bcs loop
+        0x6037, 0xE7FE, // str r7,[r6]; b .
+    ],
+);
+
 /// The program as it lies in memory: the registers are loaded from a table behind it.
 fn assemble(base: u32, (registers, body): (&[(u32, u32)], &[u16])) -> Vec<u8> {
     let start = registers.len() * 2;
@@ -164,16 +176,92 @@ thread_local! {
 
 #[test]
 fn loops_that_are_skipped_change_nothing_outside() {
-    for seed in 1..=6 {
+    for seed in (1..=6).map(|n: u64| n.wrapping_mul(0x9E37_79B9_7F4A_7C15)) {
         let time = 8_000_000;
         let start = std::time::Instant::now();
-        let (slow, slow_work) = run(true, seed * 0x9E37_79B9_7F4A_7C15, time);
+        let (slow, slow_work) = run(true, seed, time);
         let took = start.elapsed();
-        let (quick, work) = run(false, seed * 0x9E37_79B9_7F4A_7C15, time);
+        let (quick, work) = run(false, seed, time);
         println!("{} changes, {took:.0?} without shortcuts and {:.0?} for both", slow.len(), start.elapsed());
         assert!(slow.len() > 300, "{}", slow.len());
         let first = slow.iter().zip(&quick).position(|(a, b)| a != b);
         assert_eq!((first, slow.len()), (None, quick.len()), "{:?}", first.map(|n| (&slow[n], &quick[n])));
         assert_eq!(work, slow_work);
     }
+}
+
+/// When GPIO16 moves, and how many instructions that took.
+fn erase(plain: bool, time: Ns) -> (Vec<(Ns, u32, Level)>, u64) {
+    let names = ["GPIO16".to_owned()];
+    let supply = ["IOVDD", "GND"].map(String::from);
+    let mut chip = part(CHIP, "RP2040", &[&supply[..], &names].concat());
+    chip.params.insert("flash_kb".into(), 64.into());
+    let spec = BoardSpec {
+        name: "test".into(),
+        processors: vec![CHIP.into()],
+        nets: supply.iter().chain(&names).cloned().collect(),
+        parts: vec![chip, part("PS", "Supply", &supply), part("X1", "Ears", &names)],
+        faults: Vec::new(),
+    };
+    struct Ears;
+    impl Part for Ears {
+        fn start(&mut self, _: &mut Ctx) {}
+        fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
+            let at = ctx.at();
+            HEARD.with_borrow_mut(|heard| heard.push((at, pin.0, level)));
+        }
+    }
+    let models: board::ModelFactory = |spec| match spec.model.as_str() {
+        "Supply" => Some(Box::new(Supply)),
+        "Ears" => Some(Box::new(Ears)),
+        _ => None,
+    };
+    let mut board = Box::new(Fabric::new(&spec, models).unwrap());
+    let part = board.part(CHIP).unwrap();
+    let mut chip = Rp2040::new(&mut board, part, &spec.parts[0], None).unwrap();
+    chip.run_until(&mut board, 1_900_000).unwrap();
+    chip.with(&mut board, |chip| {
+        for (address, byte) in (0x2000_0100..).zip(assemble(0x2000_0100, (&WAITING.0, &WAITING.1))) {
+            chip.mem.write_u8(address, byte).unwrap();
+        }
+        let soc = &mut chip.soc;
+        let now = soc.now;
+        soc.line.set_hz(now, 125_000_000);
+        let mut set = |address: u32, value: u32| _ = soc.master_write(&mut chip.mem, address, Width::Word, value).unwrap();
+        set(0x4000_C000, 0);
+        set(0x4001_4004 + 16 * 8, 5);
+        (0..6).for_each(|line| set(0x4001_8004 + line * 8, 0));
+        // the ROM is just resetting the flash, with its data lines on their pull-ups
+        (2..6).for_each(|pad| set(0x4002_0000 + pad * 4, 0x52));
+        // frames of 8 bits, sent and received, at a quarter of the clock
+        for (offset, value) in [(8, 0), (0x14, 4), (0, 7 << 16), (0x10, 1), (8, 1)] {
+            set(0x1800_0000 + offset, value);
+        }
+        soc.sio_write(0x24, 1 << 16);
+        let nor = soc.nor.as_mut().unwrap();
+        for bytes in [&[0x06][..], &[0x20, 0, 0, 0]] {
+            nor.select();
+            bytes.iter().for_each(|byte| _ = nor.exchange(*byte, 1_900_000));
+            nor.deselect(1_900_000);
+        }
+        let core = chip.cores[0].as_mut().unwrap();
+        core.cpu.reset(&chip.mem);
+        core.cpu.set_pc(0x2000_0100);
+        core.cpu.set_plain(plain);
+    });
+    HEARD.take();
+    chip.run_until(&mut board, time).unwrap();
+    (HEARD.take(), chip.cpu(0).unwrap().instructions())
+}
+
+#[test]
+fn a_flash_that_is_busy_is_asked_as_often_as_ever() {
+    let start = std::time::Instant::now();
+    let slow = erase(true, 50_000_000);
+    let took = start.elapsed();
+    let quick = erase(false, 50_000_000);
+    println!("{took:.0?} without shortcuts and {:.0?} for both", start.elapsed());
+    // 45 ms for a sector, and one question
+    assert!(matches!(slow.0[..], [(46_900_000..46_905_000, _, Level::High)]), "{:?}", slow.0);
+    assert_eq!(quick, slow);
 }
