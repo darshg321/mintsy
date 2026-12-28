@@ -175,7 +175,7 @@ fn a_design_talks_to_the_computer() {
     let Some(project) = project() else { return };
     let Some(uart) = project.build("uart_flash") else { return };
     let result = exec(&with_design("uart", &uart), false, &project.tool(&["examples/uart_flash/test.py"]));
-    for wanted in ["bhello world", "button   : b1"] {
+    for wanted in ["b'hello world'", "button   : b'1'"] {
         assert!(printed(&result).contains(wanted), "{wanted}: {result}");
     }
 }
