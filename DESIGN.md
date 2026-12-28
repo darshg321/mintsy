@@ -88,23 +88,25 @@ impl Firmware { pub fn load(path: &Path) -> Result<Self, String>; }   // .hex, .
 - Timer-paced DMA to GPIO BSRR (bitbang DShot) is one `Wave`, not one event per edge; timer-paced DMA from
   GPIO IDR (telemetry capture) uses `fabric.sample`.
 
-### `otg.rs` (USB owner)
+### Crate `otg` (USB owner)
 
-The registers (`otg_device.rs`) and the bus (`otg_wire.rs`). There is no computer in it: `OtgFs` is a `UsbFunction`, and whoever is the
+The USB controller of Synopsys that the STM32F405 (`OTG_FS`) and the ESP32-S3 (USB OTG) share: registers (`device.rs`) and bus (`wire.rs`);
+`otg::Chip` says how it was built into each. There is no computer in it: `Otg` is a `UsbFunction`, and whoever is the
 computer (`usb::Computer`, `exec`, the kernel) enumerates what the firmware describes. The wire does what none of them can say:
 it resets the bus, asks for the size of endpoint 0, resets again and sets the address, as Linux and Windows do, when the first question
 comes. A packet moves when the computer looks and the endpoint is ready, as long as the bus had time for it (19 full packets a frame).
+The chip around it decides whether D+ and D- reach a computer (`set_cable`) and does what `pulls_up` says to the pad.
 
 ```rust
-impl OtgFs {
-    pub fn new() -> Self;
+impl Otg {
+    pub fn new(chip: &'static Chip) -> Self;
     pub fn reset(&mut self);
-    pub fn read(&mut self, offset: u32, now: Ns) -> u32;       // 0x5000_0000 + offset, word access
+    pub fn read(&mut self, offset: u32, now: Ns) -> u32;       // word access
     pub fn write(&mut self, offset: u32, value: u32, now: Ns);
     pub fn next_event(&self) -> Option<Ns>;
     pub fn tick(&mut self, now: Ns);
-    pub fn irq(&self) -> bool;                                 // OTG_FS global interrupt, IRQ 67
-    pub fn set_cable(&mut self, connected: bool);              // soc: D+/D- reach a UsbHost and VBUS is up
+    pub fn irq(&self) -> bool;                                 // level of the interrupt
+    pub fn set_cable(&mut self, connected: bool);              // D+/D- reach a UsbHost
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction;     // the port for a computer that looks at this time
     pub fn is_configured(&self) -> bool;
 }
@@ -328,6 +330,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 |---|---|
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32f4` | implements `Processor` |
+| `otg` | the USB controller of the STM32F405 and the ESP32-S3 as a device |
 | `ice40` | iCE40 FPGAs: bitstream to netlist, evaluator, configuration logic, `Processor` |
 | `xtensa` | Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `esp32s3` | memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
@@ -472,9 +475,11 @@ know when changing it:
 - Whoever opens a port of the board has to be another process than the one that runs the board. A call to the driver may wait until the
   device leaves, the device leaves when its line closes, and the line closes when the process ends, which waits for the call.
 - The kernel keeps bus resets, SET_ADDRESS and the sleep of a bus to itself. A chip that needs the first two makes them itself, when the
-  first question comes (`stm32f4::otg_wire`).
+  first question comes (`otg::wire`).
 - The driver refuses to let the computer sleep while a device is plugged in. So the devices leave when logind announces a sleep, and come
   back afterwards (`usb::sleep`; needs `gdbus` and `systemd-inhibit`).
+- A simulated keyboard types into whatever window has the focus, and a simulated disk may be mounted, as real ones would. Tests keep
+  such devices to themselves (`crates/e2e/tests/tinyusb.rs`, `mini_air/storage.rs`) and never show them to the kernel.
 - Not there yet: transfers at a fixed rate (sound, cameras) and low speed.
 - ST's bootloader (DFU) is a program in the chip's ROM, which is not simulated: a firmware that starts it, or a BOOT0 pin that is held, stops the
   chip with a finding, and the device leaves. Programs that wait for a DFU device wait in vain.
