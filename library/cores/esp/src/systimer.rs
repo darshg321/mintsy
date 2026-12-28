@@ -69,9 +69,13 @@ impl Systimer {
         let compare = &self.compare[comparator];
         let Some(target) = compare.target.filter(|_| self.works(comparator) && !compare.struck) else { return NEVER };
         let unit = &self.units[compare.unit()];
-        // Passed by less than half the range: now. More: the counter has to come round (TRM table 11.4-2).
-        let ahead = target.wrapping_sub(unit.at(now)) & MASK;
-        if ahead > 1 << 51 { now } else { unit.after(now, ahead).max(now) }
+        // Passed by less than half the range: now. More: the counter has to come round (TRM table 11.4-2, C3 TRM table 10.4-2). A
+        // target ahead is waited for, however far it is: ESP-IDF sets the last one but 15 when no timer runs.
+        let count = unit.at(now) & MASK;
+        if (target..target + (1 << 51) - 1).contains(&count) && count != target {
+            return now;
+        }
+        unit.after(now, target.wrapping_sub(count) & MASK).max(now)
     }
 }
 
@@ -249,5 +253,19 @@ mod tests {
         soc.write_word(&mut mem, BASE + 0x58, 1).unwrap(); // the same target again: long past
         soc.run_events(&mut mem, 10_000);
         assert!(soc.matrix.level(source::SYSTIMER + 2));
+    }
+
+    /// `esp_timer` sets this one while no timer runs (TRM table 11.4-2, first row).
+    #[test]
+    fn the_last_target_of_all_is_waited_for() {
+        let (mut soc, mut mem) = bench::bare();
+        soc.run_events(&mut mem, 3000);
+        soc.write_word(&mut mem, BASE, 0x4600_0000 | 1 << 22).unwrap();
+        soc.write_word(&mut mem, BASE + 0x64, 4).unwrap();
+        soc.write_word(&mut mem, BASE + 0x2C, 0xF_FFFF).unwrap();
+        soc.write_word(&mut mem, BASE + 0x30, 0xFFFF_FFF0).unwrap();
+        soc.write_word(&mut mem, BASE + 0x58, 1).unwrap();
+        soc.run_events(&mut mem, 1_000_000);
+        assert!(!soc.matrix.level(source::SYSTIMER + 2));
     }
 }

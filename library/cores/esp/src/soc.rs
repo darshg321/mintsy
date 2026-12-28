@@ -247,7 +247,9 @@ impl Soc {
         let depth = cause.depth();
         if depth == ResetDepth::Cpu {
             // the permission control is locked "until the next CPU reset" (TRM 15.8, C3 TRM 14.8)
-            if cores[0] && let Some((base, table)) = self.chip.plain.first() {
+            if cores[0]
+                && let Some((base, table)) = self.chip.plain.first()
+            {
                 self.scratch.retain(|(block, _)| *block != base >> 12);
                 self.plain_reset(*base, table);
             }
