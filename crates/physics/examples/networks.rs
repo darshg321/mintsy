@@ -69,9 +69,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             placed.push(Placed { supply: *pad, ground: back, member });
         }
         let start = Instant::now();
-        let Some((rail, there)) = supplies.rail(id, &placed) else { continue };
+        let Some((rail, there)) = supplies.rail(id, &placed) else {
+            let has_source = matches!(placed.first(), Some(Placed { member: Member::Source { .. }, .. }));
+            let why = if has_source { "but NO network came out of it" } else { "no chip among them that could be the source" };
+            println!("{}: {} members, {why}", net.name, placed.len());
+            continue;
+        };
         let built = start.elapsed();
         if rail.loads().is_empty() {
+            println!("{}: {} of {} connected, no chip that draws from it", net.name, there.len(), placed.len());
             continue;
         }
         println!(

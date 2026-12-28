@@ -1,0 +1,110 @@
+# Pins from the pin configurations of the datasheet and Microchip's ATDF files. The core is the crate avr, the units around it are avr8.
+name = "ATmega16U2"
+description = "8-bit AVR microcontroller with USB, 16 MHz, 16 KB flash, 512 bytes of RAM; the USB interface of the Arduino Uno R3 and Mega R3"
+manufacturer = "Microchip"
+parts = ["ATMEGA16U2-AU", "ATMEGA16U2-AUR", "ATMEGA16U2-MU", "ATMEGA16U2-MUR"]
+status = "verified"
+leaves_out = "debugWIRE and JTAG, programming through SPI and in parallel, the synchronous mode and other than 8 data bits of the USART, TWI as a slave, the errors of the ADC but for noise, start-up of the voltage reference, calibration of the RC oscillator, currents of single units, USB at low speed, isochronous transfers, the clock selection registers CLKSEL, the comparator's multiplexer"
+model = "AVR8"
+gpio = true
+
+[[datasheet]]
+title = "doc7799"
+revision = "E"
+url = "https://ww1.microchip.com/downloads/en/DeviceDoc/doc7799.pdf"
+sha256 = "182d44b3834632028e2258ee410b3ad33ee89c692695b6dc3e68cbdd08a5d03a"
+
+[functions]
+VCC = ["VDD", "VCC_*"]
+GND = ["EP", "EPAD", "VSS", "GND_*", "AGND"]
+AVCC = ["AVDD", "AVCC_*"]
+PC0 = ["XTAL2", "XTAL2/*", "*/XTAL2"]
+PC1 = ["RESET", "RESET/*", "*/RESET", "~{RESET}*", "*~{RESET}"]
+
+[rules]
+run_ma = { value = [[8, 3, 4, 0.8], [16, 5, 13.5, 3.2]], page = 265, source = "section 26.2: MHz, volts, typical mA active and idle", quote = "Active 8 MHz, VCC = 3V 4 6", derived = "the rows of the table for active and idle mode" }
+down_ua = { value = 5, page = 265, source = "power-down with the watchdog off", quote = "WDT disabled, regulator disabled,VCC = 3V 5 10" }
+speed = { value = [[2.7, 8], [4.5, 16]], page = 1, source = "operating voltages: volts, then the highest clock in MHz", quote = "8 MHz at 2.7V - Industrial range", derived = "corners of the safe operating area" }
+
+[[package]]
+footprint = ["*TQFP-32*", "*TQFP32*", "*LQFP-32*", "*LQFP32*", "*QFP*32*"]
+page = 2
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "Pinout"
+[package.pads]
+1 = "XTAL1"
+2 = "PC0"
+3 = "GND"
+4 = "VCC"
+5 = "PC2"
+6 = "PD0"
+7 = "PD1"
+8 = "PD2"
+9 = "PD3"
+10 = "PD4"
+11 = "PD5"
+12 = "PD6"
+13 = "PD7"
+14 = "PB0"
+15 = "PB1"
+16 = "PB2"
+17 = "PB3"
+18 = "PB4"
+19 = "PB5"
+20 = "PB6"
+21 = "PB7"
+22 = "PC7"
+23 = "PC6"
+24 = "PC1"
+25 = "PC5"
+26 = "PC4"
+27 = "UCAP"
+28 = "UGND"
+29 = "D+"
+30 = "D-"
+31 = "UVCC"
+32 = "AVCC"
+
+[[package]]
+footprint = ["*QFN-32*", "*QFN32*", "*VQFN-32*", "*MLF-32*", "*VQFN*32*"]
+page = 2
+source = "figure 1-1, read from the drawing; the same in the ATDF file"
+quote = "Pinout"
+[package.pads]
+1 = "XTAL1"
+2 = "PC0"
+3 = "GND"
+4 = "VCC"
+5 = "PC2"
+6 = "PD0"
+7 = "PD1"
+8 = "PD2"
+9 = "PD3"
+10 = "PD4"
+11 = "PD5"
+12 = "PD6"
+13 = "PD7"
+14 = "PB0"
+15 = "PB1"
+16 = "PB2"
+17 = "PB3"
+18 = "PB4"
+19 = "PB5"
+20 = "PB6"
+21 = "PB7"
+22 = "PC7"
+23 = "PC6"
+24 = "PC1"
+25 = "PC5"
+26 = "PC4"
+27 = "UCAP"
+28 = "UGND"
+29 = "D+"
+30 = "D-"
+31 = "UVCC"
+32 = "AVCC"
+33 = "GND"
+
+[[match]]
+when = [{ id = ["ATMEGA16U2", "ATMEGA16U2-*"] }]
+params = { chip = "ATmega16U2" }

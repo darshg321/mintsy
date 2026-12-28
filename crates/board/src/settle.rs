@@ -2,7 +2,7 @@
 use crate::fabric::{Fabric, LOGIC_AMPS};
 use crate::solver::NONE;
 use crate::state::{Command, Core, level_at};
-use crate::{Kind, Ns, PinEvent, PinId, Severity};
+use crate::{Kind, Level, Ns, PinEvent, PinId, Severity};
 
 /// Small changes of current are at most this old. A multimeter shows a few values in a second.
 const CATCH_UP_NS: Ns = 10_000_000;
@@ -229,6 +229,12 @@ impl Fabric {
         if self.core.trace.on {
             self.core.trace_net(net);
         }
+        let way = self.core.way_of(net);
+        if self.core.wires.grounds.is_none() {
+            self.open_grounds();
+        }
+        let weak = self.core.wires.grounds.as_ref().is_some_and(|grounds| !grounds.is_empty());
+        let mut edge = None;
         let volts = self.core.solver.volts[net as usize];
         let (low, high) = self.core.nets[net as usize].window;
         let mut suspect =
@@ -243,8 +249,18 @@ impl Fabric {
             suspect |= drive.siemens > 0.0 && ((drive.volts - volts) * drive.siemens).abs() > pin.amps_max.min(LOGIC_AMPS);
             let level = level_at(volts, pin.vil_max, pin.vih_min);
             if level == pin.last_level {
+                if pin.late {
+                    self.forget_late(PinId(id));
+                }
                 continue;
             }
+            if (way != NONE || weak) && level != Level::Floating && pin.last_level != Level::Floating {
+                edge = Some(level == Level::High);
+                if way != NONE && self.raise_bent(way, PinId(id), level) {
+                    continue;
+                }
+            }
+            let pin = &mut self.core.pins[id as usize];
             pin.last_level = level;
             let (part, processor, on_bus, pin) = (pin.part, pin.processor, Core::on_bus(pin), PinId(id));
             if on_bus {
@@ -255,6 +271,14 @@ impl Fabric {
                 self.count_heard(net);
             } else if self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_level(ctx, pin, level));
+            }
+        }
+        if let Some(up) = edge {
+            if way != NONE {
+                self.raise_neighbours(way, up);
+            }
+            if weak {
+                self.count_bounce(net);
             }
         }
         if self.core.nets[net as usize].probed {

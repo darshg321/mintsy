@@ -176,3 +176,32 @@ fn rules_of_a_project() {
     assert_eq!(rules.patterns, [pair("USB*", "Fast"), pair("CLK", "Fast")]);
     assert!(Rules::parse("{").is_err());
 }
+
+#[test]
+fn rules_of_its_own() {
+    let folder = std::env::temp_dir().join(format!("boardsim-dru-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).unwrap();
+    let project = folder.join("a.kicad_pro");
+    std::fs::write(&project, "{}").unwrap();
+    let text = r#"(version 1)
+# (rule "old" (constraint clearance (min 9mm)))
+(rule "Tracks, outside"
+    (layer outer)
+    (condition "A.Type == 'track'") # why
+    (constraint track_width (min 5mil))
+    (constraint clearance (min 0.127mm)))
+(rule all (constraint edge_clearance (min 0.3mm) (opt 0.5mm)) (constraint length (max 40mm)))"#;
+    std::fs::write(folder.join("a.kicad_dru"), text.replace(" # why", "")).unwrap();
+    let rules = Rules::load(&project).unwrap();
+    std::fs::remove_dir_all(&folder).unwrap();
+    let least = |of: usize| rules.custom[of].least.iter().map(|(kind, mm)| format!("{kind} {mm:.3}")).collect::<Vec<_>>();
+    assert_eq!(rules.custom.iter().map(|rule| rule.name.as_str()).collect::<Vec<_>>(), ["Tracks, outside", "all"]);
+    assert_eq!(
+        (least(0), least(1)),
+        (vec!["track_width 0.127".into(), "clearance 0.127".into()], vec!["edge_clearance 0.300".to_owned()])
+    );
+    assert_eq!(
+        (rules.custom[0].condition.as_str(), rules.custom[1].condition.as_str()),
+        ("on layer outer, A.Type == 'track'", "")
+    );
+}

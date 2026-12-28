@@ -404,12 +404,11 @@ impl Esp32s3 {
     }
 
     /// Volts between the worst supply pin and the worst ground pin. `None` when one of them hangs in the air.
-    fn supply(&self) -> Option<f64> {
-        let worst = |pins: &[PinId], pick: fn(f64, f64) -> f64| -> Option<f64> {
-            let volts = pins.iter().map(|p| self.soc.fabric.volts(*p)).collect::<Option<Vec<_>>>()?;
-            volts.into_iter().reduce(pick)
-        };
-        Some(worst(&self.supplies, f64::min)? - worst(&self.grounds, f64::max)?)
+    fn supply(&mut self) -> Option<f64> {
+        let fabric = &mut self.soc.fabric;
+        let supplies = self.supplies.iter().map(|pin| fabric.lowest_volts(*pin)).collect::<Option<Vec<_>>>()?;
+        let grounds = self.grounds.iter().map(|pin| fabric.volts(*pin)).collect::<Option<Vec<_>>>()?;
+        Some(supplies.into_iter().reduce(f64::min)? - grounds.into_iter().reduce(f64::max)?)
     }
 
     /// Supply and enable pin. Decides whether the chip runs.

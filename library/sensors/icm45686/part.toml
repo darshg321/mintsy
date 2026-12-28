@@ -27,6 +27,8 @@ RESV = ["RESV*", "MAS_DA", "MAS_CLK", "NC"]
 wide_ranges = true
 
 [rules]
+setup_ns = { value = 13, page = 24, source = "section 3.5, SPI timing", quote = "SDI Setup Time 13 13 ns" }
+valid_ns = { value = 18.5, page = 24, source = "section 3.5, SPI timing, into 20 pF", quote = "SDO Valid Time Cload = 20 pF 18.5 18.5 ns" }
 supply = { value = [1.71, 3.6], page = 20, source = "table 3", quote = "VDD 1.71 1.8 3.6 V" }
 supply_vddio = { value = [1.08, 3.6], page = 20, source = "table 3; 1.1 V at least with I3C", quote = "VDDIO 1.08* 1.8 3.6 V" }
 supply_max = { value = 4.0, page = 26, source = "table 9", quote = ["Supply Voltage, VDD -0.5 V to +4 V", "Supply Voltage, VDDIO -0.5 V to +4 V"] }

@@ -316,7 +316,7 @@ static void setup(void) {
 void systick(void) { now++; }
 
 int main(void) {
-  static void (*const screens[])(void) = { weather, game_play, about };
+  static void (*const screens[])(void) = { game_play, weather, about };
   unsigned screen = 0, frames = 0;
   uint32_t due = 0;
   setup();
@@ -337,9 +337,9 @@ int main(void) {
       past[past_at++ % 128] = height < 0 ? 0 : height > 16 ? 16 : height;
     }
     screens[screen]();
-    if (screen == 0) lights((2 << knob * 8 / 4096) - 1);
-    else if (screen == 1) lights(game.balls ? 0xFF >> (8 - game.score % 9) : frames / 8 % 2 ? 0xAA : 0x55);
-    else lights(1 << (frames / 3 % 14 < 8 ? frames / 3 % 14 : 14 - frames / 3 % 14));
+    unsigned to_and_fro = 1 << (frames / 3 % 14 < 8 ? frames / 3 % 14 : 14 - frames / 3 % 14);
+    if (screen == 1) lights((2 << knob * 8 / 4096) - 1);
+    else lights(screen == 0 && game.score ? 0xFFu >> (8 - game.score % 9) : to_and_fro);
     next_pressed = go_pressed = false;
     display_send();
     frames++;

@@ -6,6 +6,7 @@
 //! is built again, after its first "live"), "gone" (no board any more), "trouble", and files that the program has written.
 use crate::bring;
 use crate::zip::{self, Packed};
+use control::commands::{Does, find};
 use control::file;
 use control::parcel::{Parcel, Teller};
 use control::{Asked, Desk, Keep, Live, turn};
@@ -15,6 +16,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError};
 
+/// These take seconds in which the board would stand still. So another worker does them, with a copy of the files: it switches the
+/// same project on for a moment.
+const LONG: &[&str] = &["review", "compare"];
+
 pub struct Far {
     desk: Arc<Desk>,
     /// Number of the order, and where its answer will come from.
@@ -23,6 +28,8 @@ pub struct Far {
     told: Option<(String, u64, u64)>,
     teller: Teller,
     out: Vec<Parcel>,
+    /// Orders for another worker, with the files that they need.
+    aside: Vec<Parcel>,
     /// Files for the visitor, and what for: "save", "show" or "play".
     gifts: Vec<(Packed, String)>,
 }
@@ -41,8 +48,15 @@ impl Far {
             told: None,
             teller: Teller::default(),
             out: Vec::new(),
+            aside: Vec::new(),
             gifts: Vec::new(),
         }
+    }
+
+    /// Reads the library, which the first board would have to wait for otherwise.
+    pub fn warm(&self) {
+        let given = json!({ "text": "resistor" });
+        let _ = self.desk.call("parts search", given.as_object().cloned().unwrap_or_default());
     }
 
     /// Does what the window wants.
@@ -50,6 +64,18 @@ impl Far {
         let head = &parcel.head;
         if let Some(number) = head["ask"].as_u64() {
             let given = head["arguments"].as_object().cloned().unwrap_or_default();
+            let is_long = head["command"].as_str().is_some_and(|name| LONG.contains(&name)) && !given.contains_key("board");
+            if let Some(project) = is_long.then(|| self.project()).flatten() {
+                let mut order = parcel;
+                let command = order.head["command"].as_str().and_then(find);
+                if command.is_some_and(|command| matches!(command.does, Does::Either(..))) {
+                    order.head["arguments"]["board"] = project;
+                } else {
+                    // it is about a board that runs, so there has to be one
+                    self.aside.push(Parcel::new(json!({ "ask": 0, "command": "load", "arguments": { "board": project } })));
+                }
+                return self.aside.push(order);
+            }
             match self.desk.ask(head["command"].as_str().unwrap_or_default(), given) {
                 Asked::Now(result) => {
                     self.follow(); // what it has changed is known before the answer
@@ -71,6 +97,14 @@ impl Far {
             host::memory::apply(path, change);
         }
         self.news();
+    }
+    /// The folder of the project that runs.
+    fn project(&self) -> Option<Value> {
+        let session = self.desk.session().filter(|(_, session)| !session.live().ended);
+        session
+            .and_then(|_| self.desk.call("board", Map::new()).ok())
+            .map(|mut board| board["project"]["folder"].take())
+            .filter(Value::is_string)
     }
     fn answer(&mut self, number: u64, result: Result<Value, String>) {
         self.out.push(Parcel::new(match result {
@@ -150,6 +184,15 @@ impl Far {
     /// What there is to tell the window since the last time.
     pub fn take(&mut self) -> Vec<Parcel> {
         std::mem::take(&mut self.out)
+    }
+    /// Orders for another worker. First come all files, then the orders.
+    pub fn aside(&mut self, folders: &[&Path]) -> Vec<Parcel> {
+        let orders = std::mem::take(&mut self.aside);
+        if orders.is_empty() {
+            return orders;
+        }
+        let files = host::memory::everything(folders).into_iter().map(|(path, change)| file::pack(&path, change));
+        files.chain(orders).collect()
     }
     pub fn gifts(&mut self) -> Vec<(Packed, String)> {
         std::mem::take(&mut self.gifts)

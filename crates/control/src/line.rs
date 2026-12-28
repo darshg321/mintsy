@@ -8,7 +8,7 @@ use board::Line;
 use std::io::{self, ErrorKind, Read, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError};
 #[cfg(target_os = "linux")]
 use std::time::Duration;
 
@@ -17,6 +17,10 @@ pub const HOLD: &str = "hold-port";
 /// How often the holder looks for work. Data is not lost meanwhile: the kernel keeps it.
 #[cfg(target_os = "linux")]
 const LOOK: Duration = Duration::from_millis(3);
+/// So much waits at most between the threads. A port that has more to say has to wait, like at a computer that is slow.
+const WAITING: usize = 64;
+/// Bytes that `take` returns at most: whoever calls it has other things to do, however much is coming.
+const MOST: usize = 1 << 16;
 /// The first byte from the holder says that the port is open.
 const OPEN: u8 = b'+';
 
@@ -46,7 +50,7 @@ impl RealLine {
             .spawn()?;
         let mut input = holder.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
         let (orders, inbox) = mpsc::channel::<Vec<u8>>();
-        let (out, heard) = mpsc::channel();
+        let (out, heard) = mpsc::sync_channel(WAITING);
         // Pipes, not the port: nothing here waits for the driver. The holder goes when its input closes, which happens when
         // `orders` is dropped.
         std::thread::Builder::new().name("to a serial port".into()).spawn(move || {
@@ -66,6 +70,9 @@ impl RealLine {
     pub fn take(&mut self) -> Result<Vec<u8>, String> {
         let mut data = Vec::new();
         loop {
+            if data.len() >= MOST {
+                return Ok(data);
+            }
             match self.heard.try_recv() {
                 Ok(Heard::Data(mut more)) => {
                     if !std::mem::replace(&mut self.is_open, true) && more.first() == Some(&OPEN) {
@@ -81,7 +88,7 @@ impl RealLine {
     }
 }
 
-fn listen(mut holder: Child, out: &Sender<Heard>) {
+fn listen(mut holder: Child, out: &SyncSender<Heard>) {
     let mut buffer = [0; 4096];
     while let Some(Ok(count @ 1..)) = holder.stdout.as_mut().map(|output| output.read(&mut buffer)) {
         if out.send(Heard::Data(buffer[..count].to_vec())).is_err() {
@@ -167,7 +174,10 @@ mod tests {
         let port = format!("/dev/boardsim-nobody-{}", std::process::id());
         let mut line = RealLine::open(Path::new("yes"), &port, Line { baud: 9600, dtr: false, rts: false }).unwrap();
         until("it starts", || runs(&port));
-        assert!(line.take().is_ok());
+        // it comes faster than it is read, and still nobody reads for ever
+        for _ in 0..20 {
+            assert!(line.take().unwrap().len() < MOST + 4096);
+        }
         drop(line);
         until("it ends", || !runs(&port));
     }

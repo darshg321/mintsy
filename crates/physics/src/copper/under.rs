@@ -22,6 +22,21 @@ pub struct Neighbour {
     pub net: Option<NetId>,
     pub gap_mm: f64,
     pub kind: Beside,
+    /// Index into the tracks, if it is one.
+    pub track: Option<usize>,
+}
+
+/// A track on another layer that runs along with one.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub struct Company {
+    pub track: usize,
+    /// Along the first one.
+    pub from_mm: f64,
+    pub to_mm: f64,
+    /// From middle to middle, to the left of the first one.
+    pub offset_mm: f64,
+    /// They were drawn in opposite directions.
+    pub turned: bool,
 }
 
 /// A part of a track with the same surroundings from end to end.
@@ -89,13 +104,68 @@ impl Copper<'_> {
         stretches
     }
 
+    /// Tracks of other nets on layers behind this one that run along with a track, where no area lies between them.
+    pub fn along_with(&self, track: usize) -> Vec<Company> {
+        const STEP: f64 = 0.5;
+        /// Tracks that meet at more than about 20 degrees only cross.
+        const PARALLEL: f64 = 0.94;
+        let own = &self.layout.tracks[track];
+        let length = own.length();
+        let steps = (length / STEP).ceil().max(1.0) as usize;
+        let layers = self.raster.layers.len();
+        let mut found: Vec<Company> = Vec::new();
+        for step in 0..steps {
+            let (from_mm, to_mm) = (length * step as f64 / steps as f64, length * (step + 1) as f64 / steps as f64);
+            let middle = f64::midpoint(from_mm, to_mm);
+            let at = self.along(track, middle);
+            let Some(aside) = self.across(track, middle, 1.0, true) else { continue };
+            let left = Point::new(aside.x - at.x, aside.y - at.y);
+            for layer in own.layer + 1..layers {
+                let reach = 2.0 * self.stack.distance_mm(own.layer, layer) + own.width;
+                for (other, foot, direction) in self.edges[layer].tracks_near(at, reach) {
+                    // `left` turned by a quarter is the direction of this track
+                    let ahead = direction.y * left.x - direction.x * left.y;
+                    if self.layout.tracks[other].net == own.net || ahead.abs() < PARALLEL {
+                        continue;
+                    }
+                    let offset_mm = (foot.x - at.x) * left.x + (foot.y - at.y) * left.y;
+                    let is_same = |last: &&mut Company| {
+                        last.track == other && (last.to_mm - from_mm).abs() < 1e-6 && (last.offset_mm - offset_mm).abs() < 0.1
+                    };
+                    match found.iter_mut().rev().find(is_same) {
+                        Some(last) => last.to_mm = to_mm,
+                        None => found.push(Company { track: other, from_mm, to_mm, offset_mm, turned: ahead < 0.0 }),
+                    }
+                }
+                if self.raster.net(layer, at).is_some() {
+                    break;
+                }
+            }
+        }
+        found
+    }
+
+    /// The copper beside a place on a track, to its left or right.
+    pub fn beside(&self, track: usize, mm: f64, left: bool) -> Option<Neighbour> {
+        let own = &self.layout.tracks[track];
+        let (at, aside) = (self.along(track, mm), self.across(track, mm, 1.0, left)?);
+        let direction = Point::new(aside.x - at.x, aside.y - at.y);
+        let seen = self.edges[own.layer].look(at, direction, REACH_MM + own.width / 2.0, own.net)?;
+        Some(Neighbour { net: seen.net, gap_mm: (seen.distance - own.width / 2.0).max(0.0), kind: seen.kind, track: seen.track })
+    }
+
     /// Surroundings of a trace at a point where it runs in this direction.
     fn at(&self, at: Point, along: Point, width: f64, layer: usize, net: Option<NetId>) -> Stretch {
         // KiCad's y axis points down, so this is the left hand of somebody who walks along the track
         let left = Point::new(along.y, -along.x);
         let look = |side: Point| {
             let seen = self.edges[layer].look(at, side, REACH_MM + width / 2.0, net);
-            seen.map(|(distance, net, kind)| Neighbour { net, gap_mm: (distance - width / 2.0).max(0.0), kind })
+            seen.map(|seen| Neighbour {
+                net: seen.net,
+                gap_mm: (seen.distance - width / 2.0).max(0.0),
+                kind: seen.kind,
+                track: seen.track,
+            })
         };
         let layers = self.raster.layers.len();
         let above = (0..layer).rev().find_map(|other| self.plane_at(at, left, width, layer, other));

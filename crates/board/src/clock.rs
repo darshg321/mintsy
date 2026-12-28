@@ -72,6 +72,13 @@ pub(crate) struct Running {
     next: u64,
 }
 
+impl Running {
+    /// Who sends it, and what.
+    pub fn sent(&self) -> (PinId, Clock) {
+        (self.sender, self.clock)
+    }
+}
+
 impl Core {
     /// The clock that another pin sends to this one.
     pub fn clock_at(&self, pin: PinId) -> Option<&Clock> {
@@ -107,6 +114,13 @@ impl Core {
         (self.clocks[index].timer, self.clocks[index].next) = (timer, next);
         self.drive(sender, if clock.level_after(next) { high_volts } else { 0.0 }, 30.0);
         timer
+    }
+    /// A trace that has just begun gets the clocks that run already.
+    pub fn trace_clocks(&mut self) {
+        for index in 0..self.clocks.len() {
+            let Running { sender, clock, .. } = self.clocks[index];
+            self.trace.push(TraceEvent::Clock { ns: self.now, net: NetId(self.net(sender)), clock: Some(clock) });
+        }
     }
 }
 
@@ -159,9 +173,20 @@ impl Fabric {
             if pin == sender {
                 continue;
             }
+            let clock = clock.and_then(|clock| self.core.clock_as_heard(sender, pin, clock));
             if processor != NONE {
                 self.core.events[processor as usize].push(PinEvent::Clock { at: self.core.at, pin, clock });
             } else if self.core.part_info[part.0 as usize].powered {
+                self.call(part.0 as usize, |part, ctx| part.on_clock(ctx, pin, clock.as_ref()));
+            }
+        }
+        // the clock of a fast link crosses the coupling capacitors in its wires, as the bits do
+        let beyond = self.core.paths.link_of(self.core.net(sender));
+        for index in self.core.paths.link_pins.range(beyond) {
+            let pin = PinId(self.core.paths.link_pins.at(index));
+            let part = self.core.pins[pin.0 as usize].part;
+            let hears = self.core.pin_info[pin.0 as usize].takes_stream && self.core.signal(pin) != signal;
+            if hears && self.core.part_info[part.0 as usize].powered {
                 self.call(part.0 as usize, |part, ctx| part.on_clock(ctx, pin, clock.as_ref()));
             }
         }
@@ -170,7 +195,10 @@ impl Fabric {
     pub(crate) fn tell_clocks(&mut self, part: usize) {
         for at in 0..self.core.part_info[part].pins.len() {
             let pin = self.core.part_info[part].pins[at];
-            if let Some(clock) = self.core.clock_at(pin).copied() {
+            let signal = self.core.signal(pin);
+            let running = self.core.clocks.iter().find(|c| c.signal == signal && c.sender != pin);
+            let Some((sender, clock)) = running.map(|running| (running.sender, running.clock)) else { continue };
+            if let Some(clock) = self.core.clock_as_heard(sender, pin, clock) {
                 self.call(part, |part, ctx| part.on_clock(ctx, pin, Some(&clock)));
             }
         }

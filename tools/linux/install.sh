@@ -43,7 +43,9 @@ if [ -n "$undo" ]; then
     refresh "$share"
     # what refresh has made for nobody else
     if [ -d "$share/mime/packages" ] && [ -z "$(ls -A "$share/mime/packages")" ]; then
-        (cd "$share/mime" && rm -f aliases generic-icons globs globs2 icons magic mime.cache subclasses treemagic types version XMLnamespaces)
+        (cd "$share/mime" && rm -f aliases generic-icons globs globs2 icons magic mime.cache subclasses treemagic types version XMLnamespaces \
+            application/x-boardsim-project.xml application/x-kicad-project.xml
+            rmdir application 2> /dev/null || true)
     fi
     [ "$(ls -A "$share/applications" 2> /dev/null)" != mimeinfo.cache ] || rm -f -- "$share/applications/mimeinfo.cache"
     while IFS= read -r folder; do

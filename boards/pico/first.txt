@@ -1,0 +1,12 @@
+# What the example is given before a visitor gets it (crates/online/examples/pack.rs): main.py goes into the flash, by the raw mode of
+# MicroPython's prompt, which carries out what comes until Ctrl-D.
+serial read {"until": ">>>"}
+serial write {"raw": true, "text": "\u0001"}
+serial write {"raw": true, "text": "with open('main.py','w') as f: f.write(r\u0027\u0027\u0027"}
+serial write {"raw": true, "text": "@main.py"}
+serial write {"raw": true, "text": "\u0027\u0027\u0027)\u0004"}
+run {"seconds": 1.5}
+serial write {"raw": true, "text": "\u0002"}
+power {"to": "cycle"}
+serial read {"until": "moves the eyes", "seconds": 5}
+project view {"set": {"tool": "Console", "line_end": "cr"}}

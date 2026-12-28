@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 use common::{Bench, Random, follow, image, load, pins, run, scratch, steps};
+use ice40::blocks::Cell;
 use ice40::chipdb;
 use ice40::circuit::Oscillator;
 use ice40::design::Design;
@@ -109,7 +110,7 @@ fn compare(path: &Path) {
         eprintln!("{name}: not compared, has a {}", other.cell.kind);
         return;
     }
-    if design.engine.has_multiplier_or_spram() {
+    if design.engine.models().any(|model| !matches!(model, Cell::Ram(_))) {
         eprintln!("{name}: not compared, has multipliers or SPRAM");
         return;
     }

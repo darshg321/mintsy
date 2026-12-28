@@ -1,4 +1,7 @@
 #!/bin/sh
-# Needs arm-none-eabi-gcc, in the PATH or as $CC. Writes demo.elf beside this file, or where the first argument says.
-cd "$(dirname "$0")" && ${CC:-arm-none-eabi-gcc} -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -Wall -Wextra -ffreestanding -ffunction-sections -fno-tree-loop-distribute-patterns \
-  -nostdlib -Wl,--gc-sections -T demo.ld main.c -lgcc -o "${1:-demo.elf}"
+# Makes boards/demo/build/demo.elf. Needs arm-none-eabi-gcc: $CC, the one in .tools, or the one in the PATH.
+cd "$(dirname "$0")" && mkdir -p ../build || exit 1
+own=../../../.tools/pico/arm-gnu/bin/arm-none-eabi-gcc
+[ -n "$CC" ] || { [ -x $own ] && CC=$own || CC=arm-none-eabi-gcc; }
+"$CC" -mcpu=cortex-m4 -mthumb -mfloat-abi=soft -Os -Wall -Wextra -ffreestanding -ffunction-sections -fno-tree-loop-distribute-patterns \
+  -nostdlib -Wl,--gc-sections -T demo.ld main.c -lgcc -o ../build/demo.elf

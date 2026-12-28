@@ -111,10 +111,9 @@ class Site:
         """A picture that a script turns into a moving one. Without the script, or for who wants less motion, it stays a picture with a link."""
         films = {}
         for key in (name, f"{name}-light", f"{name}-phone", f"{name}-phone-light"):
-            for kind in ("webm", "mp4"):
-                if (HERE / f"media/{key}.{kind}").exists():
-                    films.setdefault(key[len(name):], f"{up}media/{key}")
-                    self.used.add(f"{key}.{kind}")
+            if (HERE / f"media/{key}.mp4").exists():
+                films[key[len(name):]] = f"{up}media/{key}.mp4"
+                self.used.add(f"{key}.mp4")
         if not films:
             return self.shot(up, name, alt, caption)
         data = "".join(f' data-film{key}="{file}"' for key, file in films.items())

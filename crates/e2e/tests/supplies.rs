@@ -25,7 +25,8 @@ impl Bench {
         linked::register();
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards").join(name);
         let loaded = kicad::load_board(&folder, kicad::Source::Schematic, &[]).unwrap();
-        let machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
+        let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
+        circuit::lay(&loaded, machine.board());
         let is_source = |model: &str| ["UsbHost", "LiPo", "Battery"].contains(&model);
         let sources = loaded.spec.parts.iter().filter(|part| part.external && is_source(&part.model) && !part.pulled_out);
         let sources = sources.map(|part| part.reference.clone()).collect();

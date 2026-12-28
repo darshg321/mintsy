@@ -74,7 +74,8 @@ impl Teller {
     pub fn tell(&mut self, live: &Live) -> Parcel {
         let mut parcel = Parcel::new(json!({
             "sequence": live.sequence, "generation": live.generation, "now": live.now, "running": live.running, "speed": live.speed,
-            "ratio": live.ratio, "trouble": live.trouble, "describe": live.describe, "status": live.status, "ended": live.ended,
+            "ratio": live.ratio, "trouble": live.trouble, "kept_out": live.kept_out, "describe": live.describe, "status": live.status, "ended": live.ended,
+            "laid": live.laid, "in_computer": live.in_computer, "unsaved": live.unsaved,
         }));
         if self.generation != Some(live.generation) {
             *self = Self { generation: Some(live.generation), ..Self::default() };
@@ -155,9 +156,13 @@ impl Listener {
             speed: read("speed").as_f64(),
             ratio: read("ratio").as_f64().unwrap_or_default(),
             trouble: text(&read("trouble")),
+            kept_out: text(&read("kept_out")),
             describe: read("describe"),
             status: read("status"),
             ended: read("ended") == true,
+            laid: read("laid") == true,
+            in_computer: read("in_computer") == true,
+            unsaved: text(&read("unsaved")),
             spec,
             drawn,
             terminals,
@@ -199,6 +204,8 @@ mod tests {
             describe: json!({ "nets": { "GND": { "volts": 0.1 } } }),
             terminals: vec![port],
             screens: BTreeMap::from([("U2".to_owned(), screen)]),
+            laid: true,
+            unsaved: Some("the disk is full".into()),
             ..Live::default()
         };
         let (mut teller, mut listener) = (Teller::default(), Listener::default());

@@ -22,6 +22,7 @@ pub mod live;
 mod looks;
 mod menus;
 pub mod middle;
+mod next;
 #[cfg(target_arch = "wasm32")]
 mod online;
 mod paint;
@@ -29,6 +30,7 @@ mod palette;
 pub mod picture;
 mod place;
 mod plan;
+mod plot;
 pub mod report;
 mod ruler;
 pub mod schematic;

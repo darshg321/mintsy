@@ -12,9 +12,12 @@ board = { path = "crates/board" }
 kicad = { path = "crates/kicad" }
 project = { path = "crates/project" }
 physics = { path = "crates/physics" }
+circuit = { path = "crates/circuit" }
 library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
+fpga = { path = "library/cores/fpga" }
 xtensa = { path = "library/cores/xtensa" }
+avr = { path = "library/cores/avr" }
 otg = { path = "library/cores/otg" }
 stm32 = { path = "library/models/stm32" }
 rp2040 = { path = "library/models/rp2040" }
@@ -24,6 +27,8 @@ analog_switch = { path = "library/models/analog_switch" }
 tft = { path = "library/models/tft" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
+ecp5 = { path = "library/models/ecp5" }
+avr8 = { path = "library/models/avr8" }
 machine = { path = "crates/machine" }
 review = { path = "crates/review" }
 control = { path = "crates/control" }
@@ -39,6 +44,7 @@ w25q128 = { path = "library/models/w25q128" }
 max3421e = { path = "library/models/max3421e" }
 usb_bridges = { path = "library/models/usb_bridges" }
 sd_card = { path = "library/models/sd_card" }
+sdram = { path = "library/models/sdram" }
 usb_devices = { path = "library/models/usb_devices" }
 sht4x = { path = "library/models/sht4x" }
 sgp4x = { path = "library/models/sgp4x" }
@@ -57,6 +63,7 @@ gps_ublox = { path = "library/models/gps_ublox" }
 qmc5883l = { path = "library/models/qmc5883l" }
 analog_video = { path = "library/models/analog_video" }
 vga_monitor = { path = "library/models/vga_monitor" }
+hdmi_monitor = { path = "library/models/hdmi_monitor" }
 host = { path = "crates/host" }
 gui = { path = "crates/gui" }
 usb = { path = "crates/usb" }
@@ -123,53 +130,51 @@ lto = "off"
 debug = false
 strip = true
 
-# the online version. Every visitor downloads it, so what does not run all the time is made small; board, models and processors are
+# the online version (tools/build-online.sh). Every visitor downloads it, so what does not run all the time is made small; board, models and processors are
 # made fast. Optimised across crates in a way that a small computer can do as well
-[profile.online]
+[profile.page]
 inherits = "release"
 lto = "thin"
 codegen-units = 16
 debug = false
 
-[profile.online.package.control]
+[profile.page.package.control]
 opt-level = "s"
-[profile.online.package.eframe]
+[profile.page.package.eframe]
 opt-level = "s"
-[profile.online.package.egui]
+[profile.page.package.egui]
 opt-level = "s"
-[profile.online.package.egui_glow]
+[profile.page.package.egui_glow]
 opt-level = "s"
-[profile.online.package.epaint_default_fonts]
+[profile.page.package.gui]
 opt-level = "s"
-[profile.online.package.gui]
+[profile.page.package.harfrust]
 opt-level = "s"
-[profile.online.package.harfrust]
+[profile.page.package.image]
 opt-level = "s"
-[profile.online.package.image]
+[profile.page.package.kicad]
 opt-level = "s"
-[profile.online.package.kicad]
+[profile.page.package.kurbo]
 opt-level = "s"
-[profile.online.package.kurbo]
+[profile.page.package.library]
 opt-level = "s"
-[profile.online.package.library]
+[profile.page.package.png]
 opt-level = "s"
-[profile.online.package.png]
+[profile.page.package.project]
 opt-level = "s"
-[profile.online.package.project]
+[profile.page.package.read-fonts]
 opt-level = "s"
-[profile.online.package.read-fonts]
+[profile.page.package.review]
 opt-level = "s"
-[profile.online.package.review]
+[profile.page.package.serde_json]
 opt-level = "s"
-[profile.online.package.serde_json]
+[profile.page.package.skrifa]
 opt-level = "s"
-[profile.online.package.skrifa]
+[profile.page.package.toml]
 opt-level = "s"
-[profile.online.package.toml]
+[profile.page.package.toml_parser]
 opt-level = "s"
-[profile.online.package.toml_parser]
+[profile.page.package.vello_common]
 opt-level = "s"
-[profile.online.package.vello_common]
-opt-level = "s"
-[profile.online.package.vello_cpu]
+[profile.page.package.vello_cpu]
 opt-level = "s"

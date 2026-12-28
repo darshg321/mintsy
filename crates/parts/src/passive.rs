@@ -1,4 +1,5 @@
 //! Diodes, LEDs, connectors and capacitors.
+use crate::coupling::Coupling;
 use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
@@ -204,25 +205,45 @@ impl Part for UsbConnector {
     }
 }
 
-/// Only made for capacitors with a known voltage rating; the fabric handles video coupling itself.
+/// Checks the voltage rating, if it is known, and passes edges between two signals on. The fabric handles sound and video itself.
 pub(crate) struct Capacitor {
     volts_max: f64,
+    farads: f64,
     pins: Vec<PinId>,
     over: bool,
+    coupling: Option<Coupling>,
 }
 
 impl Capacitor {
-    pub fn new(volts_max: f64) -> Self {
-        Self { volts_max, pins: Vec::new(), over: false }
+    /// Most capacitors only stand between a supply and ground, and need no code.
+    pub fn matters(spec: &PartSpec) -> bool {
+        spec.param_f64("volts_max", 0.0) > 0.0 || Coupling::matters(spec)
+    }
+    pub fn new(spec: &PartSpec) -> Self {
+        let [volts_max, farads] = ["volts_max", "farads"].map(|key| spec.param_f64(key, 0.0));
+        Self { volts_max, farads, pins: Vec::new(), over: false, coupling: None }
     }
 }
 
 impl Part for Capacitor {
     fn start(&mut self, ctx: &mut Ctx) {
         self.pins = ["1", "2"].iter().filter_map(|n| ctx.pin(n)).collect();
+        if let [a, b] = self.pins[..] {
+            self.coupling = Coupling::new(ctx, self.farads, [a, b]);
+        }
+    }
+    fn on_volts(&mut self, ctx: &mut Ctx, pin: PinId, _volts: Option<f64>) {
+        if let Some(coupling) = &mut self.coupling {
+            coupling.on_volts(ctx, pin);
+        }
+    }
+    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+        if let Some(coupling) = &mut self.coupling {
+            coupling.on_timer(ctx);
+        }
     }
     fn is_electrical(&self) -> bool {
-        true
+        self.volts_max > 0.0
     }
     fn check(&mut self, ctx: &mut Ctx) {
         let [a, b] = self.pins[..] else { return };

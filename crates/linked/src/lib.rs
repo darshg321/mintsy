@@ -35,6 +35,10 @@ const MODULES: &[&Module] = &[
     &tft::MODULE,
     &esp32s3::MODULE,
     &ice40::MODULE,
+    &ecp5::MODULE,
+    &hdmi_monitor::MODULE,
+    &sdram::MODULE,
+    &avr8::MODULE,
 ];
 
 /// From here on models come from this program and not from files. Call it before a board is loaded.

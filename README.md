@@ -17,7 +17,8 @@ On every other distribution of that age, without root, into `~/.local`:
     tar xf boardsim-0.1.0-linux-x86_64.tar.xz
     boardsim-0.1.0-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
 
-Nothing else is needed: no KiCad, no compiler, no network. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
+Nothing else is needed: no KiCad, no compiler, no network. A board to try it with comes along: the app offers it, and it lies in
+`/usr/lib/boardsim/examples/demo` or `~/.local/lib/boardsim/examples/demo`. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
 be opened with it, and `boardsim` works on the command line, with completions and `man boardsim`. A new version is installed over the old
 one; projects, settings and parts of your own stay. Removing leaves only those: projects where you put them, the rest in
 `~/.config/boardsim`, with notes in `~/.local/state/boardsim` and `~/.cache/boardsim` that can be deleted. The program asks nobody for updates and sends nothing anywhere.
@@ -56,6 +57,10 @@ The board fills the window and is what you use. Everything else is closed until 
   chosen in one is chosen in the other. The list at the left has the sheets, a double click on a box opens its sheet, `Alt+Backspace` goes back.
 - "Review" in the dock below judges the layout and marks its places on the board: what matters here, what of the usual advice does not, and
   whether JLCPCB, PCBWay or another maker can make it.
+- The copper of the layout is part of the circuit: edges ring, couple and arrive late, supplies sag. "Is it the layout?" over the problems says
+  whether one comes from there. "Edges" at a net shows what each pin on it gets, "Radiation" the noise that the board makes, against the limits.
+  "Surroundings" has static electricity and a transmitter beside the board. The menu Board switches to ideal wires and back.
+- A board that nothing feeds, that has no program, or whose parts the library lacks says so in a line over it, with the way to change that.
 - `Ctrl+F` finds parts, nets and pins, `Ctrl+Shift+P` everything that can be done, with its key.
 - `F5` runs and pauses, `F8` goes to the next problem, `Escape` closes. A right click on a problem ignores it for this project.
 - `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.
@@ -90,8 +95,12 @@ Closing the window switches the board off. While it is open, the commands below 
 A tool of your own, like a flasher, sees the board and no real device: `boardsim exec -- esptool ...` with the running board, which can be
 used meanwhile, or `boardsim exec BOARD -- esptool ...` with one that is switched on just for this.
 
-Every program on the computer sees the board's USB devices after `boardsim usb connect`. With the `.deb` whoever sits at the computer may do
-that. For the archive, and over ssh, an administrator allows it once: `boardsim setup usb` prints the commands. While they are connected the computer does not go to sleep; `boardsim usb disconnect` ends that.
+While a board runs, every program on the computer finds its USB devices as if the real board was plugged in: flashers, serial terminals, the
+maker's own tool. With the `.deb` this works for whoever sits at the computer; for the archive, and over ssh, an administrator allows it
+once, and `boardsim setup usb` prints the commands. Keyboards, mice, disks and network adapters would do something by themselves, so they
+wait for `boardsim usb connect`. `usb disconnect` takes the board out, `boardsim config simulation.usb false` ends all of it. When the
+computer goes to sleep the devices leave, as if somebody pulled the cable, and come back when it wakes; a program that has the port open
+has to open it again.
 
 ## The page
 
@@ -112,7 +121,7 @@ its path, used and measured, but not `exec`, `program`, dropping a board, or wri
 
 ## In a browser, without installing
 
-    rustup target add wasm32-unknown-unknown   # once; also wasm-bindgen and wasm-opt, see the script
+    rustup target add wasm32-unknown-unknown   # once; also wasm-bindgen, see the script
     tools/build-online.sh                      # makes target/online, a folder for any web server
     python3 -m http.server -d target/online -b 127.0.0.1
 
@@ -138,7 +147,7 @@ what to do. A finding says that something is wrong with a part or net and shows 
 
 - No noise, transients, signal integrity or radio. Temperatures are estimates, good to a factor of two.
 - What a chip itself takes from its supply is not known for most parts; `consumption` names them.
-- Processors so far: STM32F1 and F4 (F103, F401, F405, F407, F411, F427, F429, F446), ESP32-S3 and iCE40 FPGAs. On other boards everything else is still simulated and checked.
+- Processors so far: STM32F1 and F4 (F103, F401, F405, F407, F411, F427, F429, F446), ESP32-S3, iCE40 FPGAs, and AVR (ATmega168P, 328, 328P, 1284P, 2560, 32U4, 16U2, 32U2, ATtiny85). On other boards everything else is still simulated and checked.
 - `boardsim parts missing BOARD` lists what the library does not have, or knows only roughly.
 - Compared with a real board so far: Icey, against the notes in its project. The other boards only against datasheets and firmware.
 
@@ -148,7 +157,7 @@ DESIGN.md has the structure, the board file format and how to add a part.
 
     tools/package.sh FOLDER                    # the program with its library in a folder that can be moved anywhere
     tools/release.sh FOLDER                    # the .deb and the archive, built in a closed-off Ubuntu 22.04 (bwrap, no root)
-    tools/test-release.sh FOLDER BOARD WORD    # installs, uses and removes them on five clean systems in virtual machines
+    tools/test-release.sh FOLDER               # installs, uses and removes them on five clean systems in virtual machines
 
 The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Tests:
 
@@ -159,7 +168,9 @@ The version stands in `Cargo.toml`, what is new in `tools/linux/changelog`. Test
 Tests of whole boards skip themselves when a project, a firmware build or a tool is not on the computer. With `BOARDSIM_E2E=all` in
 the environment that is a failure.
 
-The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `site/build.py` puts it together in `target/site`, which any server can
-serve from any folder. `site/tools/record.py PROGRAM` fetches the help of all commands, terminal output and signals from the program,
-`site/tools/media.py` takes the pictures and clips with the app itself, `site/tools/check.py` looks for dead links, bad contrast and pages that
-do not fit, and `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.
+The site is in `site/`: words in `pages/` and `docs/`, the rest is made. `tools/build-site.sh` makes all of it anew into `target/site`, which
+any server can serve from any folder; `tools/build-site.sh words` only the pages. `site/tools/record.py` fetches the help of all commands,
+terminal output, signals and a review from the program, `site/tools/media.py` takes the pictures and clips with the app itself (`film`, an
+example of the crate `gui`), `site/tools/check.py` looks for dead links, commands that do not exist, bad contrast and pages that do not fit, and
+starts the live board; `site/tools/look.py FOLDER` takes pictures of the pages. The last two need `.tools/web/chrome-headless-shell-linux64`.
+What is shown or held back stands in `site/site.toml`.
