@@ -15,6 +15,7 @@ physics = { path = "crates/physics" }
 library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
 xtensa = { path = "library/cores/xtensa" }
+avr = { path = "library/cores/avr" }
 otg = { path = "library/cores/otg" }
 stm32 = { path = "library/models/stm32" }
 rp2040 = { path = "library/models/rp2040" }
@@ -24,6 +25,7 @@ analog_switch = { path = "library/models/analog_switch" }
 tft = { path = "library/models/tft" }
 esp32s3 = { path = "library/models/esp32s3" }
 ice40 = { path = "library/models/ice40" }
+avr8 = { path = "library/models/avr8" }
 machine = { path = "crates/machine" }
 review = { path = "crates/review" }
 control = { path = "crates/control" }
