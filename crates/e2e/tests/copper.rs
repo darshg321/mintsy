@@ -2,11 +2,11 @@
 //! wires; and what the copper does has to be there.
 #![allow(clippy::unwrap_used)]
 use board::{Finding, Kind};
-use e2e::{board, is_here, missing};
+use e2e::{Session, board, is_here, missing};
 use kicad::{Physics, Source};
 use machine::Machine;
+use serde_json::json;
 use std::path::Path;
-use usb::Computer;
 
 /// What was found in a second, and the machine as it is then.
 fn run(name: &str, physics: Physics, faults: &[&str]) -> (Vec<Finding>, Machine) {
@@ -87,35 +87,26 @@ fn a_radio_needs_the_capacitors_at_its_supply() {
     assert!(sag.evidence.iter().any(|evidence| evidence.curve.is_some()), "{}", sag.text());
 }
 
-/// The example `boards/long-clock`, and what the flash chip on it says to the firmware.
-fn long_clock(physics: Physics, faults: &[&str]) -> Option<(Vec<Finding>, String)> {
+/// The example `boards/long-clock`: what its serial port says, and whether the clock line is found.
+fn long_clock(level: &str, faults: &[&str]) -> Option<(String, bool)> {
     if !is_here("long-clock") {
         return None;
     }
-    let faults: Vec<String> = faults.iter().map(ToString::to_string).collect();
-    let mut loaded = kicad::load_board(&board("long-clock"), Source::Schematic, &faults).unwrap();
-    loaded.physics = physics;
-    let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
-    circuit::lay(&loaded, machine.board());
-    let mut computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
-    let mut said = Vec::new();
-    for _ in 0..200 {
-        computer.run_for(&mut machine, 10_000_000).unwrap();
-        machine.serial("U1", 0, |port| said.extend(port.take()));
-    }
-    Some((machine.board().findings().to_vec(), String::from_utf8_lossy(&said).into_owned()))
+    let session = Session::load(&board("long-clock/board.toml"), faults);
+    session.ask("physics", &json!({ "level": level }));
+    session.run(1.5);
+    let said = session.ask("serial read", &json!({}))["text"].as_str().unwrap().to_owned();
+    Some((said, session.has_finding("signal", "CLK")))
 }
 
 #[test]
 fn a_long_clock_line_works_ideally_and_fails_really() {
-    let clock = |findings: &[Finding]| findings.iter().any(|f| f.kind == Kind::Signal && f.is_about("U2") && f.is_about("CLK"));
-    let Some((findings, said)) = long_clock(Physics::Ideal, &[]) else { return };
-    assert!(said.contains("flash: EF 40 18 as it should be") && !clock(&findings), "{said}");
-    let (findings, said) = long_clock(Physics::Real, &[]).unwrap();
-    assert!(said.contains("WRONG") && !said.contains("as it should be"), "{said}");
-    assert!(clock(&findings));
-    // the resistor that belongs there
-    let (findings, said) = long_clock(Physics::Real, &["value R1 100"]).unwrap();
-    assert!(said.contains("flash: EF 40 18 as it should be") && !said.contains("WRONG"), "{said}");
-    assert!(!clock(&findings));
+    let right = "flash: EF 40 18 as it should be";
+    let Some((said, found)) = long_clock("ideal", &[]) else { return };
+    assert!(said.contains(right) && !found, "{said}");
+    let (said, found) = long_clock("real", &[]).unwrap();
+    assert!(said.contains("WRONG") && !said.contains(right) && found, "{said}");
+    // with the resistor that belongs there
+    let (said, found) = long_clock("real", &["value R1 100"]).unwrap();
+    assert!(said.contains(right) && !said.contains("WRONG") && !found, "{said}");
 }
