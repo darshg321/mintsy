@@ -10,6 +10,9 @@ use std::path::Path;
 /// The newest format this was written for: `KiCad` 10.0.
 const NEWEST: u32 = 20260206;
 
+/// Format of the first release that is read completely, `KiCad` 6.
+const OLDEST: u32 = 20211014;
+
 /// One bit per copper layer, F.Cu first and B.Cu last.
 pub type Layers = u64;
 
@@ -76,6 +79,10 @@ impl Pcb {
                 "the board file has a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
             );
             pcb.notes.push(note);
+        } else if version < OLDEST {
+            pcb.notes.push(format!(
+                "the board file has the format {version}, from before KiCad 6; its copper may not be read completely"
+            ));
         }
         let mut unfilled = 0;
         for node in root.args() {

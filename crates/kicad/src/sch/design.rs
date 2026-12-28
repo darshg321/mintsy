@@ -5,7 +5,7 @@ use super::project::{Project, Top};
 use super::text::{compare, escape_net, expand, unescape};
 use anyhow::{Context, Result, bail};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Component, Path, PathBuf};
 
 /// More than any real design; a damaged one could describe billions.
@@ -70,6 +70,19 @@ fn plain(path: &Path) -> PathBuf {
 fn read(path: &Path) -> Result<Page> {
     let bytes = std::fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     Page::parse(&String::from_utf8_lossy(&bytes)).with_context(|| format!("cannot understand {}", path.display()))
+}
+
+/// A name that no part and no sheet knows is a slip, not a variant without differences.
+fn check_variant(name: &str, pages: &[Page], project: &Project) -> Result<()> {
+    let symbols = pages.iter().flat_map(|page| page.symbols.iter().flat_map(|symbol| &symbol.instances));
+    let sheets = pages.iter().flat_map(|page| page.sheets.iter().flat_map(|sheet| &sheet.instances));
+    let used = symbols.chain(sheets).flat_map(|instance| &instance.variants).map(|variant| variant.name.as_str());
+    let known: BTreeSet<&str> = used.chain(project.variants.iter().map(String::as_str)).collect();
+    if known.contains(name) {
+        return Ok(());
+    }
+    let known: Vec<&str> = known.into_iter().collect();
+    bail!("the schematic has no variant '{name}'; it has {}", if known.is_empty() { "none".to_owned() } else { known.join(", ") })
 }
 
 /// Collects pages while going down the hierarchy.
@@ -185,6 +198,9 @@ impl Design {
         let Loader { project, pages, sheets, notes, .. } = loader;
         let mut aliases = project.aliases.clone();
         aliases.extend(pages.iter().flat_map(|page| page.aliases.iter().cloned()));
+        if let Some(variant) = variant {
+            check_variant(variant, &pages, &project)?;
+        }
         let variant = variant.map(str::to_owned);
         let mut design = Self { pages, sheets, aliases, project, file, variant, notes };
         design.number_pages();

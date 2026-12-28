@@ -94,7 +94,7 @@ impl Islands {
 fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
     let bounds: Vec<_> = items.iter().map(Item::bounds).collect();
     let cell = |v: f64| (v / CELL).floor() as i64;
-    let mut cells: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
+    let mut cells: Vec<((i64, i64), usize)> = Vec::with_capacity(items.len() * 2);
     let mut large = Vec::new();
     for (at, bounds) in bounds.iter().enumerate() {
         let Some(b) = bounds else { continue };
@@ -106,7 +106,7 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
         }
         for column in columns {
             for row in rows.clone() {
-                cells.entry((column, row)).or_default().push(at);
+                cells.push(((column, row), at));
             }
         }
     }
@@ -121,9 +121,10 @@ fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
         close && items[a].layers & items[b].layers != 0 && !ties(a, b) && !bridge(a) && !bridge(b)
     };
     let mut pairs = Vec::new();
-    for members in cells.values() {
-        for (index, a) in members.iter().enumerate() {
-            pairs.extend(members[index + 1..].iter().filter(|b| near(*a, **b)).map(|b| (*a, *b)));
+    cells.sort_unstable();
+    for members in cells.chunk_by(|a, b| a.0 == b.0) {
+        for (index, (_, a)) in members.iter().enumerate() {
+            pairs.extend(members[index + 1..].iter().filter(|(_, b)| near(*a, *b)).map(|(_, b)| (*a, *b)));
         }
     }
     for (index, a) in large.iter().enumerate() {

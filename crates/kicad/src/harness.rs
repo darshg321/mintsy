@@ -17,6 +17,8 @@ pub struct Harness {
     /// Empty for a board file without a schematic.
     pub schematic: PathBuf,
     pub pcb: PathBuf,
+    /// Design variant of the schematic, if not the design as drawn.
+    pub variant: Option<String>,
     /// It comes from a file that says what is plugged in, not from a bare project.
     pub is_written: bool,
     /// The program of a board with one processor, whichever that is.
@@ -85,6 +87,7 @@ struct BoardTable {
     name: Option<String>,
     schematic: Option<String>,
     pcb: Option<String>,
+    variant: Option<String>,
     firmware: Option<String>,
 }
 
@@ -158,6 +161,7 @@ impl Harness {
         if harness.schematic.as_os_str().is_empty() && harness.pcb.as_os_str().is_empty() {
             bail!("[board] needs a schematic, or a pcb if there is no schematic");
         }
+        harness.variant = file.board.variant.or(harness.variant.take());
         if let Some(firmware) = &file.board.firmware {
             harness.firmware = Some(place(firmware));
         }

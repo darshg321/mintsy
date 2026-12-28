@@ -39,8 +39,16 @@ pub struct Netlist {
 impl Netlist {
     /// From a `.kicad_sch` with its sheets, or from a `.net` file that `KiCad` has exported.
     pub fn load(path: &Path) -> Result<Self> {
+        Self::load_variant(path, None)
+    }
+
+    /// One of the design variants that `KiCad` 10 and later know.
+    pub fn load_variant(path: &Path, variant: Option<&str>) -> Result<Self> {
         if path.extension().is_none_or(|extension| extension != "net") {
-            return sch::read(path, None);
+            return sch::read(path, variant);
+        }
+        if let Some(variant) = variant {
+            bail!("an exported netlist has no variants, so there is no '{variant}' in {}", path.display());
         }
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
         Self::parse(&text).with_context(|| format!("cannot understand the netlist of {}", path.display()))

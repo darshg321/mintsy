@@ -12,6 +12,8 @@ pub struct Project {
     pub aliases: Aliases,
     /// Pages side by side at the top, since `KiCad` 10.
     pub tops: Vec<Top>,
+    /// Names of design variants.
+    pub variants: Vec<String>,
     /// Between a reference and its unit: "U1.A".
     pub unit_separator: Option<char>,
     /// "A" or "1".
@@ -59,6 +61,7 @@ impl Project {
             variables: object(&file["text_variables"]).into_iter().map(|(name, value)| (name, text(&value))).collect(),
             aliases: object(&schematic["bus_aliases"]).into_iter().map(|(name, value)| (name, members(value))).collect(),
             tops: list(&schematic["top_level_sheets"]).into_iter().map(top).collect(),
+            variants: list(&schematic["variants"]).iter().map(|variant| text(&variant["name"])).collect(),
             unit_separator: letter("subpart_id_separator"),
             first_unit: letter("subpart_first_id"),
         })
