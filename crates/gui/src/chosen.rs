@@ -8,8 +8,8 @@ use crate::live::{Board, Grip, Now};
 use crate::stage::Thing;
 use crate::theme;
 use crate::tools::Tool;
-use crate::words::{facts, number, ranges};
 use crate::widgets::{cut_label, dim, line, link, mono, net_link, part_link, rule};
+use crate::words::{facts, number, ranges};
 use eframe::egui;
 use egui::{Align, Button, Grid, Layout, RichText, ScrollArea, Ui};
 use serde_json::{Value, json};
@@ -21,9 +21,33 @@ const EVERY: Duration = Duration::from_secs(1);
 const FIRST: usize = 14;
 /// What is shown elsewhere, or says nothing to somebody at a bench.
 const HIDDEN: [&str; 27] = [
-    "pins", "cores", "console", "time_ns", "instructions", "cycles", "name", "leaves_out", "closed", "latching", "connected", "lit",
-    "lit_ns", "lit_since", "color", "junctions", "registers", "flash", "pc", "lockup", "crash", "trouble", "position", "loose", "powered",
-    "resets", "supplies",
+    "pins",
+    "cores",
+    "console",
+    "time_ns",
+    "instructions",
+    "cycles",
+    "name",
+    "leaves_out",
+    "closed",
+    "latching",
+    "connected",
+    "lit",
+    "lit_ns",
+    "lit_since",
+    "color",
+    "junctions",
+    "registers",
+    "flash",
+    "pc",
+    "lockup",
+    "crash",
+    "trouble",
+    "position",
+    "loose",
+    "powered",
+    "resets",
+    "supplies",
 ];
 
 /// What was asked about the chosen thing.
@@ -43,7 +67,10 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     let mut to = None;
     let (title, about) = match &thing {
         Thing::Part { name, .. } => (name.clone(), board.part(name).map(|part| part.value.clone()).unwrap_or_default()),
-        Thing::Net(name) => (plain(name).to_owned(), if board.net(name).is_some_and(|net| is_supply(board, net)) { "supply".into() } else { "net".into() }),
+        Thing::Net(name) => (
+            plain(name).to_owned(),
+            if board.net(name).is_some_and(|net| is_supply(board, net)) { "supply".into() } else { "net".into() },
+        ),
     };
     let mut close = false;
     ui.horizontal(|ui| {
@@ -116,7 +143,10 @@ fn net(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) -> Opti
 fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>) -> Option<Thing> {
     let Some(spec) = board.part(name) else {
         let lack = board.missing.iter().find(|lack| lack.parts.iter().any(|part| part == name));
-        let says = lack.map_or_else(|| "Only drawn: nothing to simulate.".to_owned(), |lack| format!("{} is not in the library yet, so it is not simulated. {}", lack.value, lack.why));
+        let says = lack.map_or_else(
+            || "Only drawn: nothing to simulate.".to_owned(),
+            |lack| format!("{} is not in the library yet, so it is not simulated. {}", lack.value, lack.why),
+        );
         ui.label(says);
         return None;
     };
@@ -145,7 +175,8 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         ui.painter().rect_filled(field, 4.0, crate::signs::SCREEN);
         app.stage.show_picture(ui, name, field);
     }
-    let reads = app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
+    let reads =
+        app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
     let reads = reads.unwrap_or_default();
     let mut lines = Vec::new();
     if let Some(power) = reads["watts"].as_f64() {
@@ -156,7 +187,13 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     }
     for lamp in now.lamps.get(name).into_iter().flatten() {
         let several = now.lamps[name].len() > 1;
-        let light = if lamp.share > 0.995 { "on".to_owned() } else if lamp.share < 0.005 { "off".to_owned() } else { format!("{} %", number(f64::from(lamp.share) * 100.0)) };
+        let light = if lamp.share > 0.995 {
+            "on".to_owned()
+        } else if lamp.share < 0.005 {
+            "off".to_owned()
+        } else {
+            format!("{} %", number(f64::from(lamp.share) * 100.0))
+        };
         lines.push((if several { lamp.colour.clone() } else { "light".into() }, light));
     }
     let own_settings = board.settings.get(name).map_or(&[][..], Vec::as_slice);
@@ -222,10 +259,16 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
     let c = theme::of(ui);
     let mut to = None;
     let Some(spec) = board.part(name) else { return None };
-    let amps_of = |pin: &str| reads["pins"].as_array().into_iter().flatten().find(|read| read["pin"] == pin).and_then(|read| read["amps"].as_f64());
+    let amps_of = |pin: &str| {
+        reads["pins"].as_array().into_iter().flatten().find(|read| read["pin"] == pin).and_then(|read| read["amps"].as_f64())
+    };
     let used = &now.status(name)["pins"];
     let wide = ui.available_width();
-    let names = spec.pins.iter().filter(|pin| pin.name != pin.number).map(|pin| ui.painter().layout_no_wrap(pin.name.clone(), theme::text(), c.ink).size().x);
+    let names = spec
+        .pins
+        .iter()
+        .filter(|pin| pin.name != pin.number)
+        .map(|pin| ui.painter().layout_no_wrap(pin.name.clone(), theme::text(), c.ink).size().x);
     let names = names.fold(0.0_f32, f32::max).min(0.24 * wide) + 36.0;
     let loose: Vec<&str> = spec.pins.iter().filter(|pin| pin.net.is_none()).map(|pin| pin.number.as_str()).collect();
     for pin in spec.pins.iter().filter(|pin| pin.net.is_some() || Some(pin.number.as_str()) == pad) {
@@ -234,7 +277,9 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
         if is_chosen {
             ui.painter().rect_filled(field.expand2(egui::vec2(4.0, 0.0)), 4.0, c.chosen);
         }
-        let column = |from: f32, to: f32| egui::Rect::from_min_max(egui::pos2(field.left() + from, field.top()), egui::pos2(field.left() + to, field.bottom()));
+        let column = |from: f32, to: f32| {
+            egui::Rect::from_min_max(egui::pos2(field.left() + from, field.top()), egui::pos2(field.left() + to, field.bottom()))
+        };
         let (value, current) = (84.0, 80.0);
         let left = wide - value - current;
         let cell = |ui: &mut Ui, from: f32, to: f32, right: bool, add: &mut dyn FnMut(&mut Ui)| {
@@ -246,7 +291,9 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
         cell(ui, 0.0, 36.0, false, &mut |ui| _ = ui.label(mono(&pin.number).color(c.dim)));
         cell(ui, 36.0, names, false, &mut |ui| {
             if pin.name != pin.number {
-                cut_label(ui, pin.name.as_str().into()).on_hover_text(used[&pin.name].as_str().map_or_else(|| pin.name.clone(), |used| format!("{}: {used}", pin.name)));
+                cut_label(ui, pin.name.as_str().into()).on_hover_text(
+                    used[&pin.name].as_str().map_or_else(|| pin.name.clone(), |used| format!("{}: {used}", pin.name)),
+                );
             }
         });
         let end = if pin.net.is_some() { left } else { wide };
@@ -268,7 +315,8 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
 /// What can be done to it by hand, with the same words as on the board.
 fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
     let is_button = board.control(name).is_some_and(|control| control.is == Grip::Button);
-    let plugs: Vec<_> = board.plugs.iter().filter(|plug| plug.name == name || plug.at.first().is_some_and(|at| at == name)).collect();
+    let plugs: Vec<_> =
+        board.plugs.iter().filter(|plug| plug.name == name || plug.at.first().is_some_and(|at| at == name)).collect();
     let is_processor = board.spec.processors.iter().any(|processor| processor == name) && Tool::Programs.is_offered(board, now);
     let speaks = board.part(name).is_some_and(|part| part.model.contains("Speaker"));
     if !is_button && plugs.is_empty() && !is_processor && !speaks {
@@ -278,15 +326,24 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
         if is_button {
             let held = app.hands.is_held(now, name);
             let press = ui.add(Button::new("Press").selected(app.hands.is_pressed(name)).sense(egui::Sense::click_and_drag()));
-            let focus = press.has_focus() && ui.input(|input| input.focused && (input.key_down(egui::Key::Space) || input.key_down(egui::Key::Enter)));
+            let focus = press.has_focus()
+                && ui.input(|input| input.focused && (input.key_down(egui::Key::Space) || input.key_down(egui::Key::Enter)));
             app.hands.finger(&app.link, now, name, Finger::Beside, press.is_pointer_button_down_on() || focus);
-            press.on_hover_ui(|ui| icons::hint(ui, &format!("{} is down for as long as you press", hand_name(board, name)), &app.keys.words(crate::keys::Action::Press)));
+            press.on_hover_ui(|ui| {
+                icons::hint(
+                    ui,
+                    &format!("{} is down for as long as you press", hand_name(board, name)),
+                    &app.keys.words(crate::keys::Action::Press),
+                )
+            });
             let keep = held && !app.hands.is_pressed(name);
             let hold = ui.add(Button::new(if keep { "Let go" } else { "Hold down" }).selected(keep));
             if hold.clicked() {
                 app.hands.hold(&app.link, now, name);
             }
-            hold.on_hover_ui(|ui| icons::hint(ui, "It stays down while you press another one", &app.keys.words(crate::keys::Action::Hold)));
+            hold.on_hover_ui(|ui| {
+                icons::hint(ui, "It stays down while you press another one", &app.keys.words(crate::keys::Action::Hold))
+            });
         }
         for plug in plugs {
             let is_in = now.is_in(&plug.name);
@@ -316,9 +373,15 @@ fn usb(app: &mut App, ui: &mut Ui) {
     }
     for device in devices {
         let name = device["name"].as_str().or_else(|| device["part"].as_str()).unwrap_or_default();
-        let words = |value: &Value| value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>();
+        let words = |value: &Value| {
+            value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()
+        };
         let files = if device["files"].is_array() { words(&device["files"]) } else { words(&device["serial_ports"]) };
-        let more: Vec<String> = [&device["id"], &device["trouble"]].into_iter().filter_map(|value| value.as_str().map(str::to_owned)).chain(files).collect();
+        let more: Vec<String> = [&device["id"], &device["trouble"]]
+            .into_iter()
+            .filter_map(|value| value.as_str().map(str::to_owned))
+            .chain(files)
+            .collect();
         ui.horizontal_wrapped(|ui| {
             ui.label(name);
             let text = dim(ui, more.join(", "));
@@ -330,7 +393,11 @@ fn usb(app: &mut App, ui: &mut Ui) {
         ui.label(text);
     }
     let connected = reads["connected_to_this_computer"] == true;
-    let (says, command) = if connected { ("Take them away from this computer", "usb disconnect") } else { ("Let every program use them", "usb connect") };
+    let (says, command) = if connected {
+        ("Take them away from this computer", "usb disconnect")
+    } else {
+        ("Let every program use them", "usb connect")
+    };
     if ui.add(Button::new(says)).clicked() {
         app.tell(command, json!({}));
         app.detail.usb.forget();
@@ -355,7 +422,9 @@ fn library(ui: &mut Ui, reads: &Value) {
         .as_array()
         .into_iter()
         .flatten()
-        .filter_map(|sheet| Some((sheet["title"].as_str().unwrap_or("Datasheet"), sheet["url"].as_str().filter(|url| url.starts_with("http"))?)))
+        .filter_map(|sheet| {
+            Some((sheet["title"].as_str().unwrap_or("Datasheet"), sheet["url"].as_str().filter(|url| url.starts_with("http"))?))
+        })
         .collect();
     let figures = library["figures"].as_object();
     if shown.is_empty() && sheets.is_empty() && figures.is_none_or(serde_json::Map::is_empty) {
@@ -371,7 +440,11 @@ fn library(ui: &mut Ui, reads: &Value) {
         }
     }
     let Some(figures) = figures.filter(|figures| !figures.is_empty()) else { return };
-    let title = if figures.len() == 1 { "1 figure from the datasheet".to_owned() } else { format!("{} figures from the datasheet", figures.len()) };
+    let title = if figures.len() == 1 {
+        "1 figure from the datasheet".to_owned()
+    } else {
+        format!("{} figures from the datasheet", figures.len())
+    };
     egui::CollapsingHeader::new(title).id_salt("figures").show(ui, |ui| {
         for (name, figure) in figures {
             let value = match &figure["value"] {

@@ -215,6 +215,7 @@ impl Patch {
             if corners.len() < 3 {
                 continue;
             }
+            thin_out(&mut corners);
             // the inside is to the left of every edge, so that the way out is the same for all
             if (doubled_area(&corners) < 0.0) == (index == 0) {
                 corners.reverse();
@@ -269,18 +270,24 @@ impl Patch {
         self.bounds = joined(self.bounds, [bounds[0] - half, bounds[1] - half, bounds[2] + half, bounds[3] + half]);
         let is_dot = points.iter().all(|p| p == first);
         if is_dot {
-            return self.capsule(*first, *first);
+            return self.capsule(*first, *first, true);
         }
+        let mut is_first = true;
         for pair in points.windows(2).filter(|pair| pair[0] != pair[1]) {
-            self.capsule(pair[0], pair[1]);
+            // the round end of the last piece fills the corner to this one
+            self.capsule(pair[0], pair[1], is_first);
+            is_first = false;
         }
     }
-    /// A straight line with round ends.
-    fn capsule(&mut self, a: Point, b: Point) {
+    /// A straight line with a round end, and a round start if wanted.
+    fn capsule(&mut self, a: Point, b: Point, round_start: bool) {
         let base = self.corners.len() as u32;
         let along = (b[1] - a[1]).atan2(b[0] - a[0]);
         let count = steps(self.half, std::f32::consts::PI).clamp(4, 24);
-        for (end, from) in [(b, along - std::f32::consts::FRAC_PI_2), (a, along + std::f32::consts::FRAC_PI_2)] {
+        for (end, from, count) in [
+            (b, along - std::f32::consts::FRAC_PI_2, count),
+            (a, along + std::f32::consts::FRAC_PI_2, if round_start { count } else { 1 }),
+        ] {
             for i in 0..=count {
                 let angle = from + std::f32::consts::PI * i as f32 / count as f32;
                 self.corners.extend([Corner { at: end, out: [angle.cos(), angle.sin()] }; 2]);
@@ -293,6 +300,34 @@ impl Patch {
             self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
         }
     }
+}
+
+/// Leaves out corners that nobody can see: `KiCad` writes a round edge of a plane with many more than it takes.
+fn thin_out(corners: &mut Loop) {
+    /// In millimetres.
+    const NOTHING: f32 = 0.003;
+    /// Corners in a row that may go.
+    const MOST: usize = 12;
+    if corners.len() < 32 {
+        return;
+    }
+    // cuts to holes are found by their corners, which have to stay
+    let key = |p: &Point| (p[0].to_bits(), p[1].to_bits());
+    let mut seen: HashSet<_> = HashSet::with_capacity(corners.len());
+    let twice: HashSet<_> = corners.iter().map(key).filter(|key| !seen.insert(*key)).collect();
+    let mut kept: Loop = vec![corners[0]];
+    let mut last = 0;
+    for next in 2..corners.len() {
+        let here = next - 1;
+        let chord = [corners[last], corners[next]];
+        let is_seen = |at: usize| distance(&chord, corners[at]) > NOTHING;
+        if twice.contains(&key(&corners[here])) || here - last >= MOST || (last + 1..next).any(is_seen) {
+            kept.push(corners[here]);
+            last = here;
+        }
+    }
+    kept.push(corners[corners.len() - 1]);
+    *corners = kept;
 }
 
 fn doubled_area(corners: &[Point]) -> f32 {
@@ -355,10 +390,10 @@ mod tests {
 
     #[test]
     fn a_path_is_read_as_it_is_written() {
-        assert_eq!(pieces("M1.5-2h3v.5l-1 1.5zM.25.5h0"), [
-            vec![[1.5, -2.0], [4.5, -2.0], [4.5, -1.5], [3.5, 0.0]],
-            vec![[0.25, 0.5], [0.25, 0.5]]
-        ]);
+        assert_eq!(
+            pieces("M1.5-2h3v.5l-1 1.5zM.25.5h0"),
+            [vec![[1.5, -2.0], [4.5, -2.0], [4.5, -1.5], [3.5, 0.0]], vec![[0.25, 0.5], [0.25, 0.5]]]
+        );
         // two half turns make a circle around 0, 0
         let circle = &pieces("M-1 0a1 1 0 0 1 2 0a1 1 0 0 1-2 0z")[0];
         assert!(circle.iter().all(|p| (p[0].hypot(p[1]) - 1.0).abs() < 1e-4), "{circle:?}");
@@ -374,7 +409,20 @@ mod tests {
         assert_eq!(size(&Patch::areas(std::slice::from_ref(&square))), 100.0);
         assert_eq!(size(&Patch::with_holes(&[&square, &hole])), 96.0);
         // the same hole as KiCad writes it, with a cut to it
-        let cut: Loop = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 2.0], [2.0, 2.0], [2.0, 4.0], [4.0, 4.0], [4.0, 2.0], [2.0, 2.0], [0.0, 2.0]].to_vec();
+        let cut: Loop = [
+            [0.0, 0.0],
+            [10.0, 0.0],
+            [10.0, 10.0],
+            [0.0, 10.0],
+            [0.0, 2.0],
+            [2.0, 2.0],
+            [2.0, 4.0],
+            [4.0, 4.0],
+            [4.0, 2.0],
+            [2.0, 2.0],
+            [0.0, 2.0],
+        ]
+        .to_vec();
         let patch = Patch::areas(std::slice::from_ref(&cut));
         assert_eq!(size(&patch), 96.0);
         // nothing fades along the cut: 11 edges, 2 of them the cut
@@ -383,8 +431,21 @@ mod tests {
     }
 
     #[test]
+    fn a_round_edge_loses_only_what_cannot_be_seen() {
+        let circle: Loop =
+            (0..400).map(|i| (i as f32 / 400.0 * std::f32::consts::TAU).sin_cos()).map(|(y, x)| [5.0 * x, 5.0 * y]).collect();
+        let mut thin = circle.clone();
+        thin_out(&mut thin);
+        assert!(thin.len() < 150, "{}", thin.len());
+        let closed: Loop = thin.iter().chain(&thin[..1]).copied().collect();
+        assert!(circle.iter().all(|p| distance(&closed, *p) < 0.0035));
+    }
+
+    #[test]
     fn the_way_out_leads_out() {
-        for corners in [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], vec![[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]]] {
+        for corners in
+            [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], vec![[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]]]
+        {
             let patch = Patch::areas(std::slice::from_ref(&corners));
             for corner in &patch.corners {
                 let moved = [corner.at[0] + corner.out[0], corner.at[1] + corner.out[1]];

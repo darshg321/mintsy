@@ -67,8 +67,14 @@ impl Link {
     pub fn new(wake: Wake) -> Self {
         let desk = Desk::new(Keep::Here, None);
         let (hands, errands) = mpsc::channel::<Errand>();
-        let link =
-            Self { desk: desk.clone(), seen: Arc::default(), open: Arc::default(), hands, wake: wake.clone(), end: Arc::default() };
+        let link = Self {
+            desk: desk.clone(),
+            seen: Arc::default(),
+            open: Arc::default(),
+            hands,
+            wake: wake.clone(),
+            end: Arc::default(),
+        };
         // one after the other: a button is never let go before it was pressed
         spawn("hands", {
             let (desk, wake) = (desk.clone(), wake.clone());
@@ -98,6 +104,7 @@ impl Link {
 
     /// Carries out a command. `given` is a table of its arguments.
     pub fn ask(&self, command: &'static str, given: Value) -> Asked {
+        debug_assert!(control::commands::find(command).is_some(), "no command {command}");
         let asked = Asked::default();
         let (desk, wake, answer) = (self.desk.clone(), self.wake.clone(), asked.clone());
         spawn("command", move || {
@@ -124,6 +131,11 @@ impl Link {
             wake();
         });
         asked
+    }
+
+    /// Boards that run in this program.
+    pub fn count(&self) -> usize {
+        self.desk.count()
     }
 
     /// Switches the boards of this program off, and waits until their USB devices have left the computer.

@@ -134,7 +134,12 @@ impl Board {
             missing: lacks("missing"),
             roughly: lacks("roughly"),
             simulated: text(&about["simulated"]["parts"]),
-            programs: about["programs"].as_object().into_iter().flatten().map(|(chip, file)| (chip.clone(), text(file))).collect(),
+            programs: about["programs"]
+                .as_object()
+                .into_iter()
+                .flatten()
+                .map(|(chip, file)| (chip.clone(), text(file)))
+                .collect(),
             parts,
             nets,
             spec,
@@ -298,7 +303,8 @@ impl Now {
     /// Whether a window that shows the part `open` looks the same with both. Counters that nobody sees do not count.
     pub fn looks_like(&self, other: &Self, open: Option<&str>) -> bool {
         let speed = |now: &Self| (now.running, now.speed.map(f64::to_bits), (now.ratio * 100.0).round() as i64);
-        let ports = |now: &Self| now.ports.iter().map(|port| (port.received, port.baud, port.ready, port.taken)).collect::<Vec<_>>();
+        let ports =
+            |now: &Self| now.ports.iter().map(|port| (port.received, port.baud, port.ready, port.taken)).collect::<Vec<_>>();
         let screens = |now: &Self| now.screens.values().map(|screen| screen.version).collect::<Vec<_>>();
         let shown = |now: &Self, name: &str| (now.part(name).clone(), now.status(name).clone());
         let clock = |now: &Self| if now.running { now.ns / 1_000_000_000 } else { now.ns };
@@ -422,7 +428,8 @@ mod tests {
     #[test]
     fn an_led_that_blinks_fast_is_dim() {
         let mut watcher = Watcher::default();
-        let lamp = |ns: u64, since: &Value| json!({ "lit": !since.is_null(), "color": "green", "lit_ns": ns, "lit_since": since });
+        let lamp =
+            |ns: u64, since: &Value| json!({ "lit": !since.is_null(), "color": "green", "lit_ns": ns, "lit_since": since });
         assert_eq!(watcher.look(&live(0, &lamp(0, &json!(0)))).lamps["D1"], [Lamp { colour: "green".into(), share: 1.0 }]);
         // lit for 20 of the 100 ms since
         assert_eq!(watcher.look(&live(100_000_000, &lamp(20_000_000, &Value::Null))).lamps["D1"][0].share, 0.2);

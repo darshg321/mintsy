@@ -59,7 +59,12 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::RunPause, "Run or pause", "Lets time pass on the board, or stops it", &["F5"]),
     deed(Action::Step, "Step", "Lets a millisecond pass while the board is paused", &["F10"]),
     deed(Action::Usb, "Plug USB in or out", "Puts the USB cable into the board or pulls it out", &["Ctrl+U"]),
-    deed(Action::Restart, "Switch on from the start", "As when it was loaded, with the memories as they were then", &["Ctrl+Shift+R"]),
+    deed(
+        Action::Restart,
+        "Switch on from the start",
+        "As when it was loaded, with the memories as they were then",
+        &["Ctrl+Shift+R"],
+    ),
     deed(Action::PowerCycle, "Take all power away and back", "Memories keep what is in them", &[]),
     deed(Action::Load, "Load a board", "Another KiCad project", &["Ctrl+O"]),
     deed(Action::SwitchOff, "Switch off", "Ends this board", &["Ctrl+W"]),
@@ -81,10 +86,10 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Whole, "Show the whole board", "As large as fits", &["0", "Home"]),
     deed(Action::Closer, "Closer", "Zooms in", &["+", "="]),
     deed(Action::Farther, "Farther", "Zooms out", &["-"]),
-    deed(Action::GoLeft, "Look left", "Moves the view", &["ArrowLeft"]),
-    deed(Action::GoRight, "Look right", "Moves the view", &["ArrowRight"]),
-    deed(Action::GoUp, "Look up", "Moves the view", &["ArrowUp"]),
-    deed(Action::GoDown, "Look down", "Moves the view", &["ArrowDown"]),
+    deed(Action::GoLeft, "Look left", "Moves the view", &["Left"]),
+    deed(Action::GoRight, "Look right", "Moves the view", &["Right"]),
+    deed(Action::GoUp, "Look up", "Moves the view", &["Up"]),
+    deed(Action::GoDown, "Look down", "Moves the view", &["Down"]),
     deed(Action::TurnOver, "Turn the board over", "Front and back", &["T"]),
     deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
     deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
@@ -119,7 +124,9 @@ impl Press {
         let mut rest = words.trim();
         loop {
             // the last one may be a plus itself
-            let Some((held, more)) = rest.split_once('+').filter(|(held, more)| !held.is_empty() && !more.is_empty()) else { break };
+            let Some((held, more)) = rest.split_once('+').filter(|(held, more)| !held.is_empty() && !more.is_empty()) else {
+                break;
+            };
             match held.trim().to_ascii_lowercase().as_str() {
                 "ctrl" => press.ctrl = true,
                 "shift" => press.shift = true,
@@ -132,7 +139,6 @@ impl Press {
         press.key = sign.or_else(|| Key::from_name(rest))?;
         Some(press)
     }
-    /// The same, and with arrows as arrows.
     pub fn words(self) -> String {
         let name = SIGNS.iter().find(|(_, key)| *key == self.key).map_or_else(|| self.key.name(), |(sign, _)| sign);
         let held = [(self.ctrl, "Ctrl+"), (self.alt, "Alt+"), (self.shift, "Shift+")];
@@ -153,7 +159,8 @@ impl Keys {
         let keys = DEEDS.iter().map(|deed| {
             let given = own.get(deed.name).and_then(Value::as_array);
             let read = |list: &mut dyn Iterator<Item = &str>| list.filter_map(Press::read).collect();
-            let keys = given.map_or_else(|| read(&mut deed.keys.iter().copied()), |list| read(&mut list.iter().filter_map(Value::as_str)));
+            let keys = given
+                .map_or_else(|| read(&mut deed.keys.iter().copied()), |list| read(&mut list.iter().filter_map(Value::as_str)));
             (deed.action, keys)
         });
         Self(keys.collect())
@@ -196,7 +203,10 @@ impl Keys {
                     keys.iter().any(|own| *own == press || (!pressed && own.key == *key)) && (press.is_no_text() || !typing)
                 };
                 let Some((action, _)) = self.0.iter().find(|(_, keys)| fits(keys)) else { return true };
-                let again = matches!(action, Action::GoLeft | Action::GoRight | Action::GoUp | Action::GoDown | Action::Closer | Action::Farther);
+                let again = matches!(
+                    action,
+                    Action::GoLeft | Action::GoRight | Action::GoUp | Action::GoDown | Action::Closer | Action::Farther
+                );
                 if !repeat || again {
                     found.push((*action, *pressed));
                 }
@@ -235,7 +245,10 @@ mod tests {
     fn own_keys_replace_the_usual_ones() {
         let own = json!({ "Run or pause": ["Space"], "No such thing": ["X"], "Step": [] });
         let mut keys = Keys::new(own.as_object().unwrap());
-        assert_eq!((keys.words(Action::RunPause), keys.words(Action::Step), keys.words(Action::Find)), ("Space".into(), String::new(), "Ctrl+P".into()));
+        assert_eq!(
+            (keys.words(Action::RunPause), keys.words(Action::Step), keys.words(Action::Find)),
+            ("Space".into(), String::new(), "Ctrl+P".into())
+        );
         assert_eq!(Value::from(keys.own()), json!({ "Run or pause": ["Space"], "Step": [] }));
         // a key can only have one meaning
         keys.set(Action::Step, Press::read("Space"));

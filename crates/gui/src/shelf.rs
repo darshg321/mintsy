@@ -35,6 +35,10 @@ impl Shelf {
     pub const fn none() -> Self {
         Self { state: None, config: None }
     }
+    /// Everything in one folder, for tests.
+    pub fn at(folder: &Path) -> Self {
+        Self { state: Some(folder.to_owned()), config: Some(folder.to_owned()) }
+    }
     fn state(&self, name: &str) -> Option<PathBuf> {
         Some(self.state.as_ref()?.join(name))
     }
@@ -58,7 +62,8 @@ impl Shelf {
     pub fn recent(&self) -> Vec<(String, String)> {
         let known = read(self.state("recent.json"));
         let text = |value: &Value| value.as_str().map(str::to_owned);
-        let boards = known.as_array().into_iter().flatten().filter_map(|board| Some((text(&board["name"])?, text(&board["path"])?)));
+        let boards =
+            known.as_array().into_iter().flatten().filter_map(|board| Some((text(&board["name"])?, text(&board["path"])?)));
         boards.filter(|(_, path)| Path::new(path).exists()).collect()
     }
     pub fn remember(&self, name: &str, path: &str) {

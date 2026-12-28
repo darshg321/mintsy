@@ -50,7 +50,10 @@ impl Hands {
             return usize::from(closed);
         }
         let at = self.position(now, part);
-        positions.iter().position(|position| position == at || position.as_f64().is_some() && position.as_f64() == at.as_f64()).unwrap_or(0)
+        positions
+            .iter()
+            .position(|position| position == at || position.as_f64().is_some() && position.as_f64() == at.as_f64())
+            .unwrap_or(0)
     }
 
     /// A finger is on a button, or has left it. One that is held already lets go when the finger comes up.
@@ -75,7 +78,11 @@ impl Hands {
     pub fn hold(&mut self, link: &Link, now: &Now, part: &str) {
         let held = self.is_held(now, part);
         self.down.remove(part);
-        if held { self.kept.remove(part) } else { self.kept.insert(part.to_owned()) };
+        if held {
+            self.kept.remove(part)
+        } else {
+            self.kept.insert(part.to_owned())
+        };
         self.close(link, part, !held);
     }
     fn close(&mut self, link: &Link, part: &str, closed: bool) {

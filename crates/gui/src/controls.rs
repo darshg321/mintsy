@@ -27,7 +27,12 @@ const HAND: Duration = Duration::from_millis(600);
 
 impl Sliders {
     fn set(&mut self, key: &str, value: Value) {
-        let moved = self.moved.entry(key.to_owned()).or_insert_with(|| Moved { value: Value::Null, when: Instant::now(), waits: true, asked: Vec::new() });
+        let moved = self.moved.entry(key.to_owned()).or_insert_with(|| Moved {
+            value: Value::Null,
+            when: Instant::now(),
+            waits: true,
+            asked: Vec::new(),
+        });
         (moved.value, moved.when, moved.waits) = (value, Instant::now(), true);
     }
     fn shown<'a>(&'a self, key: &str, now: &'a Value) -> &'a Value {
@@ -41,7 +46,8 @@ impl Sliders {
         }
         if moved.waits {
             moved.waits = false;
-            moved.asked = parts.iter().map(|part| link.ask("set", json!({ "part": part, "key": setting, "value": moved.value }))).collect();
+            moved.asked =
+                parts.iter().map(|part| link.ask("set", json!({ "part": part, "key": setting, "value": moved.value }))).collect();
         } else if moved.when.elapsed() > HAND {
             self.moved.remove(key);
         }
@@ -74,13 +80,23 @@ pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &
                 let name = dim(ui, setting.name.as_str());
                 ui.label(name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                    ui.add(DragValue::new(&mut value).range(*min..=*max).speed(*step).fixed_decimals(digits(*step)).suffix(if unit.is_empty() { String::new() } else { format!(" {unit}") }));
+                    ui.add(
+                        DragValue::new(&mut value)
+                            .range(*min..=*max)
+                            .speed(*step)
+                            .fixed_decimals(digits(*step))
+                            .suffix(if unit.is_empty() { String::new() } else { format!(" {unit}") }),
+                    );
                 });
             });
             // over a wide range the steps grow with the value, as eyes and ears take it
             let is_wide = *min == 0.0 && *max / *step > 5000.0;
             ui.spacing_mut().slider_width = ui.available_width();
-            let slider = Slider::new(&mut value, *min..=*max).step_by(*step).show_value(false).logarithmic(is_wide).smallest_positive(*step);
+            let slider = Slider::new(&mut value, *min..=*max)
+                .step_by(*step)
+                .show_value(false)
+                .logarithmic(is_wide)
+                .smallest_positive(*step);
             let response = ui.add(slider);
             response.widget_info(|| egui::WidgetInfo::slider(true, before, &setting.name));
             if (value - before).abs() > step / 2.0 {
@@ -95,7 +111,13 @@ pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &
                 ui.label(name);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     for (axis, value) in ["x", "y", "z"].iter().zip(&mut values).rev() {
-                        ui.add(DragValue::new(value).range(*min..=*max).speed(*step).fixed_decimals(digits(*step)).prefix(format!("{axis} ")));
+                        ui.add(
+                            DragValue::new(value)
+                                .range(*min..=*max)
+                                .speed(*step)
+                                .fixed_decimals(digits(*step))
+                                .prefix(format!("{axis} ")),
+                        );
                     }
                 });
             });
@@ -115,7 +137,12 @@ pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &
         Kind::Text => {
             ui.horizontal(|ui| {
                 let text = sliders.texts.entry(key.clone()).or_default();
-                let field = ui.add(TextEdit::singleline(text).hint_text(&setting.name).font(theme::mono()).desired_width(ui.available_width() - 56.0));
+                let field = ui.add(
+                    TextEdit::singleline(text)
+                        .hint_text(&setting.name)
+                        .font(theme::mono())
+                        .desired_width(ui.available_width() - 56.0),
+                );
                 let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
                 if (ui.add(Button::new("Send")).clicked() || entered) && !text.is_empty() {
                     let text = std::mem::take(text);
@@ -135,8 +162,19 @@ pub fn show(sliders: &mut Sliders, link: &Link, ui: &mut Ui, now: &Now, parts: &
 
 /// Settings that say what is around a sensor. Sensors on one board share them, so each gets one control.
 const AROUND: [&str; 13] = [
-    "temperature_c", "humidity_rh", "pressure_pa", "altitude_m", "light_lux", "light_color", "ir_uw_cm2", "heading", "field_ut", "accel_g",
-    "gyro_dps", "voc_ppb", "nox_ppb",
+    "temperature_c",
+    "humidity_rh",
+    "pressure_pa",
+    "altitude_m",
+    "light_lux",
+    "light_color",
+    "ir_uw_cm2",
+    "heading",
+    "field_ut",
+    "accel_g",
+    "gyro_dps",
+    "voc_ppb",
+    "nox_ppb",
 ];
 /// Settings with the parts that get them, together under a title.
 #[derive(Debug, Clone, PartialEq)]
@@ -175,7 +213,8 @@ fn join(known: &mut Setting, other: &Setting) {
     if other.name.len() < known.name.len() {
         known.name.clone_from(&other.name);
     }
-    if let (Kind::Number { min, max, step, .. }, Kind::Number { min: low, max: high, step: other, .. }) = (&mut known.kind, &other.kind)
+    if let (Kind::Number { min, max, step, .. }, Kind::Number { min: low, max: high, step: other, .. }) =
+        (&mut known.kind, &other.kind)
         && low < max
         && high > min
     {

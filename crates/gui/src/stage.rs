@@ -12,7 +12,9 @@ use crate::signs::Signs;
 use crate::theme::{self, Coat, Colours};
 use eframe::egui;
 use egui::epaint::Mesh;
-use egui::{Color32, CursorIcon, Event, MouseWheelUnit, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2};
+use egui::{
+    Color32, CursorIcon, Event, MouseWheelUnit, Painter, Pos2, Rect, Response, Sense, Shape, Stroke, Ui, Vec2, pos2, vec2,
+};
 
 /// Something that can be chosen. By name, because the board may be built again.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,7 +112,9 @@ impl Stage {
             Some(Thing::Net(name)) => (scene.board.net(name), None),
             Some(Thing::Part { name, pad: Some(pad) }) => {
                 let part = scene.board.picture.find(name);
-                let pad = part.and_then(|part| Some((part, scene.board.picture.parts[part].pads.iter().position(|own| own.number == *pad)?)));
+                let pad = part.and_then(|part| {
+                    Some((part, scene.board.picture.parts[part].pads.iter().position(|own| own.number == *pad)?))
+                });
                 (None, pad)
             }
             _ => (None, None),
@@ -133,6 +137,10 @@ impl Stage {
         done
     }
 
+    /// Where a point of the board is in the window.
+    pub fn on_screen(&self, point: crate::shape::Point) -> Option<Pos2> {
+        self.place.map(|place| place.to_screen(point))
+    }
     pub fn has_picture(&self, name: &str) -> bool {
         self.signs.has_picture(name)
     }
@@ -195,8 +203,19 @@ impl Stage {
         }
         let (Some(place), Some(area)) = (self.place, self.area) else { return };
         let (own, room) = (place.rect(part.bounds), area.shrink(24.0));
-        let step = |low: f32, high: f32, from: f32, to: f32| if low < from { from - low } else if high > to { (to - high).max(from - low) } else { 0.0 };
-        let by = vec2(step(own.left(), own.right(), room.left(), room.right()), step(own.top(), own.bottom(), room.top(), room.bottom()));
+        let step = |low: f32, high: f32, from: f32, to: f32| {
+            if low < from {
+                from - low
+            } else if high > to {
+                (to - high).max(from - low)
+            } else {
+                0.0
+            }
+        };
+        let by = vec2(
+            step(own.left(), own.right(), room.left(), room.right()),
+            step(own.top(), own.bottom(), room.top(), room.bottom()),
+        );
         if by != Vec2::ZERO {
             let home = self.home;
             self.go(by, board);
@@ -240,9 +259,19 @@ impl Stage {
             let is_missing = scene.board.missing.iter().any(|lack| lack.parts.contains(&part.name));
             let is_there = scene.board.part(&part.name).is_some();
             let dead = is_off || scene.now.is_dead(&part.name);
-            let fill = if is_missing || !is_there { 0.0 } else if dead { 0.3 } else { 0.72 };
+            let fill = if is_missing || !is_there {
+                0.0
+            } else if dead {
+                0.3
+            } else {
+                0.72
+            };
             let edge = Stroke::new(pixel.max(0.75), if is_there { coat.edge } else { coat.edge.gamma_multiply(0.5) });
-            painter.add(Shape::convex_polygon(points.clone(), coat.body.gamma_multiply(fill), if is_missing { Stroke::NONE } else { edge }));
+            painter.add(Shape::convex_polygon(
+                points.clone(),
+                coat.body.gamma_multiply(fill),
+                if is_missing { Stroke::NONE } else { edge },
+            ));
             if is_missing {
                 // broken lines: nothing stands there as far as the simulation goes
                 let closed: Vec<Pos2> = points.iter().chain(points.first()).copied().collect();
@@ -270,7 +299,12 @@ impl Stage {
         for part in scene.board.picture.parts.iter().filter(|part| part.back == self.back) {
             let own = place.rect(part.bounds);
             // a rough look first: laying out text takes longer
-            if own.width() < 24.0 || own.height() < 16.0 || !own.intersects(painter.clip_rect()) || scene.board.control(&part.name).is_some() || part.pads.is_empty() {
+            if own.width() < 24.0
+                || own.height() < 16.0
+                || !own.intersects(painter.clip_rect())
+                || scene.board.control(&part.name).is_some()
+                || part.pads.is_empty()
+            {
                 continue;
             }
             if part.mark.is_some_and(|height| height * place.scale >= LEGIBLE) {
@@ -282,7 +316,8 @@ impl Stage {
                 continue;
             }
             let mut ink = theme::mix(coat.silk, Color32::WHITE, 0.45);
-            let mut pads = part.pads.iter().filter(|pad| if self.back { pad.back } else { pad.front }).map(|pad| place.rect(pad.bounds));
+            let mut pads =
+                part.pads.iter().filter(|pad| if self.back { pad.back } else { pad.front }).map(|pad| place.rect(pad.bounds));
             if let Some(pad) = pads.find(|pad| pad.intersects(plate)) {
                 if pad.contains_rect(plate) {
                     ink = coat.body; // written on the metal
@@ -395,7 +430,8 @@ impl Stage {
             let role = pin.map(|pin| pin.name.as_str()).filter(|name| *name != pad.number);
             format!("{}.{} {}", part.name, pad.number, role.unwrap_or_default()).trim_end().to_owned()
         };
-        let reads = |net: usize| [volts(scene.now.volts(net)), level(board, scene.now, net).to_owned()].join("  ").trim_end().to_owned();
+        let reads =
+            |net: usize| [volts(scene.now.volts(net)), level(board, scene.now, net).to_owned()].join("  ").trim_end().to_owned();
         let (title, value, more) = match under {
             Under::Part(part) => (picture.parts[part].name.clone(), String::new(), picture.parts[part].value.clone()),
             Under::Pad(part, pad) => match net {
@@ -419,7 +455,10 @@ fn tell(ui: &Ui, area: Rect, at: Pos2, title: &str, value: &str, more: &str, c: 
     let more = painter.layout(more.to_owned(), theme::small(), c.dim, 380.0);
     let gap = if value.is_empty() { 0.0 } else { 10.0 };
     let first = title.size().y.max(value.size().y);
-    let size = vec2((title.size().x + gap + value.size().x).max(more.size().x), first + if more.is_empty() { 0.0 } else { more.size().y });
+    let size = vec2(
+        (title.size().x + gap + value.size().x).max(more.size().x),
+        first + if more.is_empty() { 0.0 } else { more.size().y },
+    );
     let outer = size + vec2(18.0, 12.0);
     let mut from = at + vec2(16.0, 18.0);
     if from.x + outer.x > area.right() {

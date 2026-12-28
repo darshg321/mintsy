@@ -39,9 +39,13 @@ pub fn listen(app: &mut App, ui: &mut Ui, part: &str) {
 
 /// With the player that this computer has. It removes the file when it is done.
 fn play(file: PathBuf) -> Result<(), String> {
-    let started = ["pw-play", "paplay", "aplay"].iter().find_map(|player| std::process::Command::new(player).arg(&file).spawn().ok());
+    let started =
+        ["pw-play", "paplay", "aplay"].iter().find_map(|player| std::process::Command::new(player).arg(&file).spawn().ok());
     let Some(mut player) = started else {
-        return Err(format!("There is no program here to play sound with (pw-play, paplay or aplay). The recording is in {}.", file.display()));
+        return Err(format!(
+            "There is no program here to play sound with (pw-play, paplay or aplay). The recording is in {}.",
+            file.display()
+        ));
     };
     let wait = move || {
         let _ = player.wait();

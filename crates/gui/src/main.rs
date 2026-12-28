@@ -27,13 +27,14 @@ fn main() -> ExitCode {
         .with_min_inner_size([560.0, 360.0])
         .with_decorations(false);
     let options = eframe::NativeOptions { viewport: window, ..eframe::NativeOptions::default() };
-    let start = move |context: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
-        let mut app = App::new(&context.egui_ctx, Shelf::usual());
-        if let Some(board) = board {
-            app.load(&board);
-        }
-        Ok(Box::new(app))
-    };
+    let start =
+        move |context: &eframe::CreationContext| -> Result<Box<dyn eframe::App>, Box<dyn std::error::Error + Send + Sync>> {
+            let mut app = App::new(&context.egui_ctx, Shelf::usual());
+            if let Some(board) = board {
+                app.load(&board);
+            }
+            Ok(Box::new(app))
+        };
     finish(eframe::run_native("boardsim", options, Box::new(start)).map_err(|error| error.to_string()))
 }
 

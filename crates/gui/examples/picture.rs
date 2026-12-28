@@ -16,7 +16,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let [board, file, rest @ ..] = &words[..] else { return Err("picture BOARD FILE.png [WxH] [light] [2x] STEP...".into()) };
     let is = |word: &str| rest.iter().any(|other| other == word);
-    let size = rest.iter().find_map(|word| word.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))));
+    let size = rest
+        .iter()
+        .find_map(|word| word.split_once('x').and_then(|(w, h)| Some((w.parse::<f32>().ok()?, h.parse::<f32>().ok()?))));
     let scale = if is("2x") { 2.0 } else { 1.0 };
     let (w, h) = size.unwrap_or((1366.0, 768.0));
     let mut harness: Harness<State> = Harness::builder()
@@ -48,7 +50,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 harness.event(Event::PointerMoved(at));
                 harness.step();
                 for pressed in [true, false] {
-                    harness.event(Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE });
+                    harness.event(Event::PointerButton {
+                        pos: at,
+                        button: PointerButton::Primary,
+                        pressed,
+                        modifiers: Modifiers::NONE,
+                    });
                     harness.step();
                 }
             }
@@ -125,26 +132,28 @@ fn time(harness: &mut Harness<State>, count: usize) {
             }
             let start = Instant::now();
             harness.step();
-            if std::env::var_os("MARKS").is_some() {
-                eprintln!("step {:?}", start.elapsed());
-                let mut each: Vec<(Duration, String)> = shapes_of(harness).into_iter().map(|shape| {
-                    let name = format!("{:?}", shape.shape).chars().take(90).collect();
-                    let start = Instant::now();
-                    let _ = harness.ctx.tessellate(vec![shape], 1.0);
-                    (start.elapsed(), name)
-                }).collect();
-                each.sort_by(|a, b| b.0.cmp(&a.0));
-                eprintln!("shapes {} {:#?}", each.len(), &each[..5]);
-            }
             let shapes = harness.output().shapes.clone();
             let _ = harness.ctx.tessellate(shapes, harness.ctx.pixels_per_point());
             start.elapsed()
         });
         middle(times.collect())
     };
+    let shapes = harness.output().shapes.clone();
+    let count = shapes.len();
+    let start = Instant::now();
+    let meshes = harness.ctx.tessellate(shapes, harness.ctx.pixels_per_point());
+    let took = start.elapsed();
+    let corners: Vec<usize> = meshes
+        .iter()
+        .filter_map(
+            |mesh| if let egui::epaint::Primitive::Mesh(mesh) = &mesh.primitive { Some(mesh.vertices.len()) } else { None },
+        )
+        .collect();
+    println!(
+        "{count} shapes became {} meshes in {took:.2?}, with {} corners, the largest {:?}",
+        corners.len(),
+        corners.iter().sum::<usize>(),
+        corners.iter().max()
+    );
     println!("a picture takes {:.2?} standing still, {:.2?} while zooming", clock(harness, false), clock(harness, true));
-}
-
-fn shapes_of(harness: &Harness<State>) -> Vec<egui::epaint::ClippedShape> {
-    harness.output().shapes.clone()
 }

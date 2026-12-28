@@ -149,7 +149,11 @@ pub fn hand_name(board: &Board, part: &str) -> String {
         !nameless && board.net(net).is_none_or(|net| !is_supply(board, net))
     };
     let signal = spec.pins.iter().filter_map(|pin| pin.net.as_deref()).find(is_named);
-    let is_word = |value: &str| value.len() > 1 && value.starts_with(|c: char| c.is_ascii_uppercase()) && value[1..].bytes().all(|b| b.is_ascii_lowercase());
+    let is_word = |value: &str| {
+        value.len() > 1
+            && value.starts_with(|c: char| c.is_ascii_uppercase())
+            && value[1..].bytes().all(|b| b.is_ascii_lowercase())
+    };
     match signal {
         Some(net) => format!("{part} {}", plain(net).rsplit('/').next().unwrap_or_default()),
         None if is_word(&spec.value) => format!("{part} {}", spec.value),
@@ -163,7 +167,10 @@ mod tests {
 
     #[test]
     fn numbers_as_on_a_meter() {
-        assert_eq!([Some(3.3), Some(0.0), Some(-0.0002), Some(0.0421), Some(0.0042), None].map(volts), ["3.30 V", "0.00 V", "0.00 V", "42 mV", "4.2 mV", "floating"]);
+        assert_eq!(
+            [Some(3.3), Some(0.0), Some(-0.0002), Some(0.0421), Some(0.0042), None].map(volts),
+            ["3.30 V", "0.00 V", "0.00 V", "42 mV", "4.2 mV", "floating"]
+        );
         assert_eq!([1.234, 0.00904, 0.000_012, 0.0, -0.5].map(amps), ["1.23 A", "9.04 mA", "12 µA", "0 A", "-500 mA"]);
         assert_eq!((clock(7_900_000_000, true), clock(3_725_000_001_000, false)), ("0:07".into(), "1:02:05.000001".into()));
     }

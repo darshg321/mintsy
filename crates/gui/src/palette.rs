@@ -102,7 +102,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    let elsewhere = ui.input(|input| input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !shown.response.rect.contains(at)));
+    let elsewhere = ui.input(|input| {
+        input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !shown.response.rect.contains(at))
+    });
     let has_popup = egui::Popup::is_any_open(ui);
     if app.palette.is_none() {
         app.palette = next.or_else(|| (stays && !(elsewhere && !has_popup)).then_some(palette));
@@ -117,14 +119,24 @@ impl Search {
             let mut pressed = |key| input.consume_key(egui::Modifiers::NONE, key);
             (pressed(Key::ArrowUp), pressed(Key::ArrowDown), pressed(Key::Enter))
         });
-        let field = ui.add(TextEdit::singleline(&mut self.text).hint_text(hint).desired_width(f32::INFINITY).frame(Frame::NONE).margin(Margin::symmetric(6, 5)));
+        let field = ui.add(
+            TextEdit::singleline(&mut self.text)
+                .hint_text(hint)
+                .desired_width(f32::INFINITY)
+                .frame(Frame::NONE)
+                .margin(Margin::symmetric(6, 5)),
+        );
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, hint));
         field.request_focus();
         let line = ui.cursor().top();
         ui.painter().hline(ui.max_rect().x_range().expand(6.0), line, Stroke::new(1.0, theme::of(ui).line));
         ui.add_space(5.0);
         if self.found.as_ref().is_none_or(|(text, _)| *text != self.text) {
-            let hits = if commands { all_commands(app) } else { app.board.as_ref().map_or_else(Vec::new, |board| things(board, &app.now)) };
+            let hits = if commands {
+                all_commands(app)
+            } else {
+                app.board.as_ref().map_or_else(Vec::new, |board| things(board, &app.now))
+            };
             self.found = Some((self.text.clone(), best(hits, &self.text)));
             self.at = 0;
         }
@@ -193,21 +205,51 @@ fn all_commands(app: &App) -> Vec<Hit> {
         _ => true,
     };
     let deeds = DEEDS.iter().filter(|deed| fits(deed.action));
-    let deeds = deeds.map(|deed| Hit { title: deed.name.into(), about: deed.about.into(), kind: app.keys.words(deed.action), to: To::Do(deed.action) });
-    let commands = all().iter().map(|command| Hit { title: command.name.into(), about: command.about.into(), kind: "command".into(), to: To::Command(command.name) });
+    let deeds = deeds.map(|deed| Hit {
+        title: deed.name.into(),
+        about: deed.about.into(),
+        kind: app.keys.words(deed.action),
+        to: To::Do(deed.action),
+    });
+    let commands = all().iter().map(|command| Hit {
+        title: command.name.into(),
+        about: command.about.into(),
+        kind: "command".into(),
+        to: To::Command(command.name),
+    });
     deeds.chain(commands).collect()
 }
 
 fn things(board: &Board, now: &Now) -> Vec<Hit> {
-    let hit = |title: &str, about: String, kind: &str, thing: Thing| Hit { title: title.into(), about, kind: kind.into(), to: To::Thing(thing) };
-    let parts = board.spec.parts.iter().map(|part| hit(&part.reference, part.value.clone(), if part.external { "plug" } else { "part" }, Thing::part(&part.reference)));
-    let lacking = board.missing.iter().flat_map(|lack| lack.parts.iter().filter(|part| board.part(part).is_none()).map(|part| hit(part, lack.value.clone(), "not simulated", Thing::part(part))));
-    let nets = board.spec.nets.iter().enumerate().map(|(index, net)| hit(plain(net), volts(now.volts(index)), "net", Thing::Net(net.clone())));
+    let hit = |title: &str, about: String, kind: &str, thing: Thing| Hit {
+        title: title.into(),
+        about,
+        kind: kind.into(),
+        to: To::Thing(thing),
+    };
+    let parts = board.spec.parts.iter().map(|part| {
+        hit(&part.reference, part.value.clone(), if part.external { "plug" } else { "part" }, Thing::part(&part.reference))
+    });
+    let lacking = board.missing.iter().flat_map(|lack| {
+        lack.parts
+            .iter()
+            .filter(|part| board.part(part).is_none())
+            .map(|part| hit(part, lack.value.clone(), "not simulated", Thing::part(part)))
+    });
+    let nets = board
+        .spec
+        .nets
+        .iter()
+        .enumerate()
+        .map(|(index, net)| hit(plain(net), volts(now.volts(index)), "net", Thing::Net(net.clone())));
     let problems = now.problems.iter().filter(|problem| problem.weight > Weight::Note).filter_map(|problem| {
-        let thing = problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net))?;
+        let thing =
+            problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net))?;
         Some(hit(&problem.message, String::new(), "problem", thing))
     });
-    let settings = board.settings.iter().flat_map(|(part, settings)| settings.iter().map(|setting| hit(&setting.name, part.clone(), "setting", Thing::part(part))));
+    let settings = board.settings.iter().flat_map(|(part, settings)| {
+        settings.iter().map(|setting| hit(&setting.name, part.clone(), "setting", Thing::part(part)))
+    });
     let pins = board.spec.parts.iter().flat_map(|part| {
         part.pins.iter().filter_map(|pin| {
             let net = plain(pin.net.as_ref()?);
@@ -231,11 +273,14 @@ fn best(hits: Vec<Hit>, text: &str) -> Vec<Hit> {
             // a chip has more pins than anybody wants to see first
             let less = if hit.kind == "pin" { 40 } else { 0 };
             let title = score(&wanted, &hit.title);
-            let about = || score(&wanted, &hit.about).filter(|_| hit.about.to_lowercase().contains(&wanted)).map(|score| score / 4 - 60);
+            let about =
+                || score(&wanted, &hit.about).filter(|_| hit.about.to_lowercase().contains(&wanted)).map(|score| score / 4 - 60);
             Some((title.or_else(about)? - less, hit))
         })
         .collect();
-    ranked.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.title.len().cmp(&y.title.len())).then_with(|| crate::list::by_number(&x.title, &y.title)));
+    ranked.sort_by(|(a, x), (b, y)| {
+        b.cmp(a).then_with(|| x.title.len().cmp(&y.title.len())).then_with(|| crate::list::by_number(&x.title, &y.title))
+    });
     ranked.into_iter().take(MOST).map(|(_, hit)| hit).collect()
 }
 
@@ -247,7 +292,9 @@ fn score(wanted: &str, name: &str) -> Option<i32> {
         return Some(1000);
     }
     let letters: Vec<char> = lower.chars().collect();
-    let is_start = |at: usize| at == 0 || !letters[at - 1].is_alphanumeric() || letters[at].is_ascii_digit() != letters[at - 1].is_ascii_digit();
+    let is_start = |at: usize| {
+        at == 0 || !letters[at - 1].is_alphanumeric() || letters[at].is_ascii_digit() != letters[at - 1].is_ascii_digit()
+    };
     let mut sum = 0;
     let mut last: Option<usize> = None;
     for letter in wanted.chars().filter(|letter| !letter.is_whitespace()) {
@@ -256,11 +303,23 @@ fn score(wanted: &str, name: &str) -> Option<i32> {
         let first = places.clone().next()?;
         // the next letter if it fits, else the start of a word, else wherever it comes first
         let at = if last.is_some() && first == from { first } else { places.find(|at| is_start(*at)).unwrap_or(first) };
-        sum += if last.is_some() && at == from { 14 } else if is_start(at) { 10 } else { 1 };
+        sum += if last.is_some() && at == from {
+            14
+        } else if is_start(at) {
+            10
+        } else {
+            1
+        };
         sum -= i32::try_from((at - from).min(12)).unwrap_or(12) / 2;
         last = Some(at);
     }
-    let whole = if lower.starts_with(wanted) { 60 } else if lower.contains(wanted) { 30 } else { 0 };
+    let whole = if lower.starts_with(wanted) {
+        60
+    } else if lower.contains(wanted) {
+        30
+    } else {
+        0
+    };
     // letters strewn over a long sentence are no match
     (whole > 0 || sum >= 5 * wanted.chars().count() as i32).then_some(sum + whole - (letters.len() as i32 / 8).min(12))
 }
@@ -318,11 +377,13 @@ impl Form {
                     ui.put(field, egui::Label::new(name).halign(Align::Min)).on_hover_text(arg.about);
                     let typed = self.texts.entry(arg.name).or_default();
                     if let Kind::One(choices) = arg.kind {
-                        ComboBox::from_id_salt(arg.name).selected_text(if typed.is_empty() { "Choose" } else { typed.as_str() }).show_ui(ui, |ui| {
-                            for choice in choices {
-                                ui.selectable_value(typed, (*choice).to_owned(), *choice);
-                            }
-                        });
+                        ComboBox::from_id_salt(arg.name)
+                            .selected_text(if typed.is_empty() { "Choose" } else { typed.as_str() })
+                            .show_ui(ui, |ui| {
+                                for choice in choices {
+                                    ui.selectable_value(typed, (*choice).to_owned(), *choice);
+                                }
+                            });
                         return;
                     }
                     let hint = match arg.kind {
@@ -472,7 +533,9 @@ mod tests {
     #[test]
     fn letters_in_order_find_a_name() {
         let hit = |title: &str| Hit { title: title.into(), about: String::new(), kind: "net".into(), to: To::Command("run") };
-        let order = |text: &str, titles: &[&str]| best(titles.iter().map(|title| hit(title)).collect(), text).into_iter().map(|hit| hit.title).collect::<Vec<_>>();
+        let order = |text: &str, titles: &[&str]| {
+            best(titles.iter().map(|title| hit(title)).collect(), text).into_iter().map(|hit| hit.title).collect::<Vec<_>>()
+        };
         assert_eq!(order("u1", &["U10", "+U15V", "U1", "GYRO_1"]), ["U1", "U10", "+U15V"]);
         assert_eq!(order("spiclk", &["SPI1_MISO", "SPI1_CLK", "Net-(U4-VDDA)"]), ["SPI1_CLK"]);
         assert_eq!(order("scl", &["DISCHARGE_LINE", "I2C1_SCL", "SCL"]), ["SCL", "I2C1_SCL", "DISCHARGE_LINE"]);
@@ -484,7 +547,10 @@ mod tests {
     fn typed_words_become_what_the_command_wants() {
         assert_eq!(read(Kind::Texts, "SCL, SDA"), json!(["SCL", "SDA"]));
         assert_eq!(read(Kind::Number, "0.5"), json!(0.5));
-        assert_eq!(read(Kind::Table, "VBUS=J1.A4 GND=J1.A1,J1.A12 volts=5"), json!({ "VBUS": "J1.A4", "GND": ["J1.A1", "J1.A12"], "volts": 5 }));
+        assert_eq!(
+            read(Kind::Table, "VBUS=J1.A4 GND=J1.A1,J1.A12 volts=5"),
+            json!({ "VBUS": "J1.A4", "GND": ["J1.A1", "J1.A12"], "volts": 5 })
+        );
         assert_eq!(read(Kind::Table, "{\"a\": 1}"), json!({ "a": 1 }));
     }
 

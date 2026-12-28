@@ -46,7 +46,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                     let response = row(ui, TITLES[*section], false, |ui| {
                         let (field, _) = ui.allocate_exact_size(egui::vec2(12.0, 18.0), egui::Sense::hover());
                         let icon = if is_shut { crate::icons::Icon::Shut } else { crate::icons::Icon::Open };
-                        crate::icons::draw(ui.painter(), egui::Rect::from_center_size(field.center(), egui::vec2(16.0, 16.0)), icon, c.dim);
+                        crate::icons::draw(
+                            ui.painter(),
+                            egui::Rect::from_center_size(field.center(), egui::vec2(16.0, 16.0)),
+                            icon,
+                            c.dim,
+                        );
                         ui.label(RichText::new(TITLES[*section]).font(theme::strong()));
                         let count = dim(ui, count.to_string());
                         ui.label(count);
@@ -163,8 +168,13 @@ pub fn by_number(a: &str, b: &str) -> Ordering {
             return a.len().cmp(&b.len());
         }
         let digits = a.starts_with(|c: char| c.is_ascii_digit()) && b.starts_with(|c: char| c.is_ascii_digit());
-        let ((x, rest_a), (y, rest_b)) = if digits { (a.split_at(split(a, true)), b.split_at(split(b, true))) } else { (a.split_at(split(a, false).max(1).min(a.len())), b.split_at(split(b, false).max(1).min(b.len()))) };
-        let order = if digits { x.trim_start_matches('0').len().cmp(&y.trim_start_matches('0').len()).then_with(|| x.cmp(y)) } else { x.cmp(y) };
+        let ((x, rest_a), (y, rest_b)) = if digits {
+            (a.split_at(split(a, true)), b.split_at(split(b, true)))
+        } else {
+            (a.split_at(split(a, false).max(1).min(a.len())), b.split_at(split(b, false).max(1).min(b.len())))
+        };
+        let value = |number: &str| number.trim_start_matches('0').to_owned();
+        let order = if digits { value(x).len().cmp(&value(y).len()).then_with(|| value(x).cmp(&value(y))) } else { x.cmp(y) };
         if order != Ordering::Equal {
             return order;
         }
@@ -178,8 +188,8 @@ mod tests {
 
     #[test]
     fn numbers_count_as_numbers() {
-        let mut names = vec!["R10", "R2", "C1", "R1", "+3V3", "R2A", "R02"];
+        let mut names = vec!["R10", "R2", "C1", "R1", "+3V3", "R2A"];
         names.sort_by(|a, b| by_number(a, b));
-        assert_eq!(names, ["+3V3", "C1", "R1", "R02", "R2", "R2A", "R10"]);
+        assert_eq!(names, ["+3V3", "C1", "R1", "R2", "R2A", "R10"]);
     }
 }

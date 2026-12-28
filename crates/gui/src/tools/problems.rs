@@ -19,7 +19,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     for (index, problem) in serious.iter().enumerate() {
         to = one(ui, board, now, problem, None, app.problem == Some(index)).or(to);
     }
-    let notes: Vec<&Problem> = now.problems.iter().filter(|problem| problem.weight == Weight::Note && problem.cause.is_none()).collect();
+    let notes: Vec<&Problem> =
+        now.problems.iter().filter(|problem| problem.weight == Weight::Note && problem.cause.is_none()).collect();
     if !notes.is_empty() {
         egui::CollapsingHeader::new(count(notes.len(), "small note")).id_salt("notes").show(ui, |ui| {
             for problem in notes {
@@ -28,7 +29,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         });
     }
     ui.add_space(4.0);
-    let text = dim(ui, if board.simulated.is_empty() { String::new() } else { format!("{} parts are simulated.", board.simulated) });
+    let text =
+        dim(ui, if board.simulated.is_empty() { String::new() } else { format!("{} parts are simulated.", board.simulated) });
     ui.label(text);
     let parts = |lacks: &[Lack]| lacks.iter().map(|lack| lack.parts.len()).sum::<usize>();
     for (lacks, title, open) in [
@@ -36,7 +38,10 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         (&board.roughly, format!("{} only roughly", count(parts(&board.roughly), "part")), false),
     ] {
         if !lacks.is_empty() {
-            egui::CollapsingHeader::new(title).id_salt(open).default_open(open).show(ui, |ui| to = lacking(ui, lacks).or(to.take()));
+            egui::CollapsingHeader::new(title)
+                .id_salt(open)
+                .default_open(open)
+                .show(ui, |ui| to = lacking(ui, lacks).or(to.take()));
         }
     }
     if let Some(to) = to {
@@ -81,7 +86,8 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
                 ui.add(egui::Label::new(text).wrap());
             }
             let parts: Vec<&String> = problem.parts.iter().filter(|part| Some(part.as_str()) != own).collect();
-            let nets: Vec<&String> = problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()).collect();
+            let nets: Vec<&String> =
+                problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()).collect();
             if !parts.is_empty() || !nets.is_empty() {
                 ui.horizontal_wrapped(|ui| {
                     parts.iter().for_each(|part| to = part_link(ui, part).or(to.take()));
@@ -89,13 +95,17 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
                 });
             }
             let index = now.problems.iter().position(|other| std::ptr::eq(other, problem));
-            let after: Vec<&Problem> = now.problems.iter().filter(|other| other.cause.is_some() && other.cause == index).collect();
+            let after: Vec<&Problem> =
+                now.problems.iter().filter(|other| other.cause.is_some() && other.cause == index).collect();
             if own.is_none() && !after.is_empty() {
-                egui::CollapsingHeader::new(format!("{} more because of this", after.len())).id_salt(&problem.message).show(ui, |ui| {
-                    for problem in after {
-                        to = one(ui, board, now, problem, None, false).or(to.take());
-                    }
-                });
+                egui::CollapsingHeader::new(format!("{} more because of this", after.len())).id_salt(&problem.message).show(
+                    ui,
+                    |ui| {
+                        for problem in after {
+                            to = one(ui, board, now, problem, None, false).or(to.take());
+                        }
+                    },
+                );
             }
         });
     });

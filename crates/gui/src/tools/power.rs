@@ -18,7 +18,12 @@ const COLUMN: f32 = 300.0;
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     // no time passes on a paused board because somebody looks at it
     let running = now.running;
-    let sum = app.power.look(&app.link, if running { EVERY } else { EVERY * 5 }, "consumption", || json!({ "seconds": if running { 0.1 } else { 0.0 } }));
+    let sum = app.power.look(
+        &app.link,
+        if running { EVERY } else { EVERY * 5 },
+        "consumption",
+        || json!({ "seconds": if running { 0.1 } else { 0.0 } }),
+    );
     let sum = sum.cloned().unwrap_or_default();
     let mut to = None;
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
@@ -28,10 +33,21 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             columns.iter_mut().for_each(|column| column.spacing_mut().item_spacing.x = 9.0);
             let last = count - 1;
             voltages(&mut columns[0], board, now, &mut to);
-            let fed = |reads: &Value| vec![volts(reads["volts"].as_f64().map(|v| v as f32)), amps(reads["amps"].as_f64().unwrap_or(0.0)), watts(reads["watts"].as_f64().unwrap_or(0.0))];
+            let fed = |reads: &Value| {
+                vec![
+                    volts(reads["volts"].as_f64().map(|v| v as f32)),
+                    amps(reads["amps"].as_f64().unwrap_or(0.0)),
+                    watts(reads["watts"].as_f64().unwrap_or(0.0)),
+                ]
+            };
             parts(&mut columns[1.min(last)], "Fed by", &sum["supplies"], fed, &mut to);
             batteries(&mut columns[1.min(last)], &sum, &mut to);
-            let taken = |reads: &Value| vec![watts(reads["watts"].as_f64().unwrap_or(0.0)), format!("{} °C", number(reads["celsius"].as_f64().unwrap_or(0.0).round()))];
+            let taken = |reads: &Value| {
+                vec![
+                    watts(reads["watts"].as_f64().unwrap_or(0.0)),
+                    format!("{} °C", number(reads["celsius"].as_f64().unwrap_or(0.0).round())),
+                ]
+            };
             parts(&mut columns[last], "Taken by", &sum["parts"], taken, &mut to);
         });
         if let Some(missing) = sum["not_counted"].as_str() {
@@ -96,7 +112,11 @@ fn batteries(ui: &mut Ui, sum: &Value, to: &mut Option<Thing>) {
     for (name, time) in hours.as_object().into_iter().flatten() {
         ui.horizontal(|ui| {
             *to = part_link(ui, name).or(to.take());
-            ui.label(format!("lasts {}{} like this", lasting(time.as_f64().unwrap_or(0.0)), if at_most { " at most" } else { "" }));
+            ui.label(format!(
+                "lasts {}{} like this",
+                lasting(time.as_f64().unwrap_or(0.0)),
+                if at_most { " at most" } else { "" }
+            ));
         });
     }
 }

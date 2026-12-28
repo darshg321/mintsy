@@ -1,6 +1,9 @@
 //! How the app looks: two sets of colours, one size of type, no frames where there is nothing to press.
 use eframe::egui;
-use egui::{Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Margin, Shadow, Stroke, TextStyle, Vec2, vec2};
+use egui::{
+    Color32, CornerRadius, FontData, FontDefinitions, FontFamily, FontId, FontTweak, Margin, Shadow, Stroke, TextStyle, Vec2,
+    vec2,
+};
 use std::sync::Arc;
 
 pub const TITLE_HEIGHT: f32 = 40.0;
@@ -102,27 +105,50 @@ pub fn of(ui: &egui::Ui) -> &'static Colours {
 pub fn coat(mask: Option<&str>, silk: Option<&str>) -> Coat {
     let read = |name: &str| {
         let known = [
-            ("red", 0x4a1414), ("blue", 0x122a4e), ("purple", 0x2e1a42), ("black", 0x181b1d), ("white", 0xd3d8d6), ("yellow", 0x8f7414),
+            ("red", 0x4a1414),
+            ("blue", 0x122a4e),
+            ("purple", 0x2e1a42),
+            ("black", 0x181b1d),
+            ("white", 0xd3d8d6),
+            ("yellow", 0x5f4b0e),
         ];
         let named = known.iter().find(|(known, _)| name.eq_ignore_ascii_case(known)).map(|(_, colour)| hex(*colour));
         named.or_else(|| u32::from_str_radix(name.strip_prefix('#')?.get(..6)?, 16).ok().map(hex))
     };
     let mut coat = GREEN;
     if let Some(mask) = mask.and_then(read) {
-        let is_light = light(mask) > 0.18;
+        let is_light = light(mask) > 0.25;
         let away = if is_light { Color32::BLACK } else { Color32::WHITE };
-        coat = Coat { mask, zone: mix(mask, away, 0.07), track: mix(mask, away, 0.2), edge: mix(mask, away, 0.35), body: mix(mask, Color32::BLACK, if is_light { 0.85 } else { 0.5 }), ..coat };
+        coat = Coat {
+            mask,
+            zone: mix(mask, away, 0.07),
+            track: mix(mask, away, 0.2),
+            edge: mix(mask, away, 0.35),
+            body: mix(mask, Color32::BLACK, if is_light { 0.85 } else { 0.5 }),
+            ..coat
+        };
         if is_light {
             coat.pad = hex(0x7a6420);
             coat.pick = hex(0x005a8c);
             coat.silk = hex(0x3c4447);
         }
     }
-    if let Some(silk) = silk.and_then(read).filter(|silk| contrast(*silk, coat.mask) > 2.0) {
+    if let Some(silk) = silk.and_then(read).filter(|silk| contrast(*silk, coat.zone) > 2.0) {
         // a little of the mask in it, so that it does not shout louder than what is shown
-        coat.silk = mix(silk, coat.mask, 0.3);
+        let quiet = mix(silk, coat.mask, 0.3);
+        coat.silk = if contrast(quiet, coat.zone) > 2.0 { quiet } else { silk };
     }
+    // whatever colour somebody has chosen, everything on it can be told apart
+    coat.pad = readable(coat.pad, coat.zone, 3.0);
+    coat.pick = readable(coat.pick, coat.zone, 3.0);
+    coat.silk = readable(coat.silk, coat.zone, 1.8);
     coat
+}
+/// This colour, or as much lighter or darker as it takes to stand out from the ground.
+fn readable(colour: Color32, ground: Color32, least: f32) -> Color32 {
+    let away = if light(ground) > 0.18 { Color32::BLACK } else { Color32::WHITE };
+    let shares = [0.0, 0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
+    shares.iter().map(|share| mix(colour, away, *share)).find(|colour| contrast(*colour, ground) >= least).unwrap_or(away)
 }
 
 /// How light a colour is, and how much two differ, as the guidelines for accessible pages define it.
@@ -176,7 +202,8 @@ fn fonts() -> FontDefinitions {
         (FontFamily::Name("strong".into()), vec!["strong", "sans"]),
         (FontFamily::Monospace, vec!["mono", "sans"]),
     ];
-    fonts.families = families.into_iter().map(|(family, names)| (family, names.into_iter().map(str::to_owned).collect())).collect();
+    fonts.families =
+        families.into_iter().map(|(family, names)| (family, names.into_iter().map(str::to_owned).collect())).collect();
     fonts
 }
 
@@ -218,7 +245,12 @@ fn dress(style: &mut egui::Style, c: &Colours) {
     visuals.window_stroke = Stroke::new(1.0, c.line);
     visuals.window_corner_radius = CornerRadius::same(6);
     visuals.menu_corner_radius = CornerRadius::same(6);
-    let shadow = Shadow { offset: [0, 4], blur: 16, spread: 0, color: Color32::from_black_alpha(if visuals.dark_mode { 110 } else { 40 }) };
+    let shadow = Shadow {
+        offset: [0, 4],
+        blur: 16,
+        spread: 0,
+        color: Color32::from_black_alpha(if visuals.dark_mode { 110 } else { 40 }),
+    };
     (visuals.window_shadow, visuals.popup_shadow) = (shadow, shadow);
     visuals.extreme_bg_color = c.field;
     visuals.text_edit_bg_color = Some(c.field);
@@ -259,7 +291,8 @@ mod tests {
     #[test]
     fn everything_can_be_read_in_both_themes() {
         for (name, c) in [("dark", &DARK), ("light", &LIGHT)] {
-            for (what, ink) in [("ink", c.ink), ("dim", c.dim), ("accent", c.accent), ("error", c.error), ("warning", c.warning)] {
+            for (what, ink) in [("ink", c.ink), ("dim", c.dim), ("accent", c.accent), ("error", c.error), ("warning", c.warning)]
+            {
                 for (on, ground) in [("ground", c.ground), ("panel", c.panel), ("field", c.field), ("hover", c.hover)] {
                     let ratio = contrast(ink, ground);
                     assert!(ratio >= 4.5, "{name}: {what} on {on} is {ratio:.1}");
@@ -269,10 +302,25 @@ mod tests {
     }
     #[test]
     fn boards_of_every_colour_can_be_read() {
-        for mask in [None, Some("Green"), Some("Red"), Some("Blue"), Some("Purple"), Some("Black"), Some("White"), Some("Yellow"), Some("#102030FF"), Some("Not specified")] {
+        for mask in [
+            None,
+            Some("Green"),
+            Some("Red"),
+            Some("Blue"),
+            Some("Purple"),
+            Some("Black"),
+            Some("White"),
+            Some("Yellow"),
+            Some("#102030FF"),
+            Some("#7F7F7FFF"),
+            Some("#FF8800"),
+            Some("Not specified"),
+        ] {
             for silk in [None, Some("White"), Some("Black"), Some("Yellow")] {
                 let coat = coat(mask, silk);
-                for (what, ink, least) in [("pads", coat.pad, 3.0), ("what is chosen", coat.pick, 3.0), ("silkscreen", coat.silk, 1.8)] {
+                for (what, ink, least) in
+                    [("pads", coat.pad, 3.0), ("what is chosen", coat.pick, 3.0), ("silkscreen", coat.silk, 1.8)]
+                {
                     let ratio = contrast(ink, coat.zone);
                     assert!(ratio >= least, "{what} on {mask:?} with {silk:?}: {ratio:.1}");
                 }

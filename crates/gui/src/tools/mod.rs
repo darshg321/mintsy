@@ -14,7 +14,7 @@ use crate::keys::Action;
 use crate::live::{Board, Now};
 use crate::theme;
 use eframe::egui;
-use egui::{Align, Frame, Layout, Margin, RichText, ScrollArea, Sense, Stroke, Ui, WidgetInfo, Role, vec2};
+use egui::{Align, Frame, Layout, Margin, RichText, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Tool {
@@ -64,7 +64,8 @@ pub fn dock(app: &mut App, ui: &mut Ui, tool: Tool, board: &Board, now: &Now) {
     let c = theme::of(ui);
     let bar = ui.allocate_exact_size(vec2(ui.available_width(), 33.0), Sense::hover()).0;
     ui.painter().hline(bar.x_range(), bar.bottom() - 0.5, Stroke::new(1.0, c.line));
-    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+    let mut inner =
+        ui.new_child(egui::UiBuilder::new().max_rect(bar.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
     inner.spacing_mut().item_spacing.x = 0.0;
     for other in Tool::ALL.into_iter().filter(|other| other.is_offered(board, now)) {
         let is_open = other == tool;

@@ -5,7 +5,7 @@ use crate::live::Board;
 use crate::stage::Thing;
 use crate::theme;
 use eframe::egui;
-use egui::{Align, FontId, Layout, Response, RichText, Sense, Stroke, Ui, WidgetInfo, Role, vec2};
+use egui::{Align, FontId, Layout, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 /// A word that leads somewhere.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
@@ -15,7 +15,11 @@ pub fn link_in(ui: &mut Ui, text: &str, font: FontId) -> Response {
     let c = theme::of(ui);
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, c.accent);
     let room = ui.available_width();
-    let galley = if galley.size().x > room && room > 20.0 { ui.fonts_mut(|fonts| fonts.layout_job(cut(text, &galley, room, c.accent))) } else { galley };
+    let galley = if galley.size().x > room && room > 20.0 {
+        ui.fonts_mut(|fonts| fonts.layout_job(cut(text, &galley, room, c.accent)))
+    } else {
+        galley
+    };
     let (field, response) = ui.allocate_exact_size(galley.size(), Sense::click());
     response.widget_info(|| WidgetInfo::labeled(Role::Link, true, text));
     if response.hovered() {
@@ -71,7 +75,8 @@ pub fn row(ui: &mut Ui, says: &str, is_chosen: bool, add: impl FnOnce(&mut Ui)) 
     if is_chosen || response.hovered() {
         ui.painter().rect_filled(field, 4.0, if is_chosen { c.chosen } else { c.hover });
     }
-    let mut inner = ui.new_child(egui::UiBuilder::new().max_rect(field.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
+    let mut inner =
+        ui.new_child(egui::UiBuilder::new().max_rect(field.shrink2(vec2(6.0, 0.0))).layout(Layout::left_to_right(Align::Center)));
     inner.spacing_mut().item_spacing.x = 8.0;
     add(&mut inner);
     icons::focus_ring(ui, &response);

@@ -12,7 +12,8 @@ use eframe::egui;
 use egui::{Align, Button, ComboBox, Event, Key, Layout, Popup, RichText, ScrollArea, Sense, TextEdit, Ui, pos2, vec2};
 use serde_json::{Value, json};
 
-const LENGTHS: [(f64, &str); 7] = [(0.0001, "100 µs"), (0.001, "1 ms"), (0.005, "5 ms"), (0.02, "20 ms"), (0.1, "100 ms"), (1.0, "1 s"), (5.0, "5 s")];
+const LENGTHS: [(f64, &str); 7] =
+    [(0.0001, "100 µs"), (0.001, "1 ms"), (0.005, "5 ms"), (0.02, "20 ms"), (0.1, "100 ms"), (1.0, "1 s"), (5.0, "5 s")];
 /// Seconds that edges are recorded for: a fast bus has millions of them.
 const LONGEST: f64 = 0.1;
 const SAMPLES: usize = 2000;
@@ -102,12 +103,29 @@ impl Signals {
 /// Parts with signals, and those signals. Those with few come first: they are one device on a bus, while a processor has all.
 fn chips(board: &Board) -> Vec<(String, Vec<String>)> {
     const PASSIVE: [&str; 14] = [
-        "Resistor", "Capacitor", "Ferrite", "Diode", "Led", "DiodeArray", "Crystal", "Switch", "Connector", "TestPoint", "UsbConnector", "Battery", "LiPo", "Unmodelled",
+        "Resistor",
+        "Capacitor",
+        "Ferrite",
+        "Diode",
+        "Led",
+        "DiodeArray",
+        "Crystal",
+        "Switch",
+        "Connector",
+        "TestPoint",
+        "UsbConnector",
+        "Battery",
+        "LiPo",
+        "Unmodelled",
     ];
-    const ORDER: [&str; 16] = ["CS", "CSB", "SS", "SCLK", "SCK", "CLK", "SCL", "SDA", "SDI", "DI", "SDIN", "MOSI", "SDO", "DO", "SDOUT", "MISO"];
+    const ORDER: [&str; 16] =
+        ["CS", "CSB", "SS", "SCLK", "SCK", "CLK", "SCL", "SDA", "SDI", "DI", "SDIN", "MOSI", "SDO", "DO", "SDOUT", "MISO"];
     let is_signal = |net: &String| {
         let Some(index) = board.net(net) else { return false };
-        board.pins_on(index).len() > 1 && !crate::glance::is_supply(board, index) && !plain(net).starts_with('+') && plain(net) != "VBUS"
+        board.pins_on(index).len() > 1
+            && !crate::glance::is_supply(board, index)
+            && !plain(net).starts_with('+')
+            && plain(net) != "VBUS"
     };
     let mut found: Vec<(String, Vec<String>)> = Vec::new();
     for part in board.spec.parts.iter().filter(|part| !PASSIVE.contains(&part.model.as_str())) {
@@ -135,13 +153,21 @@ pub fn prepare(app: &mut App, board: &Board) {
         app.signals.nets.retain(|net| board.net(net).is_some());
         return;
     }
-    let kept: Vec<String> = app.kept("nets").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
+    let kept: Vec<String> =
+        app.kept("nets").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
     let mut nets: Vec<String> = kept.into_iter().filter(|net| board.net(net).is_some()).collect();
     if nets.is_empty() {
         let chips = chips(board);
         // a bus says more than two loose wires
-        let is_bus = |nets: &[String]| nets.iter().filter(|net| BUS.iter().any(|word| net.to_uppercase().contains(word))).count() > 1;
-        nets = chips.iter().find(|(_, nets)| is_bus(nets)).or_else(|| chips.iter().find(|(_, nets)| nets.len() > 1)).or(chips.first()).map(|(_, nets)| nets.iter().take(FIRST).cloned().collect()).unwrap_or_default();
+        let is_bus =
+            |nets: &[String]| nets.iter().filter(|net| BUS.iter().any(|word| net.to_uppercase().contains(word))).count() > 1;
+        nets = chips
+            .iter()
+            .find(|(_, nets)| is_bus(nets))
+            .or_else(|| chips.iter().find(|(_, nets)| nets.len() > 1))
+            .or(chips.first())
+            .map(|(_, nets)| nets.iter().take(FIRST).cloned().collect())
+            .unwrap_or_default();
     }
     app.signals = Signals { board: board.spec.name.clone(), nets, length: 2, ..Signals::default() };
 }
@@ -157,7 +183,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     }
     let mut to = None;
     let mut without = None;
-    let widest = app.signals.nets.iter().map(|net| ui.painter().layout_no_wrap(plain(net).to_owned(), theme::text(), c.ink).size().x).fold(80.0, f32::max);
+    let widest = app
+        .signals
+        .nets
+        .iter()
+        .map(|net| ui.painter().layout_no_wrap(plain(net).to_owned(), theme::text(), c.ink).size().x)
+        .fold(80.0, f32::max);
     let names = (widest + 40.0).min(ui.available_width() * 0.35);
     ScrollArea::vertical().auto_shrink(false).show(ui, |ui| {
         let height = AXIS + ROW * app.signals.nets.len() as f32;
@@ -172,7 +203,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
                             ui.set_height(ROW);
                             let (field, response) = ui.allocate_exact_size(vec2(24.0, 24.0), Sense::click());
                             icons::paint_button(ui, field, &response, Icon::Close, false);
-                            response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Leave out {}", plain(net))));
+                            response.widget_info(|| {
+                                egui::WidgetInfo::labeled(egui::Role::Button, true, format!("Leave out {}", plain(net)))
+                            });
                             if response.clicked() {
                                 without = Some(net.clone());
                             }
@@ -210,17 +243,24 @@ fn head(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             app.signals.record(&app.link);
         }
         let signals = &mut app.signals;
-        if ui.selectable_label(signals.goes_on, "Again and again").on_hover_text("Records anew as soon as it is done, like an oscilloscope").clicked() {
+        if ui
+            .selectable_label(signals.goes_on, "Again and again")
+            .on_hover_text("Records anew as soon as it is done, like an oscilloscope")
+            .clicked()
+        {
             signals.goes_on = !signals.goes_on;
             if signals.goes_on {
                 signals.record(&app.link);
             }
         }
         let was = signals.is_volts;
-        ComboBox::from_id_salt("what").selected_text(if was { "Voltages" } else { "Levels and bytes" }).width(140.0).show_ui(ui, |ui| {
-            ui.selectable_value(&mut signals.is_volts, false, "Levels and bytes");
-            ui.selectable_value(&mut signals.is_volts, true, "Voltages");
-        });
+        ComboBox::from_id_salt("what").selected_text(if was { "Voltages" } else { "Levels and bytes" }).width(140.0).show_ui(
+            ui,
+            |ui| {
+                ui.selectable_value(&mut signals.is_volts, false, "Levels and bytes");
+                ui.selectable_value(&mut signals.is_volts, true, "Voltages");
+            },
+        );
         if was != signals.is_volts {
             signals.trace = None;
         }
@@ -259,7 +299,9 @@ fn head(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             }
             field.request_focus();
         }
-        if signals.trace.as_ref().is_some_and(|trace| signals.view.1 - signals.view.0 < 0.99 * trace.length) && ui.add(Button::new("Show all")).clicked() {
+        if signals.trace.as_ref().is_some_and(|trace| signals.view.1 - signals.view.0 < 0.99 * trace.length)
+            && ui.add(Button::new("Show all")).clicked()
+        {
             signals.look(0.0, f64::MAX);
         }
         if !now.running && signals.asked.is_some() {
@@ -273,7 +315,9 @@ fn head(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
 fn canvas(app: &mut App, ui: &mut Ui, size: egui::Vec2) {
     let (field, response) = ui.allocate_exact_size(size, Sense::click_and_drag());
     let signals = &mut app.signals;
-    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Group, true, "Recorded signals. Arrow keys move, plus and minus zoom."));
+    response.widget_info(|| {
+        egui::WidgetInfo::labeled(egui::Role::Group, true, "Recorded signals. Arrow keys move, plus and minus zoom.")
+    });
     let c = theme::of(ui);
     for index in 0..=signals.nets.len() {
         let y = field.top() + AXIS + ROW * index as f32 - 0.5;
@@ -295,7 +339,10 @@ fn canvas(app: &mut App, ui: &mut Ui, size: egui::Vec2) {
     }
     if let Some(pointer) = response.hover_pos().filter(|_| response.hovered()) {
         let (scroll, zoom, is_wheel) = ui.input(|input| {
-            let line = input.events.iter().any(|event| matches!(event, Event::MouseWheel { unit, .. } if *unit != egui::MouseWheelUnit::Point));
+            let line = input
+                .events
+                .iter()
+                .any(|event| matches!(event, Event::MouseWheel { unit, .. } if *unit != egui::MouseWheelUnit::Point));
             (input.smooth_scroll_delta(), input.zoom_delta(), line)
         });
         let id = response.id.with("wheel");
@@ -318,7 +365,8 @@ fn canvas(app: &mut App, ui: &mut Ui, size: egui::Vec2) {
         let filter = egui::EventFilter { horizontal_arrows: true, ..egui::EventFilter::default() };
         ui.memory_mut(|memory| memory.set_focus_lock_filter(response.id, filter));
         let pressed = |keys: &[Key]| ui.input(|input| keys.iter().any(|key| input.key_pressed(*key)));
-        let (left, right, closer, farther) = (pressed(&[Key::ArrowLeft]), pressed(&[Key::ArrowRight]), pressed(&[Key::Plus, Key::Equals]), pressed(&[Key::Minus]));
+        let (left, right, closer, farther) =
+            (pressed(&[Key::ArrowLeft]), pressed(&[Key::ArrowRight]), pressed(&[Key::Plus, Key::Equals]), pressed(&[Key::Minus]));
         let middle = f64::midpoint(from, to);
         match () {
             () if left => signals.look(from - span / 5.0, to - span / 5.0),
@@ -333,4 +381,3 @@ fn canvas(app: &mut App, ui: &mut Ui, size: egui::Vec2) {
     trace.paint(&ui.painter_at(field), field, &signals.nets, signals.view, cursor, c);
     icons::focus_ring(ui, &response);
 }
-

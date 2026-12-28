@@ -1,4 +1,5 @@
 //! The window: a thin bar above, a thin bar below, docks that open and close, and the board in all the room that is left.
+use crate::controls::Sliders;
 use crate::hands::{Finger, Hands};
 use crate::keys::{Action, Keys};
 use crate::link::{Asked, Link, Wake};
@@ -6,7 +7,6 @@ use crate::live::{Board, Now};
 use crate::palette::Palette;
 use crate::shelf::Shelf;
 use crate::stage::{Done, Scene, Stage, Thing};
-use crate::controls::Sliders;
 use crate::tools::console::Console;
 use crate::tools::faults::Faults;
 use crate::tools::programs::Programs;
@@ -169,6 +169,10 @@ impl App {
     pub fn tell(&mut self, command: &'static str, given: Value) {
         self.errands.push(self.link.ask(command, given));
     }
+    /// Opens the form of a command.
+    pub fn show_form(&mut self, command: &str) {
+        self.palette = Some(Palette::form(command));
+    }
     pub fn say(&mut self, message: impl Into<String>) {
         self.notice = Some((message.into(), Instant::now()));
     }
@@ -241,7 +245,9 @@ impl App {
                 }
             }
             Action::Larger => self.size = theme::SIZES.into_iter().find(|size| *size > self.size + 0.01).unwrap_or(self.size),
-            Action::Smaller => self.size = theme::SIZES.into_iter().rev().find(|size| *size < self.size - 0.01).unwrap_or(self.size),
+            Action::Smaller => {
+                self.size = theme::SIZES.into_iter().rev().find(|size| *size < self.size - 0.01).unwrap_or(self.size)
+            }
             Action::UsualSize => self.size = 1.0,
             Action::Keys => self.palette = Some(Palette::keys()),
             Action::Theme => {
@@ -334,6 +340,7 @@ impl App {
         {
             self.say(trouble);
         }
+        start::catch_up(self);
         let mut failed = None;
         self.errands.retain(|errand| match errand.take() {
             None => true,
@@ -404,16 +411,31 @@ impl App {
         let now = self.now.clone();
         let fill = PANEL.fill(c.panel);
         if self.docks.left {
-            let size = Panel::left("left").resizable(true).default_size(self.docks.left_size).size_range(180.0..=560.0).frame(fill).show(ui, |ui| list::show(self, ui, &board, &now));
+            let size = Panel::left("left")
+                .resizable(true)
+                .default_size(self.docks.left_size)
+                .size_range(180.0..=560.0)
+                .frame(fill)
+                .show(ui, |ui| list::show(self, ui, &board, &now));
             self.docks.left_size = size.response.rect.width();
         }
         if self.docks.right {
-            let size = Panel::right("right").resizable(true).default_size(self.docks.right_size).size_range(260.0..=720.0).frame(fill).show(ui, |ui| chosen::show(self, ui, &board, &now));
+            let size = Panel::right("right")
+                .resizable(true)
+                .default_size(self.docks.right_size)
+                .size_range(260.0..=720.0)
+                .frame(fill)
+                .show(ui, |ui| chosen::show(self, ui, &board, &now));
             self.docks.right_size = size.response.rect.width();
         }
         if let Some(tool) = self.docks.tool.filter(|tool| tool.is_offered(&board, &now)) {
             let most = (ui.available_height() - 120.0).max(120.0);
-            let size = Panel::bottom("bottom").resizable(true).default_size(self.docks.bottom_size).size_range(100.0..=most).frame(fill.inner_margin(0)).show(ui, |ui| tools::dock(self, ui, tool, &board, &now));
+            let size = Panel::bottom("bottom")
+                .resizable(true)
+                .default_size(self.docks.bottom_size)
+                .size_range(100.0..=most)
+                .frame(fill.inner_margin(0))
+                .show(ui, |ui| tools::dock(self, ui, tool, &board, &now));
             self.docks.bottom_size = size.response.rect.height();
         }
         CentralPanel::no_frame().show(ui, |ui| {

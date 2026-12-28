@@ -16,7 +16,13 @@ const FINGER: f32 = 16.0;
 pub fn draw(ui: &mut Ui, place: &Place, scene: &Scene, hands: &mut Hands, back: bool, done: &mut Vec<Done>) {
     let picture = &scene.board.picture;
     let find = |name: &str| picture.find(name).map(|part| &picture.parts[part]);
-    let middles: Vec<Pos2> = scene.board.controls.iter().filter_map(|control| find(&control.part)).map(|part| place.to_screen(part.middle())).collect();
+    let middles: Vec<Pos2> = scene
+        .board
+        .controls
+        .iter()
+        .filter_map(|control| find(&control.part))
+        .map(|part| place.to_screen(part.middle()))
+        .collect();
     for control in &scene.board.controls {
         let Some(part) = find(&control.part).filter(|part| part.back == back) else { continue };
         let own = place.rect(part.bounds);
@@ -26,7 +32,9 @@ pub fn draw(ui: &mut Ui, place: &Place, scene: &Scene, hands: &mut Hands, back: 
         let small = own.width().min(own.height());
         match &control.is {
             Grip::Button => button(ui, &control.part, own.center(), small * 0.3, reach(small * 0.4), scene, hands, done),
-            Grip::Switch(positions) => switch(ui, &control.part, own, reach(small * 0.5).max(own.size() * 0.7), positions, scene, hands, done),
+            Grip::Switch(positions) => {
+                switch(ui, &control.part, own, reach(small * 0.5).max(own.size() * 0.7), positions, scene, hands, done)
+            }
             Grip::Knob => knob(ui, &control.part, own.center(), small * 0.36, reach(small * 0.45), scene, hands, done),
         }
     }
@@ -66,10 +74,24 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
     let painter = ui.painter();
     let rim = if pressed { Stroke::new(2.0, coat.pick) } else { rim(coat, &response, is_chosen(scene, part)) };
     painter.circle(at, size * 1.35, theme::mix(coat.body, Color32::WHITE, 0.08), rim);
-    painter.circle_filled(at, if pressed { size * 0.75 } else { size }, if pressed { coat.pick } else if response.hovered() { Color32::WHITE } else { coat.pad });
+    painter.circle_filled(
+        at,
+        if pressed { size * 0.75 } else { size },
+        if pressed {
+            coat.pick
+        } else if response.hovered() {
+            Color32::WHITE
+        } else {
+            coat.pad
+        },
+    );
     // while one hangs there, it says so where it is
     let keep = held && !hands.is_pressed(part);
-    if response.hovered() || response.has_focus() || hands.is_kept(scene.now, part) || ui.ctx().read_response(ui.scope_id().with(("keep", part))).is_some_and(|chip| chip.hovered()) {
+    if response.hovered()
+        || response.has_focus()
+        || hands.is_kept(scene.now, part)
+        || ui.ctx().read_response(ui.scope_id().with(("keep", part))).is_some_and(|chip| chip.hovered())
+    {
         let text = if keep { "Let go" } else { "Hold" };
         let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::small(), if keep { c.panel } else { c.ink });
         let field = Rect::from_center_size(at + vec2(0.0, size * 1.35 + 16.0), galley.size() + vec2(12.0, 4.0));
@@ -77,14 +99,22 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
         let bridge = Rect::from_min_max(pos2(field.left(), at.y), field.right_bottom());
         let chip = ui.interact(bridge, ui.scope_id().with(("keep", part)), Sense::click());
         chip.widget_info(|| WidgetInfo::selected(Role::Button, true, keep, format!("Keep {name} down")));
-        let fill = if keep { c.accent } else if chip.hovered() { c.hover } else { c.panel };
+        let fill = if keep {
+            c.accent
+        } else if chip.hovered() {
+            c.hover
+        } else {
+            c.panel
+        };
         ui.painter().rect(field, 4.0, fill, Stroke::new(1.0, if keep { c.accent } else { c.line }), StrokeKind::Inside);
         ui.painter().galley(field.center() - galley.size() / 2.0, galley, c.ink);
         icons::focus_ring(ui, &chip);
         if chip.clicked() {
             hands.hold(scene.link, scene.now, part);
         }
-        chip.on_hover_ui(|ui| icons::hint(ui, if keep { "Let it go" } else { "Keep it down while you press another one" }, "Shift+click"));
+        chip.on_hover_ui(|ui| {
+            icons::hint(ui, if keep { "Let it go" } else { "Keep it down while you press another one" }, "Shift+click")
+        });
     }
     if response.double_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
@@ -96,7 +126,16 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
 
 /// A slot with a knob that stands at one of its positions.
 #[expect(clippy::too_many_arguments)]
-fn switch(ui: &mut Ui, part: &str, own: Rect, reach: Vec2, positions: &[Value], scene: &Scene, hands: &mut Hands, done: &mut Vec<Done>) {
+fn switch(
+    ui: &mut Ui,
+    part: &str,
+    own: Rect,
+    reach: Vec2,
+    positions: &[Value],
+    scene: &Scene,
+    hands: &mut Hands,
+    done: &mut Vec<Done>,
+) {
     let coat = scene.coat;
     let is_flat = own.width() >= own.height();
     let length = own.width().max(own.height()) * 0.66;
@@ -106,7 +145,11 @@ fn switch(ui: &mut Ui, part: &str, own: Rect, reach: Vec2, positions: &[Value], 
     let response = ui.interact(Rect::from_center_size(own.center(), reach), ui.scope_id().with(("hand", part)), Sense::click());
     let at = hands.place_of(scene.now, part, positions);
     let last = positions.len().saturating_sub(1);
-    let word = |index: usize| positions.get(index).map_or_else(String::new, |position| position.as_str().map_or_else(|| position.to_string(), str::to_owned));
+    let word = |index: usize| {
+        positions
+            .get(index)
+            .map_or_else(String::new, |position| position.as_str().map_or_else(|| position.to_string(), str::to_owned))
+    };
     let name = hand_name(scene.board, part);
     response.widget_info(|| {
         let mut info = WidgetInfo::selected(Role::Switch, true, at > 0, format!("Switch {name}, {}", word(at)));
@@ -131,10 +174,20 @@ fn switch(ui: &mut Ui, part: &str, own: Rect, reach: Vec2, positions: &[Value], 
         hands.switch(scene.link, part, position);
     }
     let painter = ui.painter();
-    painter.rect(field, thick * 0.25, theme::mix(coat.body, Color32::WHITE, 0.08), rim(coat, &response, is_chosen(scene, part)), StrokeKind::Middle);
+    painter.rect(
+        field,
+        thick * 0.25,
+        theme::mix(coat.body, Color32::WHITE, 0.08),
+        rim(coat, &response, is_chosen(scene, part)),
+        StrokeKind::Middle,
+    );
     let free = length - thick;
     let knob = field.center() + along(free * (at as f32 / last.max(1) as f32 - 0.5));
-    painter.rect_filled(Rect::from_center_size(knob, Vec2::splat(thick * 0.78)), thick * 0.16, if at > 0 { coat.pick } else { coat.pad });
+    painter.rect_filled(
+        Rect::from_center_size(knob, Vec2::splat(thick * 0.78)),
+        thick * 0.16,
+        if at > 0 { coat.pick } else { coat.pad },
+    );
     if response.double_clicked() || response.secondary_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
     }
@@ -191,10 +244,6 @@ fn lock_arrows(ui: &Ui, response: &Response) {
 fn step(ui: &Ui) -> Option<i32> {
     ui.input(|input| {
         let pressed = |keys: [Key; 2]| keys.iter().any(|key| input.key_pressed(*key));
-        if pressed([Key::ArrowUp, Key::ArrowRight]) {
-            Some(1)
-        } else {
-            pressed([Key::ArrowDown, Key::ArrowLeft]).then_some(-1)
-        }
+        if pressed([Key::ArrowUp, Key::ArrowRight]) { Some(1) } else { pressed([Key::ArrowDown, Key::ArrowLeft]).then_some(-1) }
     })
 }

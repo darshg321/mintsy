@@ -182,7 +182,13 @@ pub fn arrange(extent: [f32; 4], signs: &[Sign], width: f32, height: f32) -> Pla
         };
         let items: Vec<(f32, f32)> = groups[edge as usize]
             .iter()
-            .map(|i| if edge.is_flat() { (x + signs[*i].x * scale - start, signs[*i].w) } else { (y + signs[*i].y * scale - start, signs[*i].h) })
+            .map(|i| {
+                if edge.is_flat() {
+                    (x + signs[*i].x * scale - start, signs[*i].w)
+                } else {
+                    (y + signs[*i].y * scale - start, signs[*i].h)
+                }
+            })
             .collect();
         settle(&items, length).into_iter().map(|(middle, row)| (middle + start, row)).collect::<Vec<_>>()
     };
@@ -233,7 +239,8 @@ mod tests {
                 .zip(&signs)
                 .map(|(stand, sign)| {
                     let [right, down] = stand.edge.out();
-                    let (x, y) = (plan.x + stand.x * plan.scale + right * stand.out, plan.y + stand.y * plan.scale + down * stand.out);
+                    let (x, y) =
+                        (plan.x + stand.x * plan.scale + right * stand.out, plan.y + stand.y * plan.scale + down * stand.out);
                     [x - sign.w / 2.0, y - sign.h / 2.0, x + sign.w / 2.0, y + sign.h / 2.0]
                 })
                 .collect();
@@ -244,16 +251,25 @@ mod tests {
                 }
             }
             // the board itself is all in sight
-            assert!(plan.x >= 0.0 && plan.y >= 0.0 && plan.x + 40.0 * plan.scale <= width && plan.y + 40.0 * plan.scale <= height);
+            assert!(
+                plan.x >= 0.0 && plan.y >= 0.0 && plan.x + 40.0 * plan.scale <= width && plan.y + 40.0 * plan.scale <= height
+            );
         }
     }
 
     #[test]
     fn a_schematic_becomes_boxes_with_all_their_pins() {
         let pin = |number: usize| PinSpec { number: number.to_string(), name: String::new(), net: None };
-        let part = |name: &str, pins: usize| PartSpec { reference: name.into(), pins: (1..=pins).map(pin).collect(), ..PartSpec::default() };
+        let part = |name: &str, pins: usize| PartSpec {
+            reference: name.into(),
+            pins: (1..=pins).map(pin).collect(),
+            ..PartSpec::default()
+        };
         let drawing = sketch(&BoardSpec { parts: vec![part("R1", 2), part("U1", 48), part("U2", 8)], ..BoardSpec::default() });
-        assert_eq!(drawing.parts.iter().map(|part| (part.reference.as_str(), part.pads.len())).collect::<Vec<_>>(), [("U1", 48), ("U2", 8), ("R1", 2)]);
+        assert_eq!(
+            drawing.parts.iter().map(|part| (part.reference.as_str(), part.pads.len())).collect::<Vec<_>>(),
+            [("U1", 48), ("U2", 8), ("R1", 2)]
+        );
         for part in &drawing.parts {
             let [left, top, right, bottom] = part.bounds;
             assert!(left > 0.0 && top > 0.0 && right < drawing.width && bottom < drawing.height, "{part:?}");

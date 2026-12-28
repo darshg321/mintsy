@@ -7,7 +7,7 @@ use crate::theme;
 use crate::widgets::dim;
 use eframe::egui;
 use egui::viewport::{ResizeDirection, ViewportCommand};
-use egui::{Align, Button, CursorIcon, Layout, Rect, RichText, Sense, Ui, WidgetInfo, Role, pos2, vec2};
+use egui::{Align, Button, CursorIcon, Layout, Rect, RichText, Role, Sense, Ui, WidgetInfo, pos2, vec2};
 
 pub fn show(app: &mut App, ui: &mut Ui) {
     let c = theme::of(ui);
@@ -114,7 +114,8 @@ fn time(app: &mut App, ui: &mut Ui) {
         let wanted = now.speed.unwrap_or(f64::INFINITY);
         let is_slow = now.ratio < 0.9 * wanted && now.speed.is_some();
         let text = if (now.ratio - 1.0).abs() < 0.03 { "1×".to_owned() } else { format!("{:.2}×", now.ratio) };
-        let says = if is_slow { "Slower than the real board: this computer cannot keep up" } else { "Simulated time for each second" };
+        let says =
+            if is_slow { "Slower than the real board: this computer cannot keep up" } else { "Simulated time for each second" };
         ui.label(RichText::new(text).font(theme::mono()).color(if is_slow { c.warning } else { c.dim })).on_hover_text(says);
     }
 }
@@ -129,11 +130,14 @@ fn plugs(app: &mut App, ui: &mut Ui) {
         let c = theme::of(ui);
         let galley = ui.painter().layout_no_wrap(text.clone(), theme::text(), if is_in { c.ink } else { c.dim });
         let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, theme::BUTTON.y), Sense::click());
-        response.widget_info(|| WidgetInfo::selected(Role::Button, true, is_in, format!("{text} {}", if is_in { "in" } else { "out" })));
+        response.widget_info(|| {
+            WidgetInfo::selected(Role::Button, true, is_in, format!("{text} {}", if is_in { "in" } else { "out" }))
+        });
         if response.hovered() {
             ui.painter().rect_filled(field, 4.0, c.hover);
         }
-        let icon = Rect::from_min_size(pos2(field.left() + 7.0, field.center().y - theme::ICON / 2.0), egui::Vec2::splat(theme::ICON));
+        let icon =
+            Rect::from_min_size(pos2(field.left() + 7.0, field.center().y - theme::ICON / 2.0), egui::Vec2::splat(theme::ICON));
         icons::draw(ui.painter(), icon, if is_in { Icon::Plug } else { Icon::Unplugged }, if is_in { c.accent } else { c.dim });
         ui.painter().galley(pos2(icon.right() + 6.0, field.center().y - galley.size().y / 2.0), galley, c.ink);
         icons::focus_ring(ui, &response);

@@ -67,7 +67,8 @@ impl Printed {
                     None => break, // the end of it is still to come
                 },
                 _ => {
-                    let end = bytes[at..].iter().position(|b| matches!(b, b'\n' | b'\r' | 0x1b)).map_or(bytes.len(), |end| at + end);
+                    let end =
+                        bytes[at..].iter().position(|b| matches!(b, b'\n' | b'\r' | 0x1b)).map_or(bytes.len(), |end| at + end);
                     let (text, used) = decode(&bytes[at..end], end == bytes.len());
                     if !self.is_open || self.lines.back().is_none_or(|line| line.len() > LONGEST) {
                         self.lines.push_back(String::new());
@@ -94,7 +95,9 @@ impl Printed {
 fn order(bytes: &[u8]) -> Option<usize> {
     match bytes.get(1) {
         None => None,
-        Some(b'[') => bytes[2..].iter().position(|b| (0x40..=0x7e).contains(b)).map(|end| end + 3).or((bytes.len() > 40).then_some(1)),
+        Some(b'[') => {
+            bytes[2..].iter().position(|b| (0x40..=0x7e).contains(b)).map(|end| end + 3).or((bytes.len() > 40).then_some(1))
+        }
         Some(_) => Some(2),
     }
 }
@@ -151,9 +154,16 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
     }
     let before = app.console.chosen;
     let mut speed = None;
-    let only = now.ports.first().filter(|port| now.ports.len() == 1 && port.own && port.ready && port.path.is_none() && port.baud.is_some());
+    let only = now
+        .ports
+        .first()
+        .filter(|port| now.ports.len() == 1 && port.own && port.ready && port.path.is_none() && port.baud.is_some());
     // one port that works says enough by what it prints
-    let head = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| if only.is_none() { ui.horizontal(|ui| add(ui)); };
+    let head = |ui: &mut Ui, add: &mut dyn FnMut(&mut Ui)| {
+        if only.is_none() {
+            ui.horizontal(|ui| add(ui));
+        }
+    };
     head(ui, &mut |ui| {
         if now.ports.len() > 1 {
             let shown = before.and_then(|port| now.ports.get(port)).map_or("Choose a port", |port| port.name.as_str());
@@ -179,7 +189,10 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
                 }
             });
         }
-        if port.baud.is_none() && port.ready && ui.add(Button::new("Open")).on_hover_text("Opening a port resets some boards").clicked() {
+        if port.baud.is_none()
+            && port.ready
+            && ui.add(Button::new("Open")).on_hover_text("Opening a port resets some boards").clicked()
+        {
             speed = Some(USUAL);
         }
         let says = match port {
@@ -218,8 +231,12 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
                 let text = dim(ui, "Nothing printed so far.");
                 ui.label(text);
             }
-            for line in printed.into_iter().flat_map(|printed| printed.lines.range(range.start.min(count)..range.end.min(count))) {
-                ui.add_sized([0.0, height], Label::new(mono(if line.is_empty() { " " } else { line }).color(c.ink)).selectable(true).extend());
+            for line in printed.into_iter().flat_map(|printed| printed.lines.range(range.start.min(count)..range.end.min(count)))
+            {
+                ui.add_sized(
+                    [0.0, height],
+                    Label::new(mono(if line.is_empty() { " " } else { line }).color(c.ink)).selectable(true).extend(),
+                );
             }
         });
     });
@@ -230,7 +247,10 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(">").font(theme::mono()).color(c.dim));
         let console = &mut app.console;
-        let field = TextEdit::singleline(&mut console.text).hint_text("Type a line for the board").font(theme::mono()).desired_width(ui.available_width() - 64.0);
+        let field = TextEdit::singleline(&mut console.text)
+            .hint_text("Type a line for the board")
+            .font(theme::mono())
+            .desired_width(ui.available_width() - 64.0);
         let field = ui.add(field);
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Type a line for the board"));
         if field.has_focus() {
@@ -272,7 +292,17 @@ mod tests {
         printed.lines.into()
     }
     fn port() -> Terminal {
-        Terminal { name: String::new(), path: None, own: false, ready: true, baud: Some(USUAL), taken: false, trouble: None, received: 0, tail: Vec::new().into() }
+        Terminal {
+            name: String::new(),
+            path: None,
+            own: false,
+            ready: true,
+            baud: Some(USUAL),
+            taken: false,
+            trouble: None,
+            received: 0,
+            tail: Vec::new().into(),
+        }
     }
 
     #[test]

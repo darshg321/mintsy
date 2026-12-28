@@ -11,8 +11,8 @@ use crate::theme;
 use eframe::egui;
 use egui::epaint::CubicBezierShape;
 use egui::{
-    Align2, Color32, ColorImage, CornerRadius, Pos2, Rect, Role, Sense, Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2, WidgetInfo,
-    pos2, vec2,
+    Align2, Color32, ColorImage, CornerRadius, Pos2, Rect, Role, Sense, Shape, Stroke, TextureHandle, TextureOptions, Ui, Vec2,
+    WidgetInfo, pos2, vec2,
 };
 use std::collections::BTreeMap;
 
@@ -65,30 +65,62 @@ impl Signs {
             let feeds = kind == "Battery" || kind == "Power supply";
             let value = if feeds && is_in { feed(scene, &plug.name).unwrap_or_default() } else { String::new() };
             let product = if room.x < NARROW || product.chars().count() > LONGEST { String::new() } else { product };
-            labels.push(Label { name: plug.name.clone(), is: plug.is.clone(), kind, value, product, is_plug: true, ..self.blank(connector(&plug.at), board) });
+            labels.push(Label {
+                name: plug.name.clone(),
+                is: plug.is.clone(),
+                kind,
+                value,
+                product,
+                is_plug: true,
+                ..self.blank(connector(&plug.at), board)
+            });
         }
         for name in scene.now.screens.keys().filter(|name| board.plug(name).is_none() && own_place(scene, name).is_none()) {
             let value = board.part(name).map(|part| part.value.clone()).unwrap_or_default();
             let at = board.picture.find(name);
-            labels.push(Label { name: name.clone(), is: format!("Display {name} {value}"), kind: format!("Display {name}"), ..self.blank(at, board) });
+            labels.push(Label {
+                name: name.clone(),
+                is: format!("Display {name} {value}"),
+                kind: format!("Display {name}"),
+                ..self.blank(at, board)
+            });
         }
         for label in &mut labels {
             label.has_picture = scene.now.screens.contains_key(&label.name);
-            let long = |text: &str, font| if text.is_empty() { 0.0 } else { ui.painter().layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x + 7.0 };
-            let words = long(&label.kind, theme::text()) + long(&label.value, theme::mono()) + long(&label.product, theme::text());
+            let long = |text: &str, font| {
+                if text.is_empty() {
+                    0.0
+                } else {
+                    ui.painter().layout_no_wrap(text.to_owned(), font, Color32::WHITE).size().x + 7.0
+                }
+            };
+            let words =
+                long(&label.kind, theme::text()) + long(&label.value, theme::mono()) + long(&label.product, theme::text());
             // in steps, or everything would move with every digit
             let wide = ((words + if label.is_plug { 36.0 } else { 12.0 }) / 6.0).ceil() * 6.0;
             let high = (PICTURE * room.y).clamp(60.0, 220.0).round();
             label.size = if label.has_picture { vec2(wide.max(high * 4.0 / 3.0), HEIGHT + high) } else { vec2(wide, HEIGHT) };
         }
-        let same = labels.len() == self.labels.len() && labels.iter().zip(&self.labels).all(|(a, b)| (a.size, a.bounds) == (b.size, b.bounds));
+        let same = labels.len() == self.labels.len()
+            && labels.iter().zip(&self.labels).all(|(a, b)| (a.size, a.bounds) == (b.size, b.bounds));
         self.changed |= !same;
         self.labels = labels;
     }
     fn blank(&self, connector: Option<usize>, board: &Board) -> Label {
         let bounds = connector.map(|part| board.picture.parts[part].bounds);
         let none = String::new;
-        Label { name: none(), is: none(), kind: none(), value: none(), product: none(), is_plug: false, has_picture: false, connector, bounds, size: Vec2::ZERO }
+        Label {
+            name: none(),
+            is: none(),
+            kind: none(),
+            value: none(),
+            product: none(),
+            is_plug: false,
+            has_picture: false,
+            connector,
+            bounds,
+            size: Vec2::ZERO,
+        }
     }
     fn load_pictures(&mut self, ui: &Ui, scene: &Scene) {
         for (name, screen) in &scene.now.screens {
@@ -168,7 +200,16 @@ impl Signs {
 
     // ---- signs ------------------------------------------------------------------------------------------------------------
     #[expect(clippy::too_many_arguments)]
-    pub fn draw(&mut self, ui: &mut Ui, place: &Place, stands: &[Stand], scene: &Scene, hands: &mut Hands, pointed: Option<usize>, done: &mut Vec<Done>) {
+    pub fn draw(
+        &mut self,
+        ui: &mut Ui,
+        place: &Place,
+        stands: &[Stand],
+        scene: &Scene,
+        hands: &mut Hands,
+        pointed: Option<usize>,
+        done: &mut Vec<Done>,
+    ) {
         self.on_the_board(ui, place, scene);
         let mut under = None;
         for (label, stand) in self.labels.iter().zip(stands) {
@@ -192,14 +233,29 @@ impl Signs {
 
     /// Returns whether the mouse is on it.
     #[expect(clippy::too_many_arguments)]
-    fn sign(&self, ui: &mut Ui, field: Rect, label: &Label, is_in: bool, scene: &Scene, hands: &mut Hands, done: &mut Vec<Done>) -> bool {
+    fn sign(
+        &self,
+        ui: &mut Ui,
+        field: Rect,
+        label: &Label,
+        is_in: bool,
+        scene: &Scene,
+        hands: &mut Hands,
+        done: &mut Vec<Done>,
+    ) -> bool {
         let c = theme::of(ui);
         let row = Rect::from_min_max(pos2(field.left(), field.bottom() - HEIGHT), field.right_bottom());
         let socket = Rect::from_min_size(row.min, vec2(if label.is_plug { 32.0 } else { 0.0 }, HEIGHT));
         let rest = Rect::from_min_max(pos2(socket.right(), field.top()), field.right_bottom());
         let open = ui.interact(rest, ui.scope_id().with(("sign", &label.name)), Sense::click());
         open.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("About {}", label.is)));
-        let fill = if is_chosen(scene, &label.name) { c.chosen } else if open.hovered() { c.hover } else { c.panel };
+        let fill = if is_chosen(scene, &label.name) {
+            c.chosen
+        } else if open.hovered() {
+            c.hover
+        } else {
+            c.panel
+        };
         ui.painter().rect_filled(field, 5.0, fill);
         if label.has_picture {
             let frame = Rect::from_min_max(field.min, pos2(field.right(), row.top()));
@@ -213,7 +269,9 @@ impl Signs {
             None => c.dim,
         };
         let mut x = socket.right() + if label.is_plug { 0.0 } else { 7.0 };
-        for (text, font, ink) in [(&label.kind, theme::text(), ink), (&label.value, theme::mono(), ink), (&label.product, theme::text(), c.dim)] {
+        for (text, font, ink) in
+            [(&label.kind, theme::text(), ink), (&label.value, theme::mono(), ink), (&label.product, theme::text(), c.dim)]
+        {
             if !text.is_empty() {
                 x = ui.painter().text(pos2(x, row.center().y), Align2::LEFT_CENTER, text, font, ink).right() + 7.0;
             }
@@ -233,7 +291,13 @@ impl Signs {
             let pull = ui.interact(socket, ui.scope_id().with(("socket", &label.name)), Sense::click());
             let says = if is_in { format!("Pull out {}", label.is) } else { format!("Plug in {}", label.is) };
             pull.widget_info(|| WidgetInfo::selected(Role::Button, true, is_in, &says));
-            icons::paint_button(ui, socket.shrink2(vec2(2.0, 1.0)), &pull, if is_in { Icon::Plug } else { Icon::Unplugged }, is_in);
+            icons::paint_button(
+                ui,
+                socket.shrink2(vec2(2.0, 1.0)),
+                &pull,
+                if is_in { Icon::Plug } else { Icon::Unplugged },
+                is_in,
+            );
             if pull.clicked() {
                 hands.plug(scene.link, &label.name, !is_in);
             }
@@ -255,7 +319,9 @@ impl Signs {
             let own = place.rect(own);
             ui.painter().rect_filled(own, 2.0, SCREEN);
             self.show(ui, name, own.shrink(1.0));
-            if let Some(connector) = part.map(|part| place.rect(part.bounds)).filter(|pins| own.width() > 40.0 && !own.contains_rect(*pins)) {
+            if let Some(connector) =
+                part.map(|part| place.rect(part.bounds)).filter(|pins| own.width() > 40.0 && !own.contains_rect(*pins))
+            {
                 // it hides its reference, so it says what it is
                 let at = own.left_top() + vec2(6.0, 4.0);
                 if !connector.contains(at) && !self.shows_nothing(name) {
@@ -272,7 +338,13 @@ impl Signs {
         let texture = self.pictures.get(name).filter(|_| !self.shows_nothing(name));
         let Some((_, texture, _)) = texture else {
             let text = if room.width() > 130.0 { "Display, off" } else { "Off" };
-            ui.painter().with_clip_rect(room.intersect(ui.clip_rect())).text(room.center(), Align2::CENTER_CENTER, text, theme::small(), QUIET);
+            ui.painter().with_clip_rect(room.intersect(ui.clip_rect())).text(
+                room.center(),
+                Align2::CENTER_CENTER,
+                text,
+                theme::small(),
+                QUIET,
+            );
             return;
         };
         let size = texture.resolution_vec2();
@@ -290,7 +362,8 @@ const QUIET: Color32 = Color32::from_rgb(0x98, 0xa1, 0xa6);
 fn feed(scene: &Scene, plug: &str) -> Option<String> {
     let pins = &scene.board.part(plug)?.pins;
     let level = |pin: &board::PinSpec| scene.now.volts(scene.board.net(pin.net.as_ref()?)?);
-    let (low, high) = pins.iter().filter_map(level).fold((f32::MAX, f32::MIN), |(low, high), volts| (low.min(volts), high.max(volts)));
+    let (low, high) =
+        pins.iter().filter_map(level).fold((f32::MAX, f32::MIN), |(low, high), volts| (low.min(volts), high.max(volts)));
     (high > low).then(|| volts(Some(((high - low) * 10.0).round() / 10.0)).replace("0 V", " V"))
 }
 

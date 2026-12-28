@@ -9,7 +9,7 @@ use crate::theme;
 use crate::tools::Tool;
 use crate::widgets::dim;
 use eframe::egui;
-use egui::{Align, Frame, Layout, Margin, Rect, RichText, Sense, Stroke, Ui, WidgetInfo, Role, pos2, vec2};
+use egui::{Align, Frame, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
 use std::time::Duration;
 
@@ -64,8 +64,10 @@ fn problems(app: &mut App, ui: &mut Ui, now: &Now) {
     if shown.is_empty() {
         shown.push((Icon::Good, c.dim, String::new()));
     }
-    let galleys: Vec<_> = shown.iter().map(|(_, colour, text)| ui.painter().layout_no_wrap(text.clone(), theme::mono(), *colour)).collect();
-    let wide: f32 = galleys.iter().map(|galley| 18.0 + if galley.size().x > 0.0 { galley.size().x + 5.0 } else { 0.0 } + 8.0).sum();
+    let galleys: Vec<_> =
+        shown.iter().map(|(_, colour, text)| ui.painter().layout_no_wrap(text.clone(), theme::mono(), *colour)).collect();
+    let wide: f32 =
+        galleys.iter().map(|galley| 18.0 + if galley.size().x > 0.0 { galley.size().x + 5.0 } else { 0.0 } + 8.0).sum();
     let (field, response) = ui.allocate_exact_size(vec2(wide + 8.0, theme::BUTTON.y), Sense::click());
     let says = match (errors, warnings) {
         (0, 0) => "Nothing wrong so far".to_owned(),
@@ -114,7 +116,8 @@ fn chosen(app: &App, ui: &mut Ui, board: &Board, now: &Now) {
 /// What all supplies deliver together.
 fn supplied(app: &mut App, ui: &mut Ui, now: &Now) {
     // no time passes on the board because somebody looks at it
-    let reads = app.supplied.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "consumption", || json!({ "seconds": 0 }));
+    let reads =
+        app.supplied.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "consumption", || json!({ "seconds": 0 }));
     let Some(supplies) = reads.and_then(|reads| reads["supplies"].as_array()) else { return };
     let sum: f64 = supplies.iter().filter_map(|supply| supply["watts"].as_f64()).sum();
     ui.label(RichText::new(watts(sum)).font(theme::mono())).on_hover_text("What the supplies deliver");
@@ -131,15 +134,20 @@ pub fn notice(app: &mut App, ui: &mut Ui) {
         .pivot(egui::Align2::RIGHT_BOTTOM)
         .fixed_pos(pos2(window.right() - 12.0, window.bottom() - theme::STATUS_HEIGHT - 12.0))
         .show(ui, |ui| {
-            Frame::NONE.fill(c.panel).stroke(Stroke::new(1.0, c.line)).corner_radius(6).inner_margin(Margin::symmetric(10, 8)).show(ui, |ui| {
-                ui.set_max_width(420.0);
-                ui.horizontal_top(|ui| {
-                    let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-                    icons::draw(ui.painter(), field, Icon::Warning, c.warning);
-                    ui.add(egui::Label::new(&message).wrap().selectable(true));
-                    close = icons::button(ui, Icon::Close, "Close this message", "", false).clicked();
+            Frame::NONE
+                .fill(c.panel)
+                .stroke(Stroke::new(1.0, c.line))
+                .corner_radius(6)
+                .inner_margin(Margin::symmetric(10, 8))
+                .show(ui, |ui| {
+                    ui.set_max_width(420.0);
+                    ui.horizontal_top(|ui| {
+                        let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
+                        icons::draw(ui.painter(), field, Icon::Warning, c.warning);
+                        ui.add(egui::Label::new(&message).wrap().selectable(true));
+                        close = icons::button(ui, Icon::Close, "Close this message", "", false).clicked();
+                    });
                 });
-            });
         });
     if close {
         app.notice = None;

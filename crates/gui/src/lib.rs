@@ -25,6 +25,6 @@ mod start;
 mod status;
 pub mod theme;
 mod title;
-mod tools;
+pub mod tools;
 mod widgets;
 mod words;

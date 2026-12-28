@@ -38,20 +38,26 @@ impl Start {
     }
 }
 
-pub fn show(app: &mut App, ui: &mut Ui) {
-    let c = theme::of(ui);
-    let area = ui.max_rect();
-    ui.painter().rect_filled(area, 0.0, c.ground);
+/// Sees what has come of loading a board or choosing a file, whether or not anybody looks at this page.
+pub fn catch_up(app: &mut App) {
     let done = app.start.loading.as_ref().and_then(|(asked, path, _)| Some((asked.take()?, path.clone())));
     if let Some((answer, path)) = done {
         app.start.loading = None;
         match answer {
             Ok(board) => {
+                // the window shows one board, and what nobody sees should not go on running
+                if let Some(old) = app.board.as_ref().map(|board| board.name.clone()).filter(|old| board["name"] != old.as_str())
+                {
+                    app.tell("stop", json!({ "name": old }));
+                }
                 app.shelf.remember(board["name"].as_str().unwrap_or_default(), &path);
                 app.start.recent = app.shelf.recent();
                 app.start.is_open = false;
             }
-            Err(error) => app.start.failed = Some(error),
+            Err(error) => {
+                app.start.failed = Some(error);
+                app.start.is_open = true;
+            }
         }
     }
     if let Some(answer) = app.start.asked.as_ref().and_then(Asked::take) {
@@ -61,19 +67,37 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             Err(error) => app.start.failed = Some(error),
         }
     }
+}
+
+pub fn show(app: &mut App, ui: &mut Ui) {
+    let c = theme::of(ui);
+    let area = ui.max_rect();
+    ui.painter().rect_filled(area, 0.0, c.ground);
     let wide = 600.0_f32.min(area.width() - 40.0);
-    let column = egui::Rect::from_min_size(egui::pos2(area.center().x - wide / 2.0, area.top() + (area.height() * 0.18).min(150.0)), vec2(wide, area.height()));
+    let column = egui::Rect::from_min_size(
+        egui::pos2(area.center().x - wide / 2.0, area.top() + (area.height() * 0.18).min(150.0)),
+        vec2(wide, area.height()),
+    );
     let mut ui = ui.new_child(egui::UiBuilder::new().max_rect(column).layout(Layout::top_down(Align::Min)));
     let ui = &mut ui;
     let mut wanted = None;
     if let Some((_, path, since)) = &app.start.loading {
         ui.label(RichText::new(format!("Loading {}", short_path(path))).font(theme::strong()));
-        let seconds = since.elapsed().as_secs();
-        if seconds >= 2 {
-            let text = dim(ui, format!("{seconds} s. Models of chips that are new to this computer are being built, once."));
+        if let Some(progress) = loader::progress() {
+            ui.label(format!("Building {} of the library, {} done", crate::glance::count(progress.total, "part"), progress.done));
+            let share = progress.done as f32 / progress.total.max(1) as f32;
+            ui.add(egui::ProgressBar::new(share).desired_height(4.0).fill(c.accent));
+            let text = dim(
+                ui,
+                format!(
+                    "Now {}, for {} s. This is needed once, and after an update.",
+                    progress.now.replace('_', " "),
+                    since.elapsed().as_secs()
+                ),
+            );
             ui.label(text);
         }
-        ui.request_repaint_after(std::time::Duration::from_millis(500));
+        ui.request_repaint_after(std::time::Duration::from_millis(250));
         return;
     }
     ui.label(RichText::new("Load a board").font(theme::strong()));
@@ -81,7 +105,13 @@ pub fn show(app: &mut App, ui: &mut Ui) {
     ui.add(egui::Label::new(text).wrap());
     ui.add_space(6.0);
     ui.horizontal(|ui| {
-        let field = ui.add(TextEdit::singleline(&mut app.start.path).hint_text("Folder or file").desired_width(ui.available_width() - 130.0).margin(vec2(6.0, 4.0)));
+        let field = ui.add(
+            TextEdit::singleline(&mut app.start.path)
+                .hint_text("Folder or file")
+                .desired_width(ui.available_width() - 130.0)
+                .margin(vec2(6.0, 4.0)),
+        );
+        field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, "Folder or file"));
         let entered = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
         if (ui.add(Button::new("Load")).clicked() || entered) && !app.start.path.trim().is_empty() {
             wanted = Some(app.start.path.clone());
@@ -113,7 +143,8 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         }
     }
-    let (hovers, dropped) = ui.input(|input| (!input.raw.hovered_files.is_empty(), input.raw.dropped_files.first().map(|file| file.path().to_owned())));
+    let (hovers, dropped) = ui
+        .input(|input| (!input.raw.hovered_files.is_empty(), input.raw.dropped_files.first().map(|file| file.path().to_owned())));
     if hovers {
         ui.painter().rect_stroke(area.shrink(8.0), 6.0, Stroke::new(2.0, c.accent), StrokeKind::Inside);
     }

@@ -116,7 +116,11 @@ impl Picture {
         // connectors stand out over the edge; a part that somebody has put far away from the board does not count
         let far = 0.5 * picture.width.max(picture.height);
         let near = [-far, -far, picture.width + far, picture.height + far];
-        let reach = picture.parts.iter().map(|part| part.reach).filter(|[a, b, c, d]| is_within(near, [*a, *b], 0.0) && is_within(near, [*c, *d], 0.0));
+        let reach = picture
+            .parts
+            .iter()
+            .map(|part| part.reach)
+            .filter(|[a, b, c, d]| is_within(near, [*a, *b], 0.0) && is_within(near, [*c, *d], 0.0));
         picture.extent = reach.fold([0.0, 0.0, picture.width, picture.height], joined);
         picture
     }
@@ -130,7 +134,8 @@ impl Picture {
 
     fn sheets(&mut self, drawing: &Drawing, back: bool, holes: &Patch) -> Sheets {
         let side = if back { &drawing.back } else { &drawing.front };
-        let mut sheets = Sheets { mask_colour: side.mask_colour.clone(), silk_colour: side.silk_colour.clone(), ..Sheets::default() };
+        let mut sheets =
+            Sheets { mask_colour: side.mask_colour.clone(), silk_colour: side.silk_colour.clone(), ..Sheets::default() };
         for copper in &side.copper {
             self.copper(&mut sheets, copper);
         }
@@ -241,7 +246,9 @@ fn part(part: &PartDrawing) -> Part {
 
 /// Edges and cut-outs. A loop inside another one is a hole in it, and one inside that a board again.
 fn outline(loops: &[Loop]) -> Vec<Patch> {
-    let depth = |own: &Loop| loops.iter().filter(|other| !std::ptr::eq(*other, own) && own.first().is_some_and(|p| is_inside(other, *p))).count();
+    let depth = |own: &Loop| {
+        loops.iter().filter(|other| !std::ptr::eq(*other, own) && own.first().is_some_and(|p| is_inside(other, *p))).count()
+    };
     let depths: Vec<usize> = loops.iter().map(depth).collect();
     let boards = loops.iter().zip(&depths).filter(|(_, depth)| *depth % 2 == 0);
     let holes = |board: &Loop, deep: usize| {
@@ -262,12 +269,22 @@ mod tests {
             zones: zones.into(),
             tracks: tracks.iter().map(|(width, d)| (*width, (*d).to_owned())).collect(),
         };
-        let pad = |number: &str, x: f64, d: &str| PadDrawing { number: number.into(), x, y: 5.0, d: d.into(), front: true, ..PadDrawing::default() };
+        let pad = |number: &str, x: f64, d: &str| PadDrawing {
+            number: number.into(),
+            x,
+            y: 5.0,
+            d: d.into(),
+            front: true,
+            ..PadDrawing::default()
+        };
         Drawing {
             width: 20.0,
             height: 10.0,
             outline: "M0 0h20v10h-20zM15 4h2v2h-2z".into(),
-            front: Side { copper: vec![copper("A", "", &[(0.2, "M1 1h10")]), copper("GND", "M0 0h20v3h-20z", &[])], ..Side::default() },
+            front: Side {
+                copper: vec![copper("A", "", &[(0.2, "M1 1h10")]), copper("GND", "M0 0h20v3h-20z", &[])],
+                ..Side::default()
+            },
             parts: vec![PartDrawing {
                 reference: "R1".into(),
                 body: "M4 4h4v2h-4z".into(),

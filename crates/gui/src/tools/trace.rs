@@ -54,12 +54,19 @@ impl Trace {
             let list = |key: &str| row[key].as_array().into_iter().flatten();
             let what = if is_volts {
                 let volts = |key: &str| number(&row[key]) as f32;
-                What::Volts { step, low: volts("lowest"), high: volts("highest"), samples: list("volts").map(|v| v.as_f64().map(|v| v as f32)).collect() }
+                What::Volts {
+                    step,
+                    low: volts("lowest"),
+                    high: volts("highest"),
+                    samples: list("volts").map(|v| v.as_f64().map(|v| v as f32)).collect(),
+                }
             } else {
                 What::Levels {
                     first: level(&row["starts"]),
                     edges: list("edge_list").map(|edge| (number(&edge[0]), level(&edge[1]))).collect(),
-                    bytes: list("byte_list").map(|byte| (number(&byte[0]), number(&byte[1]), byte[2].as_str().unwrap_or_default().to_owned())).collect(),
+                    bytes: list("byte_list")
+                        .map(|byte| (number(&byte[0]), number(&byte[1]), byte[2].as_str().unwrap_or_default().to_owned()))
+                        .collect(),
                 }
             };
             Row { net: row["net"].as_str().unwrap_or_default().to_owned(), what }
@@ -123,12 +130,26 @@ fn nice(rough: f64) -> f64 {
 }
 /// A time with as many digits as the step between two of them needs.
 fn time(ns: f64, step: f64) -> String {
-    let (unit, name) = if step >= 1e5 { (1e6, "ms") } else if step >= 100.0 { (1e3, "µs") } else { (1.0, "ns") };
+    let (unit, name) = if step >= 1e5 {
+        (1e6, "ms")
+    } else if step >= 100.0 {
+        (1e3, "µs")
+    } else {
+        (1.0, "ns")
+    };
     let digits = (-(step / unit).log10() - 1e-9).ceil().clamp(0.0, 3.0) as usize;
     format!("{:.digits$} {name}", ns / unit)
 }
 
-fn levels(painter: &Painter, scale: &Scale, top: f32, first: Level, edges: &[(f64, Level)], bytes: &[(f64, f64, String)], c: &Colours) {
+fn levels(
+    painter: &Painter,
+    scale: &Scale,
+    top: f32,
+    first: Level,
+    edges: &[(f64, Level)],
+    bytes: &[(f64, f64, String)],
+    c: &Colours,
+) {
     let (from, to) = (scale.from, scale.from + scale.span);
     let height = |level: Level| match level {
         Level::High => top + 8.0,
@@ -177,20 +198,36 @@ fn levels(painter: &Painter, scale: &Scale, top: f32, first: Level, edges: &[(f6
         }
         let at = pos2(f32::midpoint(left, right), top + ROW / 2.0) - text.size() / 2.0;
         // keeps the line off the digits
-        painter.rect_filled(Rect::from_min_size(at, text.size()).expand2(vec2(2.0, -2.0)), 2.0, theme::mix(c.panel, c.accent, 0.16));
+        painter.rect_filled(
+            Rect::from_min_size(at, text.size()).expand2(vec2(2.0, -2.0)),
+            2.0,
+            theme::mix(c.panel, c.accent, 0.16),
+        );
         painter.galley(at, text, Color32::WHITE);
     }
 }
 
 /// Between the lowest and the highest voltage, which are written at the end.
 #[expect(clippy::too_many_arguments)]
-fn curve(painter: &Painter, scale: &Scale, place: Rect, step: f64, (low, high): (f32, f32), samples: &[Option<f32>], cursor: Option<f32>, c: &Colours) {
+fn curve(
+    painter: &Painter,
+    scale: &Scale,
+    place: Rect,
+    step: f64,
+    (low, high): (f32, f32),
+    samples: &[Option<f32>],
+    cursor: Option<f32>,
+    c: &Colours,
+) {
     let (bottom, top) = if high - low > 0.05 { (low, high) } else { (low - 0.05, high + 0.05) };
     let y = |value: f32| place.bottom() - 7.0 - (value - bottom) / (top - bottom) * (place.height() - 14.0);
     let first = ((scale.from / step).floor().max(0.0) as usize).min(samples.len());
     let last = (((scale.from + scale.span) / step).ceil() as usize + 1).min(samples.len());
     // a net that floats has no voltage: a gap
-    let points = samples[first..last.max(first)].iter().enumerate().map(|(i, value)| value.map(|value| pos2(scale.x((first + i) as f64 * step), y(value))));
+    let points = samples[first..last.max(first)]
+        .iter()
+        .enumerate()
+        .map(|(i, value)| value.map(|value| pos2(scale.x((first + i) as f64 * step), y(value))));
     let mut line: Vec<Pos2> = Vec::new();
     for point in points.chain([None]) {
         match point {
@@ -218,20 +255,29 @@ mod tests {
 
     #[test]
     fn times_have_the_digits_they_need() {
-        assert_eq!([time(1_500_000.0, 5e5), time(12_345.0, 100.0), time(7.0, 1.0), time(2_000_000.0, 1e6)], ["1.5 ms", "12.3 µs", "7 ns", "2 ms"]);
+        assert_eq!(
+            [time(1_500_000.0, 5e5), time(12_345.0, 100.0), time(7.0, 1.0), time(2_000_000.0, 1e6)],
+            ["1.5 ms", "12.3 µs", "7 ns", "2 ms"]
+        );
         assert_eq!([nice(3.0), nice(70.0), nice(120.0), nice(0.1)], [5.0, 100.0, 200.0, 1.0]);
     }
 
     #[test]
     fn both_kinds_of_recording_are_read() {
-        let levels = Trace::read(&json!({ "nanoseconds": 1000, "nets": [
+        let levels = Trace::read(
+            &json!({ "nanoseconds": 1000, "nets": [
             { "net": "/SCL", "starts": "high", "edge_list": [[100, 0], [200, 1], [300, 2]], "byte_list": [[100, 900, "3C"]] },
             { "net": "/X", "starts": "floating", "edge_list": [], "byte_list": [] },
-        ] }), false);
+        ] }),
+            false,
+        );
         assert_eq!((levels.length, levels.rows[0].moves(), levels.rows[1].moves()), (1000.0, true, false));
         let What::Levels { first, edges, bytes } = &levels.rows[0].what else { panic!("levels") };
         assert_eq!((*first, edges[0], edges[2].1, bytes[0].2.as_str()), (Level::High, (100.0, Level::Low), Level::Between, "3C"));
-        let volts = Trace::read(&json!({ "step_nanoseconds": 50, "samples": 4, "nets": [{ "net": "A", "lowest": 0.0, "highest": 3.3, "volts": [0.0, null, 3.3, 3.3] }] }), true);
+        let volts = Trace::read(
+            &json!({ "step_nanoseconds": 50, "samples": 4, "nets": [{ "net": "A", "lowest": 0.0, "highest": 3.3, "volts": [0.0, null, 3.3, 3.3] }] }),
+            true,
+        );
         assert_eq!((volts.length, volts.rows[0].moves()), (200.0, true));
     }
 }

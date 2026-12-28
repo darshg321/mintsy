@@ -41,7 +41,8 @@ fn lay(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rec
     }
     let base = out.vertices.len() as u32;
     let half = patch.half * place.scale;
-    let (inner, outer) = if patch.half > 0.0 { ((half - pixel / 2.0).max(0.0), half + pixel / 2.0) } else { (-pixel / 2.0, pixel / 2.0) };
+    let (inner, outer) =
+        if patch.half > 0.0 { ((half - pixel / 2.0).max(0.0), half + pixel / 2.0) } else { (-pixel / 2.0, pixel / 2.0) };
     // a line thinner than a pixel is drawn as wide as one, but fainter
     let thin = if patch.half > 0.0 { (2.0 * half / pixel).min(1.0) } else { 1.0 };
     let colour = if thin < 1.0 { colour.gamma_multiply(thin) } else { colour };
@@ -54,7 +55,9 @@ fn lay(out: &mut Mesh, patch: &Patch, colour: Color32, place: &Place, sight: Rec
         uv: WHITE_UV,
         color,
     };
-    out.vertices.extend(patch.corners.chunks_exact(2).flat_map(|pair| [put(&pair[0], inner, colour), put(&pair[1], outer, Color32::TRANSPARENT)]));
+    out.vertices.extend(
+        patch.corners.chunks_exact(2).flat_map(|pair| [put(&pair[0], inner, colour), put(&pair[1], outer, Color32::TRANSPARENT)]),
+    );
     out.indices.extend(patch.triangles.iter().map(|corner| base + corner));
 }
 
@@ -121,7 +124,8 @@ impl Painted {
         for (ink, patch) in pads {
             let colour = match *ink {
                 Ink::Pad(part, pad) => {
-                    let is_chosen = look.pad == Some((part, pad)) || look.net.is_some() && board.net_of_pad(part, pad) == look.net;
+                    let is_chosen =
+                        look.pad == Some((part, pad)) || look.net.is_some() && board.net_of_pad(part, pad) == look.net;
                     if is_chosen { coat.pick } else { coat.pad }
                 }
                 // what is too small to read is only dirt, and the label in the part says the same

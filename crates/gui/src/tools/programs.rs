@@ -57,7 +57,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             ui.horizontal(|ui| {
                 let busy = app.programs.loading.is_some();
                 let typed = app.programs.typed.entry(chip.clone()).or_insert_with(|| short_path(&own));
-                let field = ui.add(TextEdit::singleline(typed).hint_text("Path of the firmware or bitstream").font(theme::mono()).desired_width((ui.available_width() - 160.0).min(760.0)));
+                let field = ui.add(
+                    TextEdit::singleline(typed)
+                        .hint_text("Path of the firmware or bitstream")
+                        .font(theme::mono())
+                        .desired_width((ui.available_width() - 160.0).min(760.0)),
+                );
                 field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Program for {chip}")));
                 goes = field.lost_focus() && ui.input(|input| input.key_pressed(Key::Enter));
                 if ui.add(Button::new("Choose")).on_hover_text("With the file dialog of the system").clicked() {
