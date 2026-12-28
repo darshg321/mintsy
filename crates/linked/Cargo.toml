@@ -46,3 +46,4 @@ analog_switch.workspace = true
 tft.workspace = true
 esp32s3.workspace = true
 ice40.workspace = true
+avr8.workspace = true
