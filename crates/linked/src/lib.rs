@@ -34,6 +34,7 @@ const MODULES: &[&Module] = &[
     &analog_switch::MODULE,
     &tft::MODULE,
     &esp32s3::MODULE,
+    &esp32c3::MODULE,
     &ice40::MODULE,
     &ecp5::MODULE,
     &hdmi_monitor::MODULE,

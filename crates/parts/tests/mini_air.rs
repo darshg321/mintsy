@@ -50,6 +50,22 @@ fn rails_come_up_from_every_source() {
     assert!(usb.findings().is_empty(), "{:#?}", usb.findings());
 }
 
+/// Everything is pulled out and put back, in both orders, and the capacitors on signal wires come to rest.
+#[test]
+fn dark_and_back() {
+    let Some(spec) = load("board.toml") else { return };
+    let mut fabric = settle(&spec);
+    for order in [["USB1", "BAT1"], ["BAT1", "USB1"]] {
+        for on in [false, true] {
+            for plug in order {
+                fabric.plug(plug, on).unwrap_or_else(|why| panic!("{why}"));
+                fabric.advance_to(fabric.now() + 30_000_000);
+            }
+            assert_eq!(is_dead(&fabric, "+3.3V"), !on);
+        }
+    }
+}
+
 #[test]
 fn a_reversed_battery_only_kills_the_esc() {
     let Some(mut spec) = load("board.toml") else { return };

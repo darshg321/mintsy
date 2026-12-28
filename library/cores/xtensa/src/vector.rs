@@ -358,7 +358,7 @@ impl Cpu {
 
     #[inline(never)]
     pub(crate) fn vector_op<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, op: Op, now: Cycles) -> Result<(), Failure> {
-        self.poll.spoilt = true;
+        self.poll.spoil();
         let Some(Some(action)) = ACTIONS.get(usize::from(op.a)) else { return Err(Failure::Unknown) };
         let operands = Operands::of(op);
         macro_rules! field {

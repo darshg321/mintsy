@@ -1,0 +1,14 @@
+# Olimex ESP32-C3-DevKit-Lipo, revision D. SOURCE.md says whose it is and how to fetch it.
+
+[board]
+name = "olimex-esp32-c3"
+schematic = "../../.ref/boards/olimex-c3/HARDWARE/ESP32-C3-DevKit-Lipo_Rev_D/ESP32-C3-DevKit-Lipo_Rev_D.kicad_sch"
+
+[program.U3]
+file = "../../.ref/firmware/olimex-esp32-c3/ESP32_GENERIC_C3-20260824-v1.29.0.bin"
+build = "tools/fetch-olimex-esp32-c3.sh"
+
+[plugs.USB1]
+model = "UsbHost"
+value = "USB-C cable to a computer"
+wires = { VBUS = ["USB-C1.A4", "USB-C1.A9", "USB-C1.B4", "USB-C1.B9"], GND = ["USB-C1.A1", "USB-C1.A12", "USB-C1.B1", "USB-C1.B12"], DP = "USB-C1.A6", DM = "USB-C1.A7", CC = "USB-C1.A5" }

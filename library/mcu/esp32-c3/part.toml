@@ -1,0 +1,95 @@
+# Pins from table 2-1. FN4, FH4 and FH8 have their flash in the package, the others need a flash chip at SPICS0, SPICLK, SPID and SPIQ.
+name = "ESP32-C3"
+description = "Wi-Fi and Bluetooth chip: one RISC-V core at 160 MHz, 400 KB of RAM, QFN32"
+manufacturer = "Espressif"
+parts = ["ESP32-C3", "ESP32-C3FN4", "ESP32-C3FH4", "ESP32-C3FH4X", "ESP32-C3FH8X", "ESP32-C3FH4AZ"]
+status = "tested"
+leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals and of the flash"
+model = "ESP32C3"
+
+[[datasheet]]
+title = "ESP32-C3 Series"
+revision = "v2.5"
+url = "https://www.espressif.com/sites/default/files/documentation/esp32-c3_datasheet_en.pdf"
+sha256 = "fede706c39ce663c861136724ffe32dff3f1407fa7f2dac18bbd0d21f0634205"
+
+[functions]
+EN = ["CHIP_PU", "CHIP_EN"]
+GND = ["EP", "EPAD", "VSS"]
+GPIO0 = ["IO0", "IO0/*", "GPIO0/*", "XTAL_32K_P"]
+GPIO1 = ["IO1", "IO1/*", "GPIO1/*", "XTAL_32K_N"]
+GPIO2 = ["IO2", "IO2/*", "GPIO2/*"]
+GPIO3 = ["IO3", "IO3/*", "GPIO3/*"]
+GPIO4 = ["IO4", "IO4/*", "GPIO4/*", "MTMS"]
+GPIO5 = ["IO5", "IO5/*", "GPIO5/*", "MTDI"]
+GPIO6 = ["IO6", "IO6/*", "GPIO6/*", "MTCK"]
+GPIO7 = ["IO7", "IO7/*", "GPIO7/*", "MTDO"]
+GPIO8 = ["IO8", "IO8/*", "GPIO8/*"]
+GPIO9 = ["IO9", "IO9/*", "GPIO9/*"]
+GPIO10 = ["IO10", "IO10/*", "GPIO10/*"]
+GPIO11 = ["IO11", "IO11/*", "GPIO11/*", "VDD_SPI/GPIO11"]
+GPIO12 = ["IO12", "IO12/*", "GPIO12/*", "SPIHD"]
+GPIO13 = ["IO13", "IO13/*", "GPIO13/*", "SPIWP"]
+GPIO14 = ["IO14", "IO14/*", "GPIO14/*", "SPICS0"]
+GPIO15 = ["IO15", "IO15/*", "GPIO15/*", "SPICLK"]
+GPIO16 = ["IO16", "IO16/*", "GPIO16/*", "SPID"]
+GPIO17 = ["IO17", "IO17/*", "GPIO17/*", "SPIQ"]
+GPIO18 = ["IO18", "IO18/*", "GPIO18/*", "USB_D-", "USB_DM"]
+GPIO19 = ["IO19", "IO19/*", "GPIO19/*", "USB_D+", "USB_DP"]
+GPIO20 = ["IO20", "IO20/*", "GPIO20/*", "RXD0", "RXD", "U0RXD"]
+GPIO21 = ["IO21", "IO21/*", "GPIO21/*", "TXD0", "TXD", "U0TXD"]
+
+[rules]
+current_ma = { value = [[80, 13, 17, 17], [160, 16, 23, 23]], page = 58, source = "table 5-8, peripheral clocks off: MHz, then mA idle and running, twice because there is one core", quote = ["CPU is running 23 28 160 CPU is idle 16 21", "CPU is running 17 22 80 CPU is idle 13 18"], derived = "the rows of the table for 80 and 160 MHz" }
+radio_ma = { value = 84, page = 57, source = "table 5-7, receiving, peak", quote = "802.11b/g/n, HT20 84" }
+transmit_ma = { value = 335, page = 57, source = "table 5-7, transmitting, peak", quote = "802.11b, 1 Mbps, @21 dBm 335" }
+sleep_ua = { value = [130, 5, 1], page = 58, source = "table 5-9, typical: light sleep, deep sleep, EN low", quote = ["Light-sleep VDD_SPI and Wi-Fi are powered down, and all GPIOs are high-impedance 130", "Deep-sleep RTC timer + RTC memory 5", "Power off CHIP_EN is set to low level, the chip is powered off 1"] }
+supply = { value = [3.0, 3.6], page = 55, source = "table 5-2, all supply pins", quote = "VDDA, VDD3P3, VDD3P3_RTC Recommended input voltage 3.0 3.3 3.6 V" }
+flash_mb = { value = 0, page = 12, source = "table 1-1: none in the package", quote = "ESP32-C3 5 —", derived = "no flash in the package" }
+pin_pf = { value = 2, page = 56, source = "DC characteristics, typical, without the package", quote = "CIN Pin capacitance — 2 — pF" }
+
+[[package]]
+footprint = ["*QFN-32*", "*QFN32*"]
+page = 16
+source = "table 2-1, pages 16 and 17: all 33 pads compared with it"
+quote = ["1 LNA_IN Analog", "6 GPIO2 IO VDD3P3_RTC", "15 GPIO9 IO VDD3P3_CPU", "16 GPIO10 IO VDD3P3_CPU"]
+[package.pads]
+1 = "LNA_IN"
+2 = "VDD3P3"
+3 = "VDD3P3"
+4 = "GPIO0"
+5 = "GPIO1"
+6 = "GPIO2"
+7 = "EN"
+8 = "GPIO3"
+9 = "GPIO4"
+10 = "GPIO5"
+11 = "VDD3P3_RTC"
+12 = "GPIO6"
+13 = "GPIO7"
+14 = "GPIO8"
+15 = "GPIO9"
+16 = "GPIO10"
+17 = "VDD3P3_CPU"
+18 = "VDD_SPI"
+19 = "GPIO12"
+20 = "GPIO13"
+21 = "GPIO14"
+22 = "GPIO15"
+23 = "GPIO16"
+24 = "GPIO17"
+25 = "GPIO18"
+26 = "GPIO19"
+27 = "GPIO20"
+28 = "GPIO21"
+29 = "XTAL_N"
+30 = "XTAL_P"
+31 = "VDDA"
+32 = "VDDA"
+33 = "GND"
+
+[[match]]
+when = [{ id = ["ESP32-C3FN{flash_mb}*", "ESP32-C3FH{flash_mb}*"] }]
+
+[[match]]
+when = [{ id = ["ESP32-C3"] }]

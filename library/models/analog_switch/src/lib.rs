@@ -1,12 +1,12 @@
 //! Analog switches and multiplexers: a decoder that connects one of several channels with a common pin, for voltages and signals in
 //! both directions. 74HC4051, 4052, 4053, 4066, 4067 and their relatives; the entry says which pins belong together (`groups`).
-use board::{Branch, Ctx, Figures, Kind, Level, Model, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Severity};
 use kit::electrical::{Consumer, wired};
 use serde_json::{Value, json};
 
-/// Time to look at the inputs, after what drives them has settled.
+/// Time to look at the inputs. The firmware has to set up its pins first.
 const INSPECT: u32 = 0;
-const SETTLED: u64 = 1_000_000;
+const PATIENCE: Ns = 1_000_000_000;
 
 /// One common pin with its channels.
 struct Group {
@@ -33,6 +33,7 @@ struct AnalogSwitch {
     supply: Option<(PinId, PinId)>,
     consumer: Consumer,
     is_on: bool,
+    waits: bool,
 }
 
 pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
@@ -49,6 +50,7 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         supply: None,
         consumer: Consumer::default(),
         is_on: false,
+        waits: false,
     }))
 }
 
@@ -108,6 +110,11 @@ impl AnalogSwitch {
         all
     }
 
+    fn inspect_later(&mut self, ctx: &mut Ctx) {
+        if !std::mem::replace(&mut self.waits, true) {
+            ctx.after(PATIENCE, INSPECT);
+        }
+    }
     fn inspect(&self, ctx: &mut Ctx) {
         let Some((supply, ground)) = self.supply else { return };
         let ground = ctx.volts(ground).unwrap_or(0.0);
@@ -152,18 +159,18 @@ impl Part for AnalogSwitch {
             let volts = ctx.volts(supply).unwrap_or(0.0) - ctx.volts(ground).unwrap_or(0.0);
             ctx.set_io(volts, 0.499 * volts, 0.501 * volts);
             self.consumer.set(ctx, self.idle_amps);
-            ctx.after(SETTLED, INSPECT);
+            self.inspect_later(ctx);
         }
         self.settle(ctx);
     }
     fn on_level(&mut self, ctx: &mut Ctx, _pin: PinId, _level: Level) {
         if self.is_on {
             self.settle(ctx);
-            ctx.cancel(INSPECT);
-            ctx.after(SETTLED, INSPECT);
+            self.inspect_later(ctx);
         }
     }
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+        self.waits = false;
         if self.is_on {
             self.inspect(ctx);
         }

@@ -139,6 +139,14 @@ impl Part for Guard {
         settle();
         check();
     }
+    fn takes_bits(&mut self, ctx: &mut Ctx, clock: PinId, mode: u8, moving: &mut Vec<PinId>) -> bool {
+        let mut takes = false;
+        self.call(ctx, |part, ctx| takes = part.takes_bits(ctx, clock, mode, moving));
+        takes
+    }
+    fn on_bits(&mut self, ctx: &mut Ctx, clock: PinId, data: &[(PinId, u8)], mode: u8, out: &mut Vec<(PinId, u8)>) {
+        self.call(ctx, |part, ctx| part.on_bits(ctx, clock, data, mode, out));
+    }
     fn is_electrical(&self) -> bool {
         self.ask(|part| part.is_electrical()).unwrap_or(false)
     }
