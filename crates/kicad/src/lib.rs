@@ -132,8 +132,8 @@ pub fn load_board(path: &Path, source: Source, faults: &[String]) -> Result<Load
 }
 
 pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loaded> {
-    let library = open_library(path)?;
     let mut harness = Harness::load(path)?;
+    let library = open_library(&harness.folder)?;
     harness.change(changes)?;
     let faults = &changes.faults;
     let pcb = if harness.pcb.is_file() { Some(pcb::Pcb::load(&harness.pcb)?) } else { None };
@@ -193,8 +193,8 @@ fn find_test_points(built: &mut Built, layout: &Layout) {
 }
 
 /// The part library for a board: built in, then the user's folders, then `library/` next to its harness file.
-fn open_library(board: &Path) -> Result<Arc<Library>> {
-    let beside = if board.is_dir() { board.join("library") } else { board.with_file_name("library") };
+fn open_library(beside: &Path) -> Result<Arc<Library>> {
+    let beside = beside.join("library");
     let mut folders = Library::user_folders();
     folders.extend(Some(beside).filter(|folder| folder.is_dir()));
     Library::open(&folders).map(Arc::new).map_err(|why| anyhow::anyhow!(why)).context("part library")

@@ -1,4 +1,4 @@
-//! A plain stroke font for texts on the silkscreen, drawn for BoardSim. It takes about the space of the one in `KiCad`.
+//! A plain stroke font for texts on the silkscreen, drawn for this program. It takes about the space of the one in `KiCad`.
 //!
 //! A letter is a list of strokes, a stroke a list of points, a point two digits: `x` from the left, and `y` from the bottom. The base
 //! line is at 2, small letters end at 6 and capitals at 8.

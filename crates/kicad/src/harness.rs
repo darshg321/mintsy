@@ -12,6 +12,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Default)]
 pub struct Harness {
     pub name: String,
+    /// Where the harness file or the project is. A `library` folder there belongs to the board.
+    pub folder: PathBuf,
     /// Empty for a board file without a schematic.
     pub schematic: PathBuf,
     pub pcb: PathBuf,
@@ -106,9 +108,10 @@ enum Ends {
 impl Harness {
     /// Loads a harness file, any file of a `KiCad` project, or the folder either is in.
     pub fn load(path: &Path) -> Result<Self> {
+        let folder = |file: &Path| file.parent().unwrap_or(Path::new(".")).to_owned();
         match find(path)? {
-            Found::Harness(path) => Self::read(&path, 0),
-            Found::Project { name, schematic, pcb } => Ok(Self { name, schematic, pcb, ..Self::default() }),
+            Found::Harness(path) => Ok(Self { folder: folder(&path), ..Self::read(&path, 0)? }),
+            Found::Project { name, schematic, pcb } => Ok(Self { name, folder: folder(&pcb), schematic, pcb, ..Self::default() }),
         }
     }
 

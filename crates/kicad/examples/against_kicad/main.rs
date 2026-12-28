@@ -3,7 +3,7 @@
 //! `cargo run -p kicad --example against_kicad -- [-v] PROJECTS NETLISTS`
 //!
 //! PROJECTS is a folder of `KiCad` projects. NETLISTS keeps what `kicad-cli` says about each schematic in it; what is not there
-//! yet is exported, from a copy of the projects, if `kicad-cli` is installed. Nothing of BoardSim needs this or `KiCad`.
+//! yet is exported, from a copy of the projects, if `kicad-cli` is installed. Nothing else needs this, or `KiCad`.
 mod cli;
 
 use kicad::{Component, Netlist};
@@ -38,7 +38,7 @@ fn version(path: &Path) -> String {
     format!("KiCad {release:<8} {version}")
 }
 
-/// Without those for SPICE, which KiCad rewrites when it loads a file from before version 7. BoardSim has no use for them.
+/// Without those for SPICE, which `KiCad` rewrites when it loads a file from before version 7.
 fn fields(part: &Component) -> String {
     let is_spice = |name: &str| ["Spice_", "Sim.", "SpiceMapping"].iter().any(|start| name.starts_with(start));
     let fields = part.fields.iter().map(|(name, text)| (name, text.trim()));

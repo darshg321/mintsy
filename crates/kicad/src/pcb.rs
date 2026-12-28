@@ -7,6 +7,9 @@ use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
 use std::path::Path;
 
+/// The newest format this was written for: `KiCad` 10.0.
+const NEWEST: u32 = 20260206;
+
 /// One bit per copper layer, F.Cu first and B.Cu last.
 pub type Layers = u64;
 
@@ -67,6 +70,13 @@ impl Pcb {
         }
         let reader = Reader::new(root)?;
         let mut pcb = Self { layer_names: reader.layers.clone(), ..Self::default() };
+        let version = root.child("version").and_then(|version| version.number(0)).unwrap_or(0.0) as u32;
+        if version > NEWEST {
+            let note = format!(
+                "the board file has a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
+            );
+            pcb.notes.push(note);
+        }
         let mut unfilled = 0;
         for node in root.args() {
             match node.name() {
