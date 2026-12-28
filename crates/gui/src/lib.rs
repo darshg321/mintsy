@@ -21,7 +21,7 @@ pub mod shape;
 pub mod shelf;
 mod signs;
 mod sound;
-mod stage;
+pub mod stage;
 mod start;
 mod status;
 pub mod theme;

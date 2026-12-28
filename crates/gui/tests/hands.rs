@@ -317,7 +317,7 @@ fn problems_are_marked_listed_and_visited() {
     bench.key(Modifiers::NONE, Key::F8);
     let app = bench.app();
     let first = app.now.serious().find(|problem| Some(&problem.message) == app.problem.as_ref()).unwrap();
-    assert_eq!(app.chosen.as_ref().map(|thing| thing.name()), first.parts.first().or(first.nets.first()).map(String::as_str));
+    assert_eq!(app.chosen.as_ref().map(gui::stage::Thing::name), first.parts.first().or(first.nets.first()).map(String::as_str));
     // a part that the library does not have is said to be missing
     assert!(bench.is_there("not in the library yet"));
 }
