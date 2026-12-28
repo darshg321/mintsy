@@ -56,9 +56,27 @@ done
 # shellcheck disable=SC2086
 tar cf - --exclude=target --exclude=./library/.built --exclude=./library/.index.json --exclude=./library/.datasheets $sheets \
     --exclude=build --exclude=.gitattributes --exclude=./library/cores/*/testdata $own ./library ./crates ./Cargo.toml ./Cargo.lock | tar xpf - -C "$folder"
-# a board to try it with
+# Boards to try it with, for whoever has none at hand: the app offers each folder. All are ours. A program that is not in git is taken
+# if somebody has built it here; without its program a board is no example.
 mkdir "$folder/examples"
-tar cf - -C boards --exclude=build demo | tar xpf - -C "$folder/examples"
+for board in demo long-clock; do
+    [ -f "boards/$board/board.toml" ] || continue
+    missing=$(sed -n 's/^file = "\(.*\)"$/\1/p' "boards/$board/board.toml" | while read -r file; do [ -f "boards/$board/$file" ] || echo "$file"; done)
+    if [ -n "$missing" ]; then
+        echo "LEFT OUT: the example $board, because its program $missing is not there; boards/$board/board.toml says how it is built" >&2
+        continue
+    fi
+    # it is linked with the work of others, whose licences have to come along
+    if grep -q '^file = "build/' "boards/$board/board.toml" && [ ! -f "boards/$board/NOTICE" ]; then
+        echo "LEFT OUT: the example $board, because boards/$board/NOTICE, which names the libraries in its program, is not there" >&2
+        continue
+    fi
+    # of what a compiler leaves behind only the program itself
+    (cd boards && { git ls-files "$board" 2> /dev/null | grep . || find "$board" -path "$board/build" -prune -o -type f -print; } > "$folder/list" &&
+        sed -n 's/^file = "\(.*\)"$/\1/p' "$board/board.toml" | sed "s:^:$board/:" >> "$folder/list" && sort -u "$folder/list" -o "$folder/list" &&
+        tar cf - -T "$folder/list") | tar xpf - -C "$folder/examples"
+    rm "$folder/list"
+done
 # packages keep whole seconds only, and the index of the library goes by the time of the files
 find "$folder/library" -name part.toml -exec touch -d "@${SOURCE_DATE_EPOCH:-$(date +%s -r Cargo.lock)}" {} +
 # from the sources in the package, with the program in the package: that shows that they are complete

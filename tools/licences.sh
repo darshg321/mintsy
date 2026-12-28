@@ -42,7 +42,7 @@ for text in "$work"/*.text; do
 done
 printf '\n%s\nThe standard library of Rust, https://www.rust-lang.org, MIT OR Apache-2.0, texts as above\n%s\n\n' "$rule" "$rule"
 echo "Copyright (c) The Rust Project Contributors"
-find library crates -not -path '*/datasheets/*' -not -path '*/target/*' -not -path '*/build/*' \( -name 'NOTICE*' -o -name 'LICEN[CS]E*' \) |
+find library crates boards/demo boards/long-clock -not -path '*/datasheets/*' -not -path '*/target/*' -not -path '*/build/*' \( -name 'NOTICE*' -o -name 'LICEN[CS]E*' \) 2> /dev/null |
     sort | while read -r file; do
     printf '\n%s\n%s\n%s\n\n' "$rule" "${file%/*}" "$rule"
     cat "$file"
