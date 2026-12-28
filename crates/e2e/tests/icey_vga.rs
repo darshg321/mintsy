@@ -8,8 +8,9 @@ use std::process::Command;
 /// Frames of the source that are looked at: more than the design has drawn when the last picture is taken.
 const FRAMES: usize = 120;
 
-/// The design in Verilator, with a finger that presses the button `+presses` times right after the start. For each frame it
-/// prints how many pixels differ from `+shot`. The picture comes out four clocks after the counters.
+/// The design in Verilator. It draws frame after frame until one is the same as the first picture of the monitor, then a finger
+/// presses the button, and it goes on with the next picture. For each it prints the number of the frame, or how many pixels differed
+/// at least. The picture comes out four clocks after the counters.
 ///
 /// The monitor finds the pixel clock by itself, but where the picture begins it only knows from the standard: 48 pixels after the
 /// sync pulse. This design has 52 clocks there, so that it is seen four pixels to the right.
@@ -19,30 +20,30 @@ module SB_PLL40_CORE(input REFERENCECLK, RESETB, BYPASS, output PLLOUTGLOBAL);
   parameter FEEDBACK_PATH = "", DIVR = 0, DIVF = 0, DIVQ = 0, FILTER_RANGE = 0; assign PLLOUTGLOBAL = bench.clk;
 endmodule
 module bench;
-  localparam LINE = 804, HOLD = 600000; // clocks: the button is looked at every 262144
-  reg clk = 0, btn = 1; wire [2:0] r, g; wire [1:0] b; wire hs, vs;
-  reg [7:0] shot [0:307199]; reg [7:0] line [0:803]; reg [1023:0] name;
-  integer presses, i, f, y, x, from, wrong, clocks = 0;
-  main dut(.FLASH_SCK(1'b0), .BTN(btn), .VGA_R(r), .VGA_G(g), .VGA_B(b), .HSYNC(hs), .VSYNC(vs));
-  task tick; begin
-    #1 clk = 1; #1 clk = 0; clocks = clocks + 1;
-    btn = !(clocks / HOLD < 2 * presses && clocks / HOLD % 2 == 0);
-  end endtask
+  localparam LINE = 804, PIXELS = 307200, HOLD = 600000; // clocks: the button is looked at every 262144
+  reg clk = 0; wire [2:0] r, g; wire [1:0] b; wire hs, vs;
+  reg [7:0] shots [0:6*PIXELS-1]; reg [7:0] line [0:803];
+  integer i, f, y, x, from, wrong, least = PIXELS, shot = 0, held = 0;
+  main dut(.FLASH_SCK(1'b0), .BTN(held == 0), .VGA_R(r), .VGA_G(g), .VGA_B(b), .HSYNC(hs), .VSYNC(vs));
+  task tick; begin #1 clk = 1; #1 clk = 0; if (held > 0) held = held - 1; end endtask
   initial begin
-    if (!$value$plusargs("shot=%s", name) || !$value$plusargs("presses=%d", presses)) $finish(1);
-    $readmemh(name, shot);
+    $readmemh("shots.hex", shots);
     for (i = 0; i < 3; i = i + 1) tick;
-    for (f = 0; f < `FRAMES; f = f + 1) begin
+    for (f = 0; f < `FRAMES && shot < 6; f = f + 1) begin
       wrong = 0;
       for (y = 0; y < 525; y = y + 1) begin
         for (x = 0; x < LINE; x = x + 1) begin tick; line[x] = {r, g, b}; end
         if (y < 480) for (x = 0; x < 640; x = x + 1) begin
           from = x - 4;
-          if ((from < 0 ? 8'd0 : line[from]) != shot[y * 640 + x]) wrong = wrong + 1;
+          if ((from < 0 ? 8'd0 : line[from]) != shots[shot * PIXELS + y * 640 + x]) wrong = wrong + 1;
         end
       end
-      $display("%0d", wrong);
+      if (wrong < least) least = wrong;
+      if (wrong == 0) begin
+        $display("same %0d", f); shot = shot + 1; least = PIXELS; held = HOLD;
+      end
     end
+    if (shot < 6) $display("different %0d", least);
     $finish(0);
   end
 endmodule
@@ -95,27 +96,20 @@ fn six_effects_from_the_crystal_of_the_usb_chip() {
     let figure = |key: &str| monitor["state"][key].as_f64().unwrap_or_else(|| panic!("{key}: {monitor}"));
     assert!((figure("line_khz") - 31.48).abs() < 0.01 && (figure("frame_hz") - 59.97).abs() < 0.01, "{monitor}");
 
-    let mut last = 0;
-    for presses in 0..6 {
+    let mut shots = String::new();
+    for _ in 0..6 {
         let screen = session.screen("MON1");
         assert_eq!((screen.width, screen.height), (640, 480));
         // 3, 3 and 2 bits of colour; the brightest level of the screen is 248
         let level = |value: u8, steps: f64| (f64::from(value) / 248.0 * steps).round() as u8;
         let colour = |c: &[u8]| format!("{:02x}\n", level(c[0], 7.0) << 5 | level(c[1], 7.0) << 2 | level(c[2], 3.0));
-        let shot = scratch().join(format!("icey-vga/shot{presses}.hex"));
-        std::fs::write(&shot, screen.rgb.chunks(3).map(colour).collect::<String>()).unwrap();
-        // it stops at a frame that is the same
-        let run =
-            Command::new(&bench).arg(format!("+shot={}", shot.display())).arg(format!("+presses={presses}")).output().unwrap();
-        let text = String::from_utf8_lossy(&run.stdout).into_owned();
-        let wrong: Vec<usize> = text.lines().filter_map(|line| line.trim().parse().ok()).collect();
-        assert_eq!(wrong.len(), FRAMES, "{text}");
-        let same = wrong.iter().position(|wrong| *wrong == 0);
-        let best = wrong.iter().min();
-        println!("effect {}: frame {same:?}", presses + 1);
-        let frame = same.unwrap_or_else(|| panic!("effect {}: {best:?} pixels differ from the nearest frame", presses + 1));
-        assert!(frame >= last, "time goes on: {frame} after {last}");
-        last = frame;
+        shots.extend(screen.rgb.chunks(3).map(colour));
         session.ask("press", &serde_json::json!({ "part": "SW2", "ms": 30, "react": 70 }));
     }
+    let folder = scratch().join("icey-vga");
+    std::fs::write(folder.join("shots.hex"), shots).unwrap();
+    let run = Command::new(&bench).current_dir(&folder).output().unwrap();
+    let text = String::from_utf8_lossy(&run.stdout).into_owned();
+    let same = text.lines().filter(|line| line.starts_with("same")).count();
+    assert_eq!(same, 6, "every effect is a frame of the source, one after the other: {text}");
 }

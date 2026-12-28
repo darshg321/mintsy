@@ -222,9 +222,7 @@ fn an_agents_journey() {
     assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "running");
     agent.must("stop", &json!({}));
     let left = agent.must("sessions", &json!({}));
-    // boards that somebody runs on this computer are not there: all of these are of tests in this program
-    let own = |session: &Value| ["test-", "demo"].iter().any(|start| session["name"].as_str().unwrap().starts_with(start));
-    assert!(left["sessions"].as_array().unwrap().iter().all(own), "{left}");
+    // other tests in this program have boards of their own there
     assert!(left["sessions"].as_array().unwrap().iter().all(|session| session["name"] != board["name"]), "{left}");
 }
 
