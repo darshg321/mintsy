@@ -1,0 +1,169 @@
+//! Running boards are found through sockets in a folder of the user, one per board. Over a socket goes one JSON object per
+//! line: `{"command": "measure", "arguments": {"at": "+3V3"}}`, answered by `{"result": ...}` or `{"error": "..."}`.
+use crate::args::Args;
+use crate::commands::{Does, find};
+use crate::session::Session;
+use serde_json::{Map, Value, json};
+use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
+
+/// Only this user can enter it.
+fn folder() -> Result<PathBuf, String> {
+    let runtime = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|folder| folder.is_dir());
+    let me = std::fs::metadata("/proc/self").map_err(|error| format!("/proc/self: {error}"))?.uid();
+    let folder = runtime.map_or_else(|| std::env::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"));
+    let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
+    std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(failed)?;
+    let own = std::fs::metadata(&folder).map_err(failed)?;
+    if own.uid() != me || own.mode() & 0o077 != 0 {
+        return Err(format!("{} belongs to somebody else or is open to others", folder.display()));
+    }
+    Ok(folder)
+}
+
+/// Letters, digits and dashes: it becomes a file name.
+pub fn plain(name: &str) -> String {
+    let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' }).collect();
+    let name = name.trim_matches('-');
+    if name.is_empty() { "board".into() } else { name.chars().take(60).collect() }
+}
+
+/// Names of the boards that answer. Sockets left behind by a program that died are removed.
+pub fn running() -> Vec<String> {
+    let Ok(folder) = folder() else { return Vec::new() };
+    let mut names = Vec::new();
+    for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = file.path();
+        let Some(name) = path.file_name().and_then(|name| name.to_str()?.strip_suffix(".sock")).map(str::to_owned) else {
+            continue;
+        };
+        match UnixStream::connect(&path) {
+            Ok(_) => names.push(name),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => _ = std::fs::remove_file(&path),
+            Err(_) => {}
+        }
+    }
+    names.sort();
+    names
+}
+
+/// A board of this program that others can reach. The socket goes when this is dropped or the session ends.
+pub struct Served {
+    path: PathBuf,
+    /// Seconds since `started` at the last command.
+    used: Arc<AtomicU64>,
+    started: Instant,
+}
+
+impl Served {
+    /// `page` is the address of its page, for those who ask.
+    pub fn new(name: &str, session: &Session, page: Option<String>) -> Result<Self, String> {
+        let path = folder()?.join(format!("{name}.sock"));
+        if UnixStream::connect(&path).is_ok() {
+            return Err(format!("a board called {name} is running already"));
+        }
+        let _ = std::fs::remove_file(&path); // left by a program that died
+        let listener = UnixListener::bind(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+        let (used, started) = (Arc::new(AtomicU64::new(0)), Instant::now());
+        let (own_session, own_used) = (session.clone(), used.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                if own_session.live().ended {
+                    return;
+                }
+                let (session, used, page) = (own_session.clone(), own_used.clone(), page.clone());
+                std::thread::spawn(move || {
+                    let _ = answer(stream, &session, page.as_deref(), &used, started); // the client went away
+                });
+            }
+        });
+        Ok(Self { path, used, started })
+    }
+    /// How long nobody has asked anything through the socket.
+    pub fn idle(&self) -> Duration {
+        self.started.elapsed().saturating_sub(Duration::from_secs(self.used.load(Ordering::Relaxed)))
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = UnixStream::connect(&self.path); // wakes the thread that waits for clients
+        let _ = std::fs::remove_file(&self.path);
+    }
+}
+
+fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &AtomicU64, started: Instant) -> std::io::Result<()> {
+    let mut output = stream.try_clone()?;
+    for line in BufReader::new(stream).lines() {
+        let line = line?;
+        used.store(started.elapsed().as_secs(), Ordering::Relaxed);
+        let result = serde_json::from_str::<Value>(&line).map_err(|error| format!("not JSON: {error}")).and_then(|request| {
+            let name = request["command"].as_str().ok_or("no command")?;
+            let given = request["arguments"].as_object().cloned().unwrap_or_default();
+            if name == "sessions" {
+                return Ok(json!({ "board": session.live().spec.name, "page": page }));
+            }
+            on_board(session, name, given)
+        });
+        let reply = match result {
+            Ok(result) => json!({ "result": result }),
+            Err(error) => json!({ "error": error }),
+        };
+        writeln!(output, "{reply}")?;
+        used.store(started.elapsed().as_secs(), Ordering::Relaxed);
+    }
+    Ok(())
+}
+
+/// Carries out a command on a board of this program.
+pub fn on_board(session: &Session, name: &str, given: Map<String, Value>) -> Result<Value, String> {
+    let command = find(name).ok_or_else(|| format!("no command {name}"))?;
+    let args = Args::new(command.name, command.args, given)?;
+    match command.does {
+        Does::Board(_) => session.call(command, args),
+        Does::Alone(action) => action(&args),
+        Does::Desk if command.name == "stop" => {
+            session.end();
+            Ok(json!({ "stopped": true }))
+        }
+        Does::Desk => Err(format!("{name} is not for one board")),
+    }
+}
+
+/// A board that another program runs.
+#[derive(Clone)]
+pub struct Remote {
+    connection: Arc<Mutex<BufReader<UnixStream>>>,
+}
+
+impl Remote {
+    pub fn connect(name: &str) -> Result<Self, String> {
+        let path = folder()?.join(format!("{}.sock", plain(name)));
+        let stream = UnixStream::connect(&path).map_err(|_| {
+            let others = running();
+            let hint = if others.is_empty() { "none is; `load` one".into() } else { format!("there are {}", others.join(", ")) };
+            format!("no board called {name} is running; {hint}")
+        })?;
+        Ok(Self { connection: Arc::new(Mutex::new(BufReader::new(stream))) })
+    }
+    pub fn call(&self, name: &str, given: &Map<String, Value>) -> Result<Value, String> {
+        const LOST: &str = "the running board has gone";
+        let mut connection = self.connection.lock().unwrap_or_else(PoisonError::into_inner);
+        let request = json!({ "command": name, "arguments": given });
+        writeln!(connection.get_mut(), "{request}").map_err(|_| LOST.to_owned())?;
+        let mut line = String::new();
+        if connection.read_line(&mut line).map_err(|_| LOST.to_owned())? == 0 {
+            return Err(LOST.into());
+        }
+        let mut reply: Value = serde_json::from_str(&line).map_err(|error| format!("not understood: {error}"))?;
+        match reply["error"].as_str() {
+            Some(error) => Err(error.to_owned()),
+            None => Ok(reply["result"].take()),
+        }
+    }
+}

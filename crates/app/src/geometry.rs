@@ -51,7 +51,7 @@ pub struct Piece {
 
 type Point = (f64, f64);
 
-/// Turns part coordinates into board coordinates. KiCad's y axis points down and its angles run
+/// Turns part coordinates into board coordinates. `KiCad`'s y axis points down and its angles run
 /// counter-clockwise on screen.
 #[derive(Clone, Copy)]
 struct Place {

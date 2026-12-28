@@ -1,0 +1,240 @@
+//! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
+use crate::record::Probe;
+use crate::serial::{Terminal, Terminals};
+use board::{Fabric, Finding, Ns, PinId, Severity};
+use kicad::{Changes, Loaded, Source, load_with};
+use machine::Machine;
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use usb::Computer;
+
+/// Which board, and what is different from its file.
+#[derive(Debug, Clone, Default)]
+pub struct Plan {
+    pub path: PathBuf,
+    pub changes: Changes,
+    /// The processors get no program.
+    pub blank: bool,
+}
+
+/// Longest stretch between two looks at the outside world. Short enough for a responsive serial port.
+const SLICE: Ns = 5_000_000;
+/// How often the computer looks after its devices while no program uses one of them.
+const IDLE_LOOK: Ns = 1_000_000;
+/// How long supplies stay off in a power cycle: long enough for every rail and chip to notice.
+const POWER_OFF: Ns = 100_000_000;
+/// Plugs that supply the board.
+pub const SUPPLIES: [&str; 3] = ["Battery", "LiPo", "UsbHost"];
+
+pub struct World {
+    pub plan: Plan,
+    pub loaded: Loaded,
+    pub machine: Machine,
+    pub computer: Computer,
+    pub terminals: Terminals,
+    /// What the user changed on parts, to be done again after a restart.
+    pub settings: BTreeMap<(String, String), Value>,
+    /// What is due at a time: a button is let go, supplies come back.
+    due: Vec<(Ns, String, String, Value)>,
+    pub probes: BTreeMap<u64, Probe>,
+    next_probe: u64,
+    /// Why no program runs any more.
+    pub trouble: Option<String>,
+    /// Counts up when the board was built again.
+    pub generation: u64,
+}
+
+impl World {
+    pub fn new(plan: Plan) -> Result<Self, String> {
+        let (loaded, machine, computer) = build(&plan)?;
+        Ok(Self {
+            plan,
+            loaded,
+            machine,
+            computer,
+            terminals: Terminals::default(),
+            settings: BTreeMap::new(),
+            due: Vec::new(),
+            probes: BTreeMap::new(),
+            next_probe: 0,
+            trouble: None,
+            generation: 1,
+        })
+    }
+
+    /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
+    pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
+        let (loaded, machine, computer) = build(&plan)?;
+        (self.plan, self.loaded, self.machine, self.computer) = (plan, loaded, machine, computer);
+        self.due.clear();
+        self.probes.clear();
+        self.terminals.restart();
+        self.trouble = None;
+        self.generation += 1;
+        for ((part, key), value) in &self.settings {
+            // a fault may have removed the part; the setting waits for it to come back
+            let _ = self.machine.board().set(part, key, value);
+        }
+        Ok(())
+    }
+
+    pub fn now(&self) -> Ns {
+        self.machine.now()
+    }
+    pub fn board(&mut self) -> &mut Fabric {
+        self.machine.board()
+    }
+
+    /// Lets this much time pass at most, and returns how much it was.
+    pub fn advance(&mut self, most: Ns) -> Ns {
+        let start = self.now();
+        let mut end = start + most.min(SLICE);
+        end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
+        end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
+        while self.now() < end {
+            let is_used = |port: &usb::Port| port.open && port.device.is_some();
+            let step = if self.computer.ports().iter().any(is_used) { usb::FRAME } else { IDLE_LOOK };
+            // a processor that locked up does not stop the rest of the board
+            self.trouble = self.machine.run_for(step.min(end - self.now())).err();
+            self.computer.poll(&mut self.machine);
+        }
+        let now = self.now();
+        let (due, later) = std::mem::take(&mut self.due).into_iter().partition(|(at, ..)| *at <= now);
+        self.due = later;
+        for (_, part, key, value) in due {
+            let _ = self.machine.board().set(&part, &key, &value);
+        }
+        self.terminals.collect(&mut self.computer);
+        if !self.probes.is_empty() {
+            let events = self.machine.board().take_trace();
+            for probe in self.probes.values_mut() {
+                probe.look(&events, self.machine.board(), now);
+            }
+        }
+        now - start
+    }
+
+    /// Changes something about a part, and remembers it.
+    pub fn set(&mut self, part: &str, key: &str, value: Value) -> Result<(), String> {
+        self.machine.board().set(part, key, &value)?;
+        self.settings.insert((part.to_owned(), key.to_owned()), value);
+        Ok(())
+    }
+    /// The same later, and only this once.
+    pub fn set_at(&mut self, at: Ns, part: &str, key: &str, value: Value) {
+        self.due.push((at, part.to_owned(), key.to_owned(), value));
+    }
+
+    pub fn supplies(&self) -> Vec<String> {
+        let supplies = self.loaded.spec.parts.iter().filter(|part| SUPPLIES.contains(&part.model.as_str()));
+        supplies.map(|part| part.reference.clone()).collect()
+    }
+    fn is_wanted(&self, supply: &str) -> bool {
+        self.settings.get(&(supply.to_owned(), "connected".into())).and_then(Value::as_bool).unwrap_or(true)
+    }
+    /// Takes all supplies away, or gives those back that the user had not unplugged.
+    pub fn power(&mut self, on: bool) -> Result<(), String> {
+        for part in self.supplies() {
+            let connected = on && self.is_wanted(&part);
+            self.machine.board().set(&part, "connected", &json!(connected))?;
+        }
+        Ok(())
+    }
+    /// Off, and on again when it has been off for long enough. Returns when that is.
+    pub fn power_cycle(&mut self) -> Result<Ns, String> {
+        self.power(false)?;
+        let back = self.now() + POWER_OFF;
+        for part in self.supplies() {
+            let connected = self.is_wanted(&part);
+            self.set_at(back, &part, "connected", json!(connected));
+        }
+        Ok(back)
+    }
+
+    pub fn add_probe(&mut self, probe: Probe) -> u64 {
+        self.machine.board().set_trace(true);
+        self.next_probe += 1;
+        self.probes.insert(self.next_probe, probe);
+        self.next_probe
+    }
+    pub fn take_probe(&mut self, id: u64) -> Option<Probe> {
+        let probe = self.probes.remove(&id);
+        if self.probes.is_empty() {
+            self.machine.board().set_trace(false);
+        }
+        probe
+    }
+
+    // ---- lookups ---------------------------------------------------------------------------------------------
+    /// The net somebody means: by its name, with or without the slash, by a pin ("U1.5", "U1.SCL"), or by a net that a
+    /// fault has joined to another one.
+    pub fn net(&self, wanted: &str) -> Result<String, String> {
+        let spec = &self.loaded.spec;
+        let named = |name: &str| spec.nets.iter().find(|net| *net == name || net.strip_prefix('/') == Some(name)).cloned();
+        if let Some(net) = named(wanted).or_else(|| self.loaded.merged_nets.get(wanted).cloned()) {
+            return Ok(net);
+        }
+        if let Some((part, pin)) = wanted.rsplit_once('.')
+            && let Some(part) = spec.parts.iter().find(|p| p.reference == part)
+        {
+            let found = part.pins.iter().find(|p| p.number == pin).or_else(|| part.pins.iter().find(|p| p.name == pin));
+            return match found {
+                Some(pin) => pin.net.clone().ok_or_else(|| format!("{wanted} is not connected to anything")),
+                None => Err(format!("{0} has no pin {pin}; `part {0}` lists them", part.reference)),
+            };
+        }
+        if spec.parts.iter().any(|part| part.reference == wanted) {
+            return Err(format!("{wanted} is a part: name one of its pins, like {wanted}.1"));
+        }
+        let like = |net: &&String| net.to_lowercase().contains(&wanted.trim_start_matches('/').to_lowercase());
+        let similar: Vec<&str> = spec.nets.iter().filter(like).take(6).map(String::as_str).collect();
+        let hint = if similar.is_empty() { "`nets` lists them".to_owned() } else { format!("similar: {}", similar.join(", ")) };
+        Err(format!("no net or pin {wanted}; {hint}"))
+    }
+
+    /// Some pin on a net, to look at its voltage with.
+    pub fn pin_on(&mut self, net: &str) -> Option<PinId> {
+        let parts = &self.loaded.spec.parts;
+        let (part, pin) = parts
+            .iter()
+            .enumerate()
+            .find_map(|(index, part)| Some((index, part.pins.iter().position(|pin| pin.net.as_deref() == Some(net))?)))?;
+        let board = self.machine.board();
+        let part = board.part(&parts[part].reference)?;
+        board.pins(part).nth(pin).map(|(pin, _)| pin)
+    }
+    pub fn volts(&mut self, net: &str) -> Option<f64> {
+        let pin = self.pin_on(net)?;
+        self.machine.board().volts(pin)
+    }
+
+    /// What is wrong, worst first: what the running board reported, and what shows without running it.
+    pub fn findings(&mut self) -> Vec<Finding> {
+        let mut all = self.machine.board().findings().to_vec();
+        for check in self.loaded.checks.iter().chain(&self.loaded.copper.findings) {
+            if !all.iter().any(|known| known.code == check.code && known.refs == check.refs) {
+                all.push(check.clone());
+            }
+        }
+        all.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
+        all
+    }
+    pub fn count(&mut self, severity: Severity) -> usize {
+        self.findings().iter().filter(|finding| finding.severity == severity).count()
+    }
+    pub fn ports(&self) -> Vec<Terminal> {
+        self.terminals.all()
+    }
+}
+
+fn build(plan: &Plan) -> Result<(Loaded, Machine, Computer), String> {
+    let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
+    if plan.blank {
+        loaded.programs.clear();
+    }
+    let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
+    usb::load_programs(&mut machine);
+    let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
+    Ok((loaded, machine, computer))
+}

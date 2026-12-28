@@ -1,196 +1,123 @@
-//! `boardsim`: runs a KiCad board's real firmware and shows what the board does.
+//! `boardsim`: the commands of crate `control` on a command line, as tools for AI agents, and as a page.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
-// Names in help texts are plain words, and reports for a terminal need no speed.
-#![allow(clippy::doc_markdown, clippy::format_push_string)]
-
 mod artwork;
-mod capture;
-mod catalog;
-mod check;
-mod console;
-mod fake;
+mod cli;
 mod geometry;
 mod http;
-mod knobs;
-mod machine;
-mod motion;
-mod record;
-mod runner;
-mod selftest;
-mod serve;
-mod server;
-mod signal_path;
-mod sim;
+mod mcp;
+mod page;
+mod serial_socket;
 #[cfg(test)]
 mod tests;
-mod usb;
-mod vcd;
-mod video;
-mod view;
-mod waveform;
 
-use console::Script;
-use machine::Target;
-
-use clap::{Args, Parser, Subcommand, ValueEnum};
-use std::net::IpAddr;
-use std::path::PathBuf;
+use control::commands::find;
+use control::{Args, Desk, Keep, text};
+use serde_json::{Map, Value};
 use std::process::ExitCode;
+use std::sync::Arc;
+use std::time::Duration;
 
-/// Runs a KiCad board's real firmware on a simulated board.
-///
-/// BOARD is a board.toml, its folder, or a KiCad project.
-#[derive(Parser)]
-#[command(version, arg_required_else_help = true)]
-struct Cli {
-    #[command(subcommand)]
-    command: Command,
-}
-
-#[derive(Args)]
-struct Board {
-    board: PathBuf,
-    /// Break something first; may be repeated. Forms: "cut U2.1", "swap U2.13 U2.14", "short /SCL GND",
-    /// "value R23 10k", "remove R19", "move ESC1.M1 J2.4"
-    #[arg(long = "fault", value_name = "FAULT")]
-    faults: Vec<String>,
-}
-
-#[derive(Args)]
-struct Powered {
-    #[command(flatten)]
-    board: Board,
-    /// Betaflight CLI commands to apply and save after the first boot, as pasted into the app's CLI tab
-    #[arg(long, value_name = "FILE")]
-    cli: Option<PathBuf>,
-}
-
-impl Powered {
-    fn target(self) -> Result<Target, String> {
-        let settings = self.cli.as_deref().map(Script::load).transpose()?;
-        Ok(Target { path: self.board.board, faults: self.board.faults, settings })
-    }
-}
-
-#[derive(Clone, Copy, PartialEq, Eq, ValueEnum)]
-enum Speed {
-    /// As fast as the computer can
-    Max,
-    /// No faster than the real board
-    #[value(name = "1x")]
-    Real,
-}
-
-#[derive(Subcommand)]
-enum Command {
-    /// Look at the board without switching it on: parts simulated, copper against schematic, mistakes
-    Check {
-        #[command(flatten)]
-        board: Board,
-    },
-    /// List the parts library: what can be simulated, how well tested, and from which datasheet
-    Parts {
-        #[command(subcommand)]
-        action: Option<PartsAction>,
-    },
-    /// Switch the board on and show it in the browser
-    Run {
-        #[command(flatten)]
-        board: Powered,
-        /// Port of the page
-        #[arg(long, default_value_t = 8420)]
-        port: u16,
-        /// Port that behaves like the board's USB serial port, for the Betaflight app
-        #[arg(long, default_value_t = 5761)]
-        usb_port: u16,
-        /// Address to listen on; may be repeated [default: this computer and its Tailscale address]
-        #[arg(long, value_name = "ADDRESS")]
-        listen: Vec<IpAddr>,
-        #[arg(long, value_enum, default_value = "1x")]
-        speed: Speed,
-        /// Picture the camera sees, PNG or JPEG [default: a horizon that follows the tilt]
-        #[arg(long, value_name = "IMAGE")]
-        camera: Option<PathBuf>,
-        /// Show made-up values instead of running the firmware
-        #[arg(long, hide = true)]
-        fake: bool,
-    },
-    /// Boot the firmware and ask it what it sees; exit code 0 only without errors
-    Test {
-        #[command(flatten)]
-        board: Powered,
-        /// Simulated seconds to wait for the firmware before giving up
-        #[arg(long, default_value_t = 20.0)]
-        seconds: f64,
-        /// Print the result as JSON
-        #[arg(long)]
-        json: bool,
-    },
-    /// Record signals to a VCD file for PulseView or GTKWave
-    Trace {
-        #[command(flatten)]
-        board: Powered,
-        /// Simulated seconds to record
-        #[arg(long)]
-        seconds: f64,
-        /// Simulated seconds to run before recording
-        #[arg(long, default_value_t = 0.0)]
-        after: f64,
-        #[arg(short, long, value_name = "FILE")]
-        output: PathBuf,
-        /// Nets to record, separated by commas [default: every signal]
-        #[arg(long, value_delimiter = ',')]
-        nets: Vec<String>,
-    },
-    /// Save the picture that leaves the video transmitter
-    Video {
-        #[command(flatten)]
-        board: Powered,
-        #[arg(long, value_name = "FILE")]
-        png: PathBuf,
-        /// Simulated seconds to run first
-        #[arg(long, default_value_t = 6.0)]
-        seconds: f64,
-        /// Picture the camera sees, PNG or JPEG
-        #[arg(long, value_name = "IMAGE")]
-        camera: Option<PathBuf>,
-        #[arg(long, hide = true)]
-        fake: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum PartsAction {
-    /// Show everything about a part: datasheet, rules, and what is not simulated
-    Show {
-        /// Name, part number or a word from the description, e.g. "bmp280"
-        part: String,
-    },
-}
-
-fn run(command: Command) -> Result<ExitCode, String> {
-    match command {
-        Command::Check { board } => check::run(&board.board, &board.faults),
-        Command::Parts { action: None } => catalog::list(),
-        Command::Parts { action: Some(PartsAction::Show { part }) } => catalog::show(&part),
-        Command::Run { board, port, usb_port, listen, speed, camera, fake } => {
-            let options = serve::Options { port, usb_port, listen, max_speed: speed == Speed::Max, camera, fake };
-            serve::run(board.target()?, options)
-        }
-        Command::Test { board, seconds, json } => selftest::run(&board.target()?, seconds, json),
-        Command::Trace { board, seconds, after, output, nets } => record::trace(&board.target()?, &nets, after, seconds, &output),
-        Command::Video { board, png, seconds, camera, fake } => {
-            record::video(&board.target()?, seconds, camera.as_deref(), &png, fake)
-        }
-    }
-}
+/// A board in the background that nobody has used for this long is switched off.
+const FORGOTTEN: Duration = Duration::from_hours(4);
+const LOOK: Duration = Duration::from_millis(200);
 
 fn main() -> ExitCode {
-    match run(Cli::parse().command) {
+    match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {
             eprintln!("boardsim: {error}");
             ExitCode::from(2)
         }
     }
+}
+
+fn run(words: Vec<String>) -> Result<ExitCode, String> {
+    let first = words.first().map_or("", String::as_str);
+    match first {
+        "" | "help" | "--help" | "-h" if words.len() < 2 => {
+            print!("{}", cli::overview());
+            return Ok(ExitCode::SUCCESS);
+        }
+        "--version" => {
+            println!("boardsim {}", env!("CARGO_PKG_VERSION"));
+            return Ok(ExitCode::SUCCESS);
+        }
+        "help" => {
+            let (command, _) = cli::command(&words[1..]).ok_or_else(|| format!("no command {}", words[1..].join(" ")))?;
+            print!("{}", cli::help(command));
+            return Ok(ExitCode::SUCCESS);
+        }
+        "mcp" => {
+            let desk = Desk::new(Keep::Here, Some(page::start));
+            mcp::serve(&desk, std::io::stdin().lock(), std::io::stdout().lock()).map_err(|error| error.to_string())?;
+            return Ok(ExitCode::SUCCESS);
+        }
+        // started by `load`: serve NAME ARGUMENTS
+        "serve" if words.len() == 3 => {
+            let given = serde_json::from_str(&words[2]).map_err(|error| error.to_string())?;
+            return keep(&given, Some(words[1].clone()), Some(FORGOTTEN));
+        }
+        // a number is time for a running board, anything else is a board to switch on
+        "run" if words.get(1).is_some_and(|word| !word.starts_with('-') && word.parse::<f64>().is_err()) => {
+            return show(words[1..].to_vec());
+        }
+        _ => {}
+    }
+    let (options, words) = cli::options(words)?;
+    let Some((command, rest)) = cli::command(&words) else {
+        // the desk knows what was perhaps meant
+        return Desk::new(Keep::Here, None).call(&words.join(" "), Map::new()).map(|_| ExitCode::SUCCESS);
+    };
+    if options.help {
+        print!("{}", cli::help(command));
+        return Ok(ExitCode::SUCCESS);
+    }
+    let given = cli::arguments(command, rest)?;
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let desk = Desk::new(Keep::Apart(program), None);
+    if let Some(name) = &options.on {
+        desk.choose(name);
+    }
+    let result = desk.call(command.name, given)?;
+    if options.json {
+        println!("{result:#}");
+    } else {
+        print!("{}", text::render(&result));
+    }
+    // `check` and `test` judge
+    Ok(ExitCode::from(u8::from(result["good"] == false)))
+}
+
+/// `boardsim run BOARD`: in the foreground, with its page.
+fn show(words: Vec<String>) -> Result<ExitCode, String> {
+    let (words, listen) = page::options(words)?;
+    page::listen(listen);
+    let command = find("load").ok_or("no command load")?;
+    let given = cli::arguments(command, &words)?;
+    keep(&given, None, None)
+}
+
+/// Runs a board until somebody stops it.
+fn keep(given: &Map<String, Value>, name: Option<String>, patience: Option<Duration>) -> Result<ExitCode, String> {
+    let desk = Desk::new(Keep::Here, Some(page::start));
+    let command = find("load").ok_or("no command load")?;
+    let args = Args::new(command.name, command.args, given.clone())?;
+    let own = args.text("name").map(str::to_owned);
+    let name = desk.load_here(&args, name.or(own))?;
+    let sessions = desk.call("sessions", Map::new())?;
+    let page = sessions["sessions"].as_array().into_iter().flatten().find(|session| session["name"] == name.as_str());
+    println!("{name}  {}", page.and_then(|session| session["page"].as_str()).unwrap_or("without a page"));
+    print!("{}", text::render(&desk.call("findings", Map::new())?));
+    println!("Stop with Ctrl-C, or `boardsim stop` from elsewhere.");
+    while desk.count() > 0 {
+        if patience.is_some_and(|patience| is_forgotten(&desk, patience)) {
+            break;
+        }
+        std::thread::sleep(LOOK);
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn is_forgotten(desk: &Arc<Desk>, patience: Duration) -> bool {
+    desk.idle().is_some_and(|idle| idle > patience) && page::idle().is_none_or(|idle| idle > patience)
 }
