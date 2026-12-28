@@ -154,6 +154,12 @@ fn it_shows_nothing_asleep_off_or_without_its_light() {
     assert_eq!(display.0.state("U1")["backlight"], json!(false));
     display.0.drive("SWITCH", 0.0);
     assert_eq!(display.pixel(5, 5), WHITE);
+    // switched off by a transistor that lets go
+    display.0.release("SWITCH");
+    assert_eq!(display.pixel(5, 5), BLACK);
+    display.0.quiet();
+    display.0.drive("SWITCH", 0.0);
+    assert_eq!(display.pixel(5, 5), WHITE);
     // the reset line puts it to sleep and leaves the memory alone
     display.0.drive("RES", 0.0);
     assert_eq!(display.pixel(5, 5), BLACK);

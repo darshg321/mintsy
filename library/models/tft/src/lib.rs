@@ -317,8 +317,12 @@ impl Tft {
     fn settle_light(&mut self, io: &mut Io) {
         let Some((anode, cathode, branch)) = self.light else { return };
         let volts = |pin| io.volts(pin).unwrap_or(0.0);
-        let on =
-            if self.light_is_on { io.branch_amps(branch) > 0.0 } else { volts(anode) - volts(cathode) > self.light_volts + 1e-6 };
+        // with its other end open it carries nothing and stays closed, or the two ends would chase each other for ever
+        let on = if self.light_is_on {
+            io.branch_amps(branch) > -1e-9
+        } else {
+            volts(anode) - volts(cathode) > self.light_volts + 1e-6
+        };
         if on != self.light_is_on {
             self.light_is_on = on;
             if on {
