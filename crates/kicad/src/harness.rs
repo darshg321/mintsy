@@ -270,6 +270,7 @@ mod tests {
 
     #[test]
     fn reads_the_documented_format() {
+        linked::register();
         let harness = Harness::parse(MAIN, Path::new("/boards/demo/board.toml"), 0).unwrap();
         assert_eq!(harness.name, "demo");
         assert_eq!(harness.schematic, std::env::home_dir().unwrap().join("x/A.kicad_sch"));
