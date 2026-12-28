@@ -152,6 +152,8 @@ pub struct Cpu {
     pub(crate) stepping_over: Option<u32>,
     pub(crate) last_exception: Option<Exception>,
     pub(crate) lockup: Option<String>,
+    /// Loops that wait for a peripheral.
+    pub(crate) poll: crate::poll::Poll,
     /// Taken out while the core runs, which must cost nothing: that happens at every turn. `None` until the first time.
     runs: Option<Box<Runs>>,
 }
@@ -164,6 +166,7 @@ impl Clone for Cpu {
             breakpoints: self.breakpoints.clone(),
             lockup: self.lockup.clone(),
             vector: self.vector.clone(),
+            poll: crate::poll::Poll::default(),
             runs: None,
             ..*self
         }
@@ -225,6 +228,7 @@ impl Cpu {
             stepping_over: None,
             last_exception: None,
             lockup: None,
+            poll: crate::poll::Poll::default(),
             runs: None,
         };
         cpu.set_cpenable(0);
@@ -291,6 +295,7 @@ impl Cpu {
                 continue;
             }
             self.limit = self.next_event(bus);
+            self.poll.spoilt = true;
             match self.run_code(mem, bus, runs) {
                 Flow::Limit => {}
                 Flow::Fetch => self.fetch_failed(mem, bus),

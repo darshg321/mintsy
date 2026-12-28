@@ -67,6 +67,9 @@ impl Cpu {
             }
         } else {
             self.bus_used = true;
+            if self.poll.active && !bus.steady(self.core(), address) {
+                self.poll.spoilt = true;
+            }
             bus.read(mem, self.core(), address, width, now)
         };
         value.map_err(|_| Fault { cause: cause::LOAD_STORE_PIF_ADDRESS, address })
@@ -117,6 +120,11 @@ impl Cpu {
         }
         // the hot loop has to look again: this may have been code, or a peripheral
         self.bus_used = true;
+        if !plain {
+            self.poll.spoilt = true;
+        } else if self.poll.active {
+            self.poll.store(mem, address);
+        }
         let done = if plain {
             match width {
                 Width::Byte => mem.write_u8(address, value as u8),
