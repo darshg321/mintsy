@@ -22,6 +22,16 @@ ok() { echo "ok      $*"; }
 session() { systemd-run --user --quiet --collect "$@"; }
 within() { systemd-run --user --quiet --collect --scope "$@"; } # and wait for it
 ports() { ls /dev/ttyACM* /dev/ttyUSB* 2> /dev/null || true; }
+# switches a board on. If it does not answer, what each of its threads waits for is of interest
+load() {
+    ! within timeout 60 boardsim load "$1" --temporary > /tmp/load 2>&1 || return 0
+    pgrep -af boardsim || true
+    for thread in /proc/"$(pgrep -f 'boardsim serve' | head -n 1)"/task/*; do
+        [ ! -e "$thread" ] || { cat "$thread/comm"; sudo cat "$thread/stack"; }
+    done
+    sudo dmesg | tail -n 15
+    fail "load $1: $(tail -n 3 /tmp/load)"
+}
 # some boards speak when they are spoken to, once they and their port are there
 ask() { sleep 2; within_ten_seconds 'boardsim serial write help > /dev/null 2>&1' || fail "nothing takes a word: $(boardsim usb)"; }
 within_ten_seconds() { for _ in $(seq 40); do ! eval "$1" || return 0; sleep 0.25; done; return 1; }
@@ -87,7 +97,7 @@ app)
 usb)
     boardsim stop > /dev/null 2>&1 || true
     [ -e /etc/udev/rules.d/70-boardsim.rules ] || lsmod | grep -q vhci || echo "        vhci-hcd is not loaded yet"
-    within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    load "$2"
     boardsim usb connect > /tmp/usb 2>&1 || fail "usb connect: $(tail -3 /tmp/usb)"
     port=$(ports)
     [ -n "$port" ] || fail "no serial port: $(cat /tmp/usb)"
@@ -109,7 +119,7 @@ print("\n".join([step["command"] for step in told["steps"]] if sys.argv[1] == "s
     ok "$1: $(grep -c sudo /tmp/setup.sh) commands of an administrator" ;;
 byitself)
     # it runs in the background; whoever starts a terminal finds a port
-    within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    load "$2"
     within_ten_seconds '[ -n "$(ports)" ]' || fail "no serial port: $(boardsim usb)"
     port=$(ports)
     within timeout 12 picocom -q -b 115200 -x 6000 -t "$(printf 'help\r')" "$port" < /dev/null 2>&1 | grep -q "$3" || fail "picocom at $port does not show $3"
@@ -129,11 +139,11 @@ byitself)
     within_ten_seconds '! systemd-inhibit --list --no-legend | grep -q boardsim' || fail "a dead board still has a word about sleep"
     ok "by itself: exec, disconnect and the death of a board"
     boardsim config simulation.usb false > /dev/null
-    within boardsim load "$2" --temporary > /dev/null; sleep 3
+    load "$2"; sleep 3
     [ -z "$(ports)" ] || fail "the setting does not count"
     boardsim stop > /dev/null; boardsim config simulation.usb --reset > /dev/null
     disks=$(ls /sys/block)
-    within boardsim load "$4" --temporary --name disk > /tmp/load; sleep 4
+    load "$4"; sleep 4
     [ "$(ls /sys/block)" = "$disks" ] || fail "a disk came by itself"
     boardsim usb | grep "is a disk" || fail "nothing is said about the disk: $(boardsim usb)"
     boardsim usb connect > /dev/null
@@ -143,7 +153,7 @@ byitself)
 acts)
     inputs() { ls -d /dev/input/event* /sys/class/hidraw/* 2> /dev/null; }
     there=$(inputs) disks=$(ls /sys/block)
-    within boardsim load "$2" --temporary > /tmp/load 2>&1 || fail "load: $(tail -3 /tmp/load)"
+    load "$2"
     boardsim program U1 "$3" > /dev/null
     within_ten_seconds 'boardsim usb | grep -q "is a keyboard"' || fail "nothing is said about the keyboard: $(boardsim usb)"
     boardsim state | grep "is a keyboard" || fail "state says nothing"
@@ -154,7 +164,7 @@ acts)
     boardsim stop > /dev/null
     within_ten_seconds '[ "$(inputs)" = "$there" ]' || fail "the keyboard stays"
     ok "a keyboard comes only when somebody asks"
-    within boardsim load "$4" --temporary > /dev/null
+    load "$4"
     boardsim program U1 "$5" --into U3 > /dev/null
     within_ten_seconds '[ -n "$(ports)" ]' || fail "MicroPython has no port: $(boardsim usb)"
     port=$(ports)
@@ -168,7 +178,8 @@ acts)
     boardsim stop > /dev/null
     ok "a serial port that comes back as a disk goes out again and waits" ;;
 asleep)
-    within boardsim load "$2" --temporary > /tmp/load 2>&1 && boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/load /tmp/usb)"
+    load "$2"
+    boardsim usb connect > /tmp/usb 2>&1 || fail "$(tail -3 /tmp/usb)"
     ls /dev/ttyACM* /dev/ttyUSB* > /tmp/ports 2> /dev/null || [ -s /tmp/ports ] || fail "no serial port"
     # in a moment: some systems stop everything of a person before they sleep, this script and its connection too
     sudo systemd-run --quiet --on-active=1 systemctl suspend
