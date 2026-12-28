@@ -64,7 +64,7 @@ impl UsbFunction for UsbSerialJtag {
         };
         match (kind, request) {
             // standard requests: status, features, descriptors, configuration, interface
-            (0x80 | 0x81 | 0x82, 0) => give(vec![0, 0]),
+            (0x80..=0x82, 0) => give(vec![0, 0]),
             (0x00..=0x02, 1 | 3) | (0x00, 5) | (0x01, 11) => Control::Done(Vec::new()),
             (0x80, 6) => self.descriptor(high, low).map_or(Control::Stall, give),
             (0x80, 8) => give(vec![1]),
