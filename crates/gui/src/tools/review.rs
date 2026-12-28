@@ -366,11 +366,12 @@ fn currents(ui: &mut Ui, reads: &Reads, typed: &mut BTreeMap<String, String>, wa
             ui.label(text);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 ui.label("A");
-                let field = typed.entry(own.part.clone()).or_default();
+                let name = format!("{}:{}", own.part, own.net);
+                let field = typed.entry(name.clone()).or_default();
                 let edit = ui.add(egui::TextEdit::singleline(field).desired_width(48.0));
                 edit.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Amperes of {}", own.part)));
                 if edit.lost_focus() && field.trim().parse::<f64>().is_ok_and(|amps| amps >= 0.0) {
-                    states = Some(format!("{}={}", own.part, field.trim()));
+                    states = Some(format!("{name}={}", field.trim()));
                     field.clear();
                 }
             });

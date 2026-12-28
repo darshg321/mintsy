@@ -248,7 +248,7 @@ fn nothing_good_is_said_about_a_current_that_nobody_knows() {
     let carries = review.open[0].carries.unwrap();
     assert!((carries - 1.1).abs() < 0.1 && review.open[0].until.contains("voltage"), "{carries}");
     // stated, by part or by net, it is judged
-    for name in ["U1", "+5V"] {
+    for name in ["U1", "U1:+5V", "+5V"] {
         let little = stating(&unknown(), name, 0.5);
         assert_eq!(
             (verdict(&little, "copper-heat"), verdict(&little, "supply-drop")),
@@ -269,6 +269,25 @@ fn a_pin_that_looks_at_a_supply_takes_nothing_from_it() {
     let open = judge(&board(&items)).open;
     let nets: Vec<&str> = open.iter().filter(|own| own.part == "U2").map(|own| own.net.as_str()).collect();
     assert_eq!(nets, ["+5V"]);
+}
+
+/// A stated current goes where the part has the most copper for it: the core of a chip has one large pad, its other supplies many pins.
+#[test]
+fn a_stated_current_goes_to_the_largest_pads() {
+    let chip = part("U2", "Package:Q", (30.0, 9.0), &["+5V", "+5V", "SCK", "GND"])
+        .replace("(net 4 \"SCK\")", "(net 20 \"+1V2\")")
+        .replace(r#"(at 0 2) (size 0.6 0.5)"#, r#"(at 0 3) (size 4 1)"#)
+        .replacen("bidirectional", "power_in", 1);
+    let plug = part("J2", "Connector:X", (50.0, 25.0), &["A", "GND"]).replace("(net 2 \"A\")", "(net 20 \"+1V2\")");
+    let line = line("A", (30.0, 12.0), (50.0, 25.0), 0.2).replace("(net 2)", "(net 20)");
+    let items = r#"(net 20 "+1V2")"#.to_owned() + &unknown() + &chip + &plug + &line;
+    let warm = |name: &str| {
+        let review = stating(&items, name, 5.0);
+        let own = review.remarks.into_iter().find(|remark| remark.rule == "copper-heat").unwrap();
+        (own.verdict, own.places[0].nets[0].clone())
+    };
+    assert_eq!(warm("U2"), (Verdict::Serious, "+1V2".to_owned()));
+    assert_eq!(warm("U2:+1V2"), (Verdict::Serious, "+1V2".to_owned()));
 }
 
 #[test]

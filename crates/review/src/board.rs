@@ -51,12 +51,14 @@ impl Board {
         self
     }
 
-    /// Whether there is a part or a net of this name.
+    /// Whether there is a part, a net, or a part and a net of this name.
     pub fn has(&self, name: &str) -> bool {
-        self.layout.parts.iter().any(|part| part.reference == name) || self.layout.nets.iter().any(|net| net == name)
+        let is_part = |name: &str| self.layout.parts.iter().any(|part| part.reference == name);
+        let is_net = |name: &str| self.layout.nets.iter().any(|net| net == name);
+        is_part(name) || is_net(name) || name.split_once(':').is_some_and(|(part, net)| is_part(part) && is_net(net))
     }
 
-    /// With currents that somebody knows and the library does not: amperes by part ("U2") or by net ("/5V").
+    /// With currents that somebody knows and the library does not: amperes by part ("U2"), by part and net ("U2:/5V") or by net ("/5V").
     pub fn stating(mut self, amps: BTreeMap<String, f64>) -> Result<Self, String> {
         if let Some(name) = amps.keys().find(|name| !self.has(name)) {
             return Err(format!("there is no part and no net '{name}' to state a current for"));

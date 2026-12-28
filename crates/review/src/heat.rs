@@ -14,6 +14,8 @@ const SMALL: f64 = 0.02;
 pub const WARM: f64 = 20.0;
 /// With 50 °C around it this comes to the temperature that usual FR-4 stands for years (its RTI is 130 °C).
 const HOT: f64 = 70.0;
+/// No formula for boards holds above this, and no board.
+const BURNS: f64 = 200.0;
 /// Part of a supply that its copper may take; chips allow 5 to 10 % for everything together.
 pub const DROP: f64 = 0.02;
 
@@ -131,7 +133,11 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         };
         let (title, why) = if count > 0 {
             (
-                format!("Copper that gets warm: {rise:.0} °C above the air at the worst place"),
+                if *rise > BURNS {
+                    format!("Copper that burns off: more than {BURNS:.0} °C above the air")
+                } else {
+                    format!("Copper that gets warm: {rise:.0} °C above the air at the worst place")
+                },
                 format!("There {amps:.2} A flow through a narrow place; the currents are {how}."),
             )
         } else {
@@ -171,9 +177,11 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         (Verdict::Fine, format!("The copper of the supplies takes at most {shown}{known}"))
     } else {
         let verdict = if *share > 2.5 * DROP { Verdict::Worth } else { Verdict::Minor };
+        let shown = if *share < 1.0 { shown } else { "all of its voltage".into() };
         (verdict, format!("The copper of a supply takes {shown} on the way"))
     };
-    let why = format!("That is {:.1} % of the supply at the pad that loses most; the currents are {how}.", share * 100.0);
+    let why =
+        format!("That is {:.1} % of the supply at the pad that loses most; the currents are {how}.", (share * 100.0).min(100.0));
     let mut remark = Remark::new("supply-drop", Area::Heat, verdict, title, why)
         .found("lost in the copper", (share * 1000.0).round() / 10.0, "%")
         .counts("a copper path may take", DROP * 100.0, "%")

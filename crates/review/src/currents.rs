@@ -189,16 +189,21 @@ impl Numbers<'_> {
         demand
     }
 
-    /// What somebody has stated for this part, at the supply that has most of its pins.
+    /// What somebody has stated for this part at this supply ("U2:/5V"), or for the part alone: then it is the supply to which its largest
+    /// pads lead, and the others get next to nothing.
     fn stated(&self, part: usize, net: NetId) -> Option<f64> {
-        let amps = *self.board.stated.get(&self.board.layout.parts[part].reference)?;
-        let nets = self.board.layout.pads_of(part).iter().filter_map(|pad| pad.net);
+        let layout = &self.board.layout;
+        let reference = &layout.parts[part].reference;
+        if let Some(amps) = self.board.stated.get(&format!("{reference}:{}", layout.nets[net])) {
+            return Some(*amps);
+        }
+        let amps = *self.board.stated.get(reference)?;
+        let nets = layout.pads_of(part).iter().filter_map(|pad| pad.net);
         let nets = nets.filter(|net| self.board.circuit.nets[*net].role == Role::Supply);
-        let volts = |net: NetId| self.board.circuit.nets[net].volts.unwrap_or(0.0).abs();
-        let main = nets.max_by(|a, b| {
-            let pins = |net: NetId| self.supply_pads(part, net).len();
-            pins(*a).cmp(&pins(*b)).then(volts(*a).total_cmp(&volts(*b)))
-        });
+        let area = |net: NetId| -> f64 {
+            self.supply_pads(part, net).iter().map(|pad| layout.pads[*pad].size[0] * layout.pads[*pad].size[1]).sum()
+        };
+        let main = nets.max_by(|a, b| area(*a).total_cmp(&area(*b)));
         Some(if main == Some(net) { amps } else { 0.0 })
     }
 
@@ -237,10 +242,14 @@ impl Numbers<'_> {
         if layout.pads[pad].net.is_some_and(|net| self.demand(net).passing.contains(&pad)) {
             return 0.0;
         }
+        let net = layout.pads[pad].net.unwrap_or_default();
+        // somebody who knows how much it takes has not said how fast that changes
+        if self.stated(layout.pads[pad].part, net).is_some() || self.board.stated.contains_key(&layout.nets[net]) {
+            return 0.0;
+        }
         let known = self.board.circuit.known.get(&layout.part_of(&layout.pads[pad]).reference);
         let has = |name: &str| known.is_some_and(|known| known.params.contains_key(name));
-        if has("peak_ma") && !self.board.stated.contains_key(&layout.part_of(&layout.pads[pad]).reference) {
-            let net = layout.pads[pad].net.unwrap_or_default();
+        if has("peak_ma") {
             let pins = self.supply_pads(layout.pads[pad].part, net).len().clamp(1, MOST_PINS) as f64;
             amps.min((LOGIC / pins).max(self.amps(pad)))
         } else {

@@ -91,6 +91,14 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
             numbers.silent.borrow_mut().push(format!("how the supply {name} holds its voltage: its copper gave no answer"));
             continue;
         };
+        if board
+            .stated
+            .keys()
+            .any(|name| *name == board.layout.nets[id] || name.ends_with(&format!(":{}", board.layout.nets[id])))
+        {
+            let name = &board.layout.nets[id];
+            numbers.silent.borrow_mut().push(format!("whether {name} dips: how fast the stated current changes is not known"));
+        }
         let own = worst(numbers, &supply);
         // where only regulators take from it nothing jumps
         let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max).filter(|dip| *dip > 0.0) else { continue };

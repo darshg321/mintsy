@@ -65,6 +65,9 @@ impl<'a> Numbers<'a> {
     /// How to name the currents in a report.
     pub fn currents(&self) -> &'static str {
         match &self.board.run {
+            _ if !self.board.stated.is_empty() => {
+                "those that were stated, otherwise measured or of the datasheets at full work, and 5 mA for small chips without a figure"
+            }
             Some(run) if run.with_programs => {
                 "measured while its programs ran, or those of the datasheets at full work if they are higher, and 5 mA for small chips without a figure"
             }

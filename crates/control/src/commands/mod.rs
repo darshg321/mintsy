@@ -192,7 +192,7 @@ static COMMANDS: &[Command] = &[
         may("maker", Kind::Text, "a name from `makers`, `all` to compare them, or a .toml file in the same form; the one of the project or jlcpcb otherwise"),
         FAULTS,
         may("area", Kind::Texts, "only these: supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly, making"),
-        may("amps", Kind::Texts, "what a part takes or a net carries where nobody knows it: \"U2=4\", \"/5V=300mA\"; \"U2=\" forgets it. The project of a running board keeps it"),
+        may("amps", Kind::Texts, "what a part takes or a net carries where nobody knows it: \"U2=4\", \"U2:/5V=300mA\" at one of its supplies, \"/5V=2\"; \"U2=\" forgets it. The project of a running board keeps it"),
         may("report", Kind::Text, "write the whole review as one page here: a .html or .md file"), FULL,
     ], Does::Either(review::alone, review::on_board)),
     command("makers", "Makers of boards whose limits are known", &[], Does::Alone(review::makers)),

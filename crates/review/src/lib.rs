@@ -582,7 +582,7 @@ fn open_currents(open: &[Open]) -> Vec<String> {
              it (--amps \"{}=1.5\"), or add the parts to the library",
             nets(&chips),
             few(roots.iter().map(name).collect()),
-            roots.first().or(chips.first()).map_or("U1", |own| own.part.as_str())
+            roots.first().or(chips.first()).map_or_else(String::new, |own| format!("{}:{}", own.part, own.net))
         ));
     }
     if !plugs.is_empty() {
