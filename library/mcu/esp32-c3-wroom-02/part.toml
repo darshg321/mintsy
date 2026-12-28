@@ -3,7 +3,7 @@ name = "ESP32-C3-WROOM-02"
 description = "Wi-Fi and Bluetooth module with ESP32-C3: one RISC-V core at 160 MHz, 400 KB of RAM, flash inside"
 manufacturer = "Espressif"
 parts = ["ESP32-C3-WROOM-02-N4", "ESP32-C3-WROOM-02-H4", "ESP32-C3-WROOM-02-N8", "ESP32-C3-WROOM-02U-N4", "ESP32-C3-WROOM-02U-H4"]
-status = "assumed"
+status = "tested"
 leaves_out = "Wi-Fi and Bluetooth (they start and find nobody), TWAI, UHCI, flash encryption and secure boot, permission checks, cache timing, analog errors, supply current of single peripherals and of the flash"
 model = "ESP32C3"
 

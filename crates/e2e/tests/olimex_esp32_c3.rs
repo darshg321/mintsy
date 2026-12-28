@@ -93,6 +93,33 @@ fn esptool_finds_the_chip_of_the_running_board() {
     }
     session.run(2.0);
     heard(&session);
-    assert!(enter(&session, "print(6 * 7)").contains("
-42"));
+    assert!(enter(&session, "print(6 * 7)").contains(
+        "
+42"
+    ));
+}
+
+/// TP4054 with 10 kOhm at PROG: 1000 V / 10 kOhm = 100 mA (page 4 of its datasheet) while the board runs from USB. Without the cable the
+/// board goes on from the cell.
+#[test]
+fn a_cell_is_charged_and_takes_over() {
+    if !e2e::is_here("olimex-esp32-c3") {
+        return;
+    }
+    let file = e2e::scratch().join("olimex-with-cell.toml");
+    let cell = "[plugs.CELL]\nmodel = \"LiPo\"\nvalue = \"LiPo cell\"\nwires = { POS = \"BAT1.1\", NEG = \"BAT1.2\" }\n";
+    let base = board("olimex-esp32-c3/board.toml");
+    std::fs::write(&file, format!("[board]\nextends = \"{}\"\nname = \"olimex-with-cell\"\n{cell}", base.display())).unwrap();
+    let session = Session::load(&file, &[]);
+    session.run(1.0);
+    let state = |part: &str| session.ask("part", &json!({ "part": part }))["state"].clone();
+    assert_eq!(state("U1")["state"], "charging");
+    assert!((state("CELL")["amps"].as_f64().unwrap() + 0.1).abs() < 0.002, "{}", state("CELL"));
+    assert_eq!(session.led("CHARGING1"), "yellow");
+    session.ask("unplug", &json!({ "part": "USB1" }));
+    session.run(0.5);
+    assert_eq!(session.led("CHARGING1"), "off");
+    assert!(state("CELL")["amps"].as_f64().unwrap() > 0.01, "{}", state("CELL"));
+    assert!((session.volts("+3.3V") - 3.25).abs() < 0.1, "{}", session.volts("+3.3V"));
+    assert_eq!(session.processor("U3"), "running");
 }
