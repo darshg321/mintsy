@@ -34,6 +34,8 @@ struct Hit {
 
 /// Lines that run beside others for less than this, in millimetres, cannot give them a tenth of their swing.
 const LONG: f64 = 8.0;
+/// So many lines are looked at as senders.
+const SENDERS: usize = 60;
 
 /// Over what length other signal lines run close beside a net on the same layer.
 fn beside(numbers: &Numbers, net: NetId) -> f64 {
@@ -86,9 +88,13 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     }
     let wiring = Wiring::new(numbers.lines, &nets, &pins, &[]);
     let mut hits: Vec<Hit> = Vec::new();
-    for net in &nets {
+    // those that run beside others the longest; what they do not do, shorter ones do less
+    let mut senders: Vec<(f64, NetId)> =
+        nets.iter().map(|net| (beside(numbers, *net), *net)).filter(|(mm, _)| *mm >= LONG).collect();
+    senders.sort_by(|a, b| b.0.total_cmp(&a.0));
+    for (_, net) in senders.iter().take(SENDERS) {
         // a line whose value counts does not jump by itself
-        if is_analog(numbers, *net) || numbers.edge(*net) > EDGE * 5.0 || beside(numbers, *net) < LONG {
+        if is_analog(numbers, *net) || numbers.edge(*net) > EDGE * 5.0 {
             continue;
         }
         let Some(driver) = driver(*net) else { continue };

@@ -213,6 +213,10 @@ impl std::fmt::Display for Place {
     fn fmt(&self, out: &mut std::fmt::Formatter) -> std::fmt::Result {
         let names = if self.parts.is_empty() { &self.nets } else { &self.parts };
         let mut words = vec![names.join(" and ")];
+        // between two nets it matters which ones
+        if !self.parts.is_empty() && self.nets.len() == 2 {
+            words.push(format!("({})", self.nets.join(", ")));
+        }
         if (self.x, self.y) != (0.0, 0.0) {
             words.push(format!("at {:.1}, {:.1}", self.x, self.y));
             if !self.layer.is_empty() {

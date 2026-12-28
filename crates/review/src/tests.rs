@@ -244,6 +244,17 @@ fn chips_without_a_mark_for_their_direction() {
 }
 
 #[test]
+fn how_a_place_is_written() {
+    let place = |parts: &[&str], nets: &[&str], x: f64, layer: &str| {
+        let list = |names: &[&str]| names.iter().map(ToString::to_string).collect();
+        crate::Place { x, y: x, layer: layer.into(), parts: list(parts), nets: list(nets), value: None }.to_string()
+    };
+    assert_eq!(place(&["U1.2"], &["SCL", "SDA"], 1.25, "F.Cu"), "U1.2 (SCL, SDA) at 1.2, 1.2 on F.Cu");
+    assert_eq!(place(&["R1", "R2"], &["GND"], 3.0, ""), "R1 and R2 at 3.0, 3.0");
+    assert_eq!((place(&[], &["GND"], 0.0, "In1.Cu"), place(&[], &[], 0.0, "")), ("GND In1.Cu".into(), String::new()));
+}
+
+#[test]
 fn only_the_areas_that_are_asked_for() {
     let wish = Wish { areas: vec![Area::Assembly] };
     let review = review(&board(&two_pads(0.05, 0.0)), &maker("jlcpcb"), &wish);

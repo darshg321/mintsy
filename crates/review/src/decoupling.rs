@@ -15,8 +15,12 @@ const ALLOWED: f64 = 0.05;
 const RISE: f64 = 2e-9;
 /// Part of its current that a chip may switch on at once.
 const JUMP: f64 = 0.5;
-/// Capacitors of one supply that are left out in turn; on large boards every second or third.
-const TRIED: usize = 16;
+/// How many capacitors of a supply with so many members are left out in turn. Each time costs the third power of the members, so on
+/// large supplies some of them speak for all.
+fn tries(members: usize) -> usize {
+    (16.0 * (50.0 / members.max(1) as f64).powi(3)).clamp(3.0, 16.0) as usize
+}
+
 /// A regulator holds its voltage behind this much; it takes microseconds to follow.
 const SOURCE: Member = Member::Source { ohms: 0.02, henry: 200e-9 };
 
@@ -83,7 +87,8 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         // which capacitors could be left out without anybody noticing
         let capacitors = supply.there.iter().enumerate().filter(|(_, own)| is_capacitor(&supply.placed[**own].member));
         let capacitors: Vec<usize> = capacitors.map(|(row, _)| row).collect();
-        let tried: Vec<usize> = capacitors.iter().copied().step_by(capacitors.len().div_ceil(TRIED).max(1)).collect();
+        let tried: Vec<usize> =
+            capacitors.iter().copied().step_by(capacitors.len().div_ceil(tries(supply.there.len())).max(1)).collect();
         all += tried.len();
         for row in tried {
             let deeper = supply.without(row).and_then(|less| worst(numbers, &less).iter().map(|dip| dip.volts).reduce(f64::max));

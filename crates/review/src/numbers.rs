@@ -9,6 +9,9 @@ use std::collections::BTreeMap;
 
 /// Supply pins of one chip that are looked at.
 const MOST_PINS: usize = 6;
+/// On a supply with so many pads fewer of them will do, because the work grows with the third power.
+const CROWDED: usize = 80;
+const FEW_PINS: usize = 2;
 
 pub struct Numbers<'a> {
     pub board: &'a Board,
@@ -61,7 +64,8 @@ impl<'a> Numbers<'a> {
                 pads.retain(|pad| layout.pads[*pad].pin_type == "power_in");
             }
             // a chip with dozens of supply pins is well described by some of them
-            let step = pads.len().div_ceil(MOST_PINS);
+            let most = if self.board.circuit.nets[net].pads.len() > CROWDED { FEW_PINS } else { MOST_PINS };
+            let step = pads.len().div_ceil(most);
             let all = pads.len() as f64;
             let measured: f64 = pads.iter().map(|pad| self.amps(*pad)).sum();
             let figure = self.figure(part);
