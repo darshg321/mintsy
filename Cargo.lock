@@ -153,6 +153,7 @@ dependencies = [
  "msp",
  "parts",
  "serde_json",
+ "usb",
 ]
 
 [[package]]

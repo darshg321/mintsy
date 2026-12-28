@@ -23,6 +23,7 @@ pub mod netlist;
 pub mod optimise;
 pub mod pins;
 mod reports;
+pub mod runner;
 pub mod user;
 pub mod waves;
 

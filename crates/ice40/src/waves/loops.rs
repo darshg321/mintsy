@@ -153,7 +153,7 @@ impl Loop {
         self.compute(locals, tables, (0..states).map(bit));
         let next = self.members.iter().enumerate().map(|(at, member)| Self::follow(member, locals, bit(at)));
         let next: Vec<Wave> = next.collect();
-        let next = numbers(next.into_iter());
+        let next = numbers(next.into_iter(), POSITIONS);
         for (slot, number) in self.next[chunk << 8..].iter_mut().zip(next) {
             *slot = number as u16;
         }
@@ -185,7 +185,7 @@ impl Waves {
             let inputs = &locals[2..];
             let quiet = inputs.iter().all(|wave| *wave == Wave::splat(wave.bit(0)));
             let constant = inputs.iter().enumerate().fold(0, |key, (at, wave)| key | u64::from(wave.bit(0)) << at);
-            let varying = if quiet { None } else { Some(numbers(inputs.iter().copied())) };
+            let varying = if quiet { None } else { Some(numbers(inputs.iter().copied(), POSITIONS)) };
             let mut state = own.members.iter().enumerate().fold(0, |state, (at, member)| state | start(member.place) << at);
             let mut states = [0; POSITIONS];
             for (position, slot) in states.iter_mut().enumerate() {
@@ -196,7 +196,7 @@ impl Waves {
                 }
                 state = u64::from(own.next[key]);
             }
-            waves_of(&states, count, |at, wave| self.store(own.members[at].out, wave));
+            waves_of(&states, count, POSITIONS, |at, wave| self.store(own.members[at].out, wave));
         }
         for member in &own.members {
             self.touch(member.place);

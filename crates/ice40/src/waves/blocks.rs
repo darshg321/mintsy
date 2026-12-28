@@ -46,8 +46,8 @@ fn transpose(mut x: u64) -> u64 {
     x ^ t ^ t << 28
 }
 
-/// One number per position from up to 64 waves, the first of them being bit 0.
-pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>) -> [u64; POSITIONS] {
+/// One number per position from up to 64 waves, the first of them being bit 0. Only the first `positions` are needed.
+pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>, positions: usize) -> [u64; POSITIONS] {
     let mut numbers = [0; POSITIONS];
     for shift in (0..64).step_by(8) {
         let mut eight = [Wave::LOW; 8];
@@ -55,7 +55,7 @@ pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>) -> [u64; POSITIONS]
         if count == 0 {
             break;
         }
-        for (byte, steps) in numbers.as_chunks_mut::<8>().0.iter_mut().enumerate() {
+        for (byte, steps) in numbers.as_chunks_mut::<8>().0.iter_mut().enumerate().take(positions.div_ceil(8)) {
             let (word, at) = (byte / 8, byte % 8 * 8);
             let square = eight.iter().enumerate().fold(0, |x, (i, wave)| x | (wave.0[word] >> at & 0xFF) << (8 * i));
             let square = transpose(square);
@@ -66,11 +66,11 @@ pub(super) fn numbers(mut waves: impl Iterator<Item = Wave>) -> [u64; POSITIONS]
     }
     numbers
 }
-/// The other way: wave `index` holds bit `index` of all numbers.
-pub(super) fn waves_of(numbers: &[u64; POSITIONS], count: usize, mut each: impl FnMut(usize, Wave)) {
+/// The other way: wave `index` holds bit `index` of the first `positions` numbers, and later on something or other.
+pub(super) fn waves_of(numbers: &[u64; POSITIONS], count: usize, positions: usize, mut each: impl FnMut(usize, Wave)) {
     for group in 0..count.div_ceil(8) {
         let mut eight = [Wave::LOW; 8];
-        for (byte, steps) in numbers.as_chunks::<8>().0.iter().enumerate() {
+        for (byte, steps) in numbers.as_chunks::<8>().0.iter().enumerate().take(positions.div_ceil(8)) {
             let (word, at) = (byte / 8, byte % 8 * 8);
             let square = steps.iter().enumerate().fold(0, |x, (step, number)| x | (number >> (8 * group) & 0xFF) << (8 * step));
             let square = transpose(square);
@@ -92,7 +92,7 @@ const MAC_RESETS: std::ops::Range<usize> = 69..73;
 
 impl Waves {
     fn numbers_of(&self, index: usize, range: std::ops::Range<usize>) -> [u64; POSITIONS] {
-        numbers(self.blocks[index].inputs[range].iter().map(|signal| self.wave[*signal as usize]))
+        numbers(self.blocks[index].inputs[range].iter().map(|signal| self.wave[*signal as usize]), self.steps + 1)
     }
     /// Inputs of a block at one position.
     fn number_at(&self, index: usize, range: std::ops::Range<usize>, position: usize) -> u32 {
@@ -113,7 +113,7 @@ impl Waves {
         let count = self.blocks[index].outputs.len();
         let mut waves = [Wave::LOW; 64];
         if !taken.is_low() {
-            waves_of(numbers, count, |i, wave| waves[i] = wave);
+            waves_of(numbers, count, self.steps + 1, |i, wave| waves[i] = wave);
         }
         for (i, wave) in waves.iter().enumerate().take(count) {
             let mut wave = (*wave & taken).later(1);
@@ -179,6 +179,7 @@ impl Waves {
         if met || block.log.meets() {
             let rank = block.ranks[0];
             self.mark(rank);
+            self.goes_back = true;
         }
     }
 
@@ -230,11 +231,9 @@ impl Waves {
             result[position] = if same { result[position - 1] } else { mac.outputs(at(position)) };
             fresh = is_registered && position < self.steps && steps.bit(position) && mac.clock(at(position));
         }
-        let last = result[self.steps];
-        result[self.steps..].fill(last);
         let count = self.blocks[index].outputs.len();
         let mut waves = [Wave::LOW; 64];
-        waves_of(&result, count, |i, wave| waves[i] = wave);
+        waves_of(&result, count, self.steps + 1, |i, wave| waves[i] = wave.held_from(self.steps));
         for (i, wave) in waves.iter().enumerate().take(count) {
             let signal = self.blocks[index].outputs[i];
             self.store_output(signal, *wave);
@@ -364,14 +363,14 @@ mod tests {
     fn numbers_and_waves_are_two_views_of_the_same_bits() {
         let random = |i: u64| (i + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let waves: Vec<Wave> = (0..37).map(|i| Wave(std::array::from_fn(|word| random(4 * i + word as u64)))).collect();
-        let numbers = numbers(waves.iter().copied());
+        let numbers = numbers(waves.iter().copied(), POSITIONS);
         for (position, number) in numbers.iter().enumerate() {
             for (index, wave) in waves.iter().enumerate() {
                 assert_eq!(number >> index & 1 == 1, wave.bit(position));
             }
         }
         let mut seen = 0;
-        waves_of(&numbers, waves.len(), |index, wave| {
+        waves_of(&numbers, waves.len(), POSITIONS, |index, wave| {
             assert_eq!(wave, waves[index]);
             seen += 1;
         });

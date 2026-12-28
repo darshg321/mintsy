@@ -2,7 +2,7 @@
 //!
 //! All edge times are exact fractions of a second rounded down to nanoseconds, so that clocks keep their ratio for hours.
 use crate::circuit::Oscillator;
-use crate::design::{Design, Runner};
+use crate::design::Design;
 use crate::edges::{Beat, Rate, Sources};
 use crate::netlist::Special;
 use board::{Kind, Ns};
@@ -170,9 +170,7 @@ impl Clockwork {
         if self.beat(input) == beat {
             return;
         }
-        if let Runner::Waves(waves) = &mut design.engine {
-            self.sources.halt(waves);
-        }
+        design.engine.halt(&mut self.sources);
         // a clock that only a PLL uses makes no edges here
         self.sources.set(input, beat, now, !design.engine.is_unused(input));
         if beat.is_none() {
@@ -212,10 +210,7 @@ impl Clockwork {
     pub fn run(&mut self, design: &mut Design, until: Ns) -> Ns {
         let lock = self.next_lock().filter(|at| *at <= until);
         let until = lock.unwrap_or(until);
-        let reached = match &mut design.engine {
-            Runner::Waves(waves) => self.sources.run_waves(waves, until),
-            Runner::Events(engine) => self.sources.run_events(engine, until),
-        };
+        let reached = design.engine.run(&mut self.sources, until);
         if let Some(at) = lock.filter(|_| reached == until && !design.engine.has_changed()) {
             self.lock(design, at);
         }
