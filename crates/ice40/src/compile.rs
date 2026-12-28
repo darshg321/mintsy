@@ -2,7 +2,9 @@
 //! into units, and lists for every wire who listens to it.
 use crate::blocks::{self, Mac, Model, Ram, Spram, WORDS};
 use crate::circuit::{BlockKind, Circuit, HIGH, LOW, Signal};
-use crate::engine::{BlockState, ClockNet, ENABLED, Engine, Live, Node, RESETTING, Span, Unit, Wiring, listener};
+use crate::engine::{
+    BlockSignals, BlockState, ClockNet, ENABLED, Engine, Live, Node, RESETTING, Signals, Span, Unit, Wiring, listener,
+};
 use std::collections::BTreeMap;
 
 const NONE: u32 = u32::MAX;
@@ -129,6 +131,8 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
         }
     }
 
+    let signals = signals(circuit, inputs, watched, &node_of_gate, nodes, &ff_place, live.units.len(), &clocks);
+
     let spans = lay_out(&to, &mut wiring.listeners);
     for (gate, node) in circuit.gates.iter().zip(&node_of_gate) {
         live.nodes[*node as usize].span = spans[gate.out as usize];
@@ -143,7 +147,48 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Engi
         }
     }
     wiring.inputs = inputs.iter().map(|s| (spans[*s as usize], clocks.0.get(s).map(|c| *c as u32))).collect();
-    Engine::new(wiring, live, blocks)
+    Engine::new(signals, wiring, live, blocks)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn signals(
+    circuit: &Circuit,
+    inputs: &[Signal],
+    watched: &[Signal],
+    node_of_gate: &[u32],
+    nodes: usize,
+    ff_place: &[usize],
+    units: usize,
+    clocks: &Clocks,
+) -> Signals {
+    let mut gates = vec![(Vec::new(), LOW); nodes];
+    for (gate, node) in circuit.gates.iter().zip(node_of_gate) {
+        gates[*node as usize] = (gate.inputs.clone(), gate.out);
+    }
+    let (mut ffs, mut controls) = (vec![[LOW; 2]; units * 64], vec![[LOW; 2]; units]);
+    for (ff, place) in circuit.ffs.iter().zip(ff_place) {
+        ffs[*place] = [ff.d, ff.q];
+        controls[place >> 6] = [ff.enable, ff.reset];
+    }
+    let blocks = circuit.blocks.iter().enumerate().map(|(index, block)| {
+        let place = |number: usize| {
+            let (word, bit, _) = blocks::place(&block.kind, number);
+            ((index * WORDS + word) << 5 | bit) as u32
+        };
+        let inputs = block.inputs.iter().enumerate().map(|(number, signal)| (*signal, place(number)));
+        BlockSignals { inputs: inputs.collect(), outputs: block.outputs.clone() }
+    });
+    let mut clock_signals = vec![LOW; clocks.0.len()];
+    clocks.0.iter().for_each(|(signal, clock)| clock_signals[*clock] = *signal);
+    Signals {
+        gates,
+        ffs,
+        controls,
+        clocks: clock_signals,
+        blocks: blocks.collect(),
+        inputs: inputs.to_vec(),
+        watched: watched.to_vec(),
+    }
 }
 
 /// Clock wire, falling edge.

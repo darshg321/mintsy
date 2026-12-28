@@ -22,6 +22,10 @@ use wave::{POSITIONS, STAGES, Wave};
 
 /// Steps of the longest block.
 pub const STEPS: usize = POSITIONS - 1;
+/// A block of so many steps is a short one.
+const SHORT: usize = 24;
+/// With so few steps of a block used on average the other evaluator is faster.
+const INTERRUPTED: usize = 24;
 
 /// A gate of four inputs; those that it does not need are low.
 #[derive(Debug, Clone, Copy, Default)]
@@ -193,6 +197,10 @@ pub struct Waves {
     limit: usize,
     /// Steps that the next block should have.
     length: usize,
+    /// Eight times the steps of a block that were really used, on average over the last ones.
+    used_steps: usize,
+    /// Blocks since it took over.
+    blocks_done: u64,
     /// Positions after which a watched signal is different, and those that ever are.
     changes: Wave,
     changing: Vec<(u32, Wave)>,
@@ -317,6 +325,62 @@ impl Waves {
 
     pub fn has_multiplier_or_spram(&self) -> bool {
         self.blocks.iter().any(|block| !matches!(block.model, Model::Ram(_)))
+    }
+
+    // ---- handing over ----------------------------------------------------------------------------------------
+    /// Inputs move so often that most of what is computed in advance is thrown away.
+    pub(crate) fn is_interrupted(&self) -> bool {
+        self.used_steps < 8 * INTERRUPTED
+    }
+    /// Did it get through more than a few blocks since it took over?
+    pub(crate) fn was_worth_it(&self) -> bool {
+        self.blocks_done > 100
+    }
+    pub(crate) fn signals(&self) -> usize {
+        self.wave.len()
+    }
+    /// Writes down the levels of all signals. Between two blocks.
+    pub(crate) fn export(&self, levels: &mut Vec<bool>) {
+        levels.clear();
+        levels.extend(self.wave.iter().map(|wave| wave.bit(0)));
+        // a wire that is nothing but a clock has no wave
+        for (input, level) in self.inputs.iter().zip(&self.levels) {
+            levels[input.signal as usize] = *level;
+        }
+    }
+    /// Goes on from these levels, which must be settled.
+    pub(crate) fn adopt(&mut self, levels: &[bool]) {
+        self.commit();
+        for (wave, level) in self.wave.iter_mut().zip(levels) {
+            *wave = Wave::splat(*level);
+        }
+        for (index, unit) in self.units.iter_mut().enumerate() {
+            (unit.q, unit.pending) = (0, 0);
+            for at in (0..64).filter(|at| unit.used >> at & 1 == 1) {
+                let level = |list: &[u32]| u64::from(levels[list[index << 6 | at] as usize]);
+                let (data, out) = (level(&self.ff_data), level(&self.ff_out));
+                unit.q |= out << at;
+                unit.pending |= (data ^ out) << at;
+            }
+        }
+        for index in 0..self.blocks.len() {
+            self.commit_block(index);
+        }
+        for clock in &mut self.derived {
+            clock.level = levels[clock.signal as usize];
+        }
+        for (input, level) in self.inputs.iter().zip(&mut self.levels) {
+            *level = levels[input.signal as usize];
+        }
+        self.look_at_watched();
+        self.watched_changed = false;
+        (self.used_steps, self.blocks_done, self.was_busy, self.last_step) = (8 * STEPS, 0, false, None);
+    }
+    pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut Model> {
+        self.blocks.iter_mut().map(|block| &mut block.model)
+    }
+    pub(crate) fn note_change(&mut self) {
+        self.watched_changed = true;
     }
 
     /// Moves an input and lets the circuit settle.
@@ -476,6 +540,8 @@ impl Waves {
             if here > 0 {
                 self.last_step = Some(self.times[here - 1]);
             }
+            self.used_steps = self.used_steps - self.used_steps / 8 + here;
+            self.blocks_done += 1;
             // half of all signals moving is about where keeping track costs more than it saves
             self.was_busy = here == STEPS && self.stored > self.gates.len() / 2;
         }
@@ -523,7 +589,6 @@ impl Waves {
     fn start_domain(&mut self, domain: u32) {
         for at in 0..self.domains[domain as usize].units.len() {
             let index = self.domains[domain as usize].units[at];
-            self.prepare(index);
             let mut seeds = self.seeds(&self.units[index as usize]);
             while seeds != 0 {
                 let rank = self.ff_rank[(index << 6 | seeds.trailing_zeros()) as usize];
@@ -621,7 +686,8 @@ impl Waves {
     }
     /// The same for a loop, or for a single place.
     fn settle_loop(&mut self, start: usize, end: usize) {
-        if self.loop_of[start] != u32::MAX && self.first_dirty(start).is_some_and(|rank| rank < end) {
+        // in a short block it is faster to go around a few times
+        if self.steps > SHORT && self.loop_of[start] != u32::MAX && self.first_dirty(start).is_some_and(|rank| rank < end) {
             self.solve(self.loop_of[start] as usize);
         }
         self.settle(start, end);
