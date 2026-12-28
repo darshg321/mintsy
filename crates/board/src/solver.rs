@@ -230,6 +230,14 @@ impl Solver {
             (siemens + drive.load, siemens * drive.volts + drive.amps)
         }
     }
+    /// Outputs on this net fight each other. Their current may be small, since they saturate.
+    pub fn is_fought_over(&self, net: u32) -> bool {
+        self.bent.get(net as usize).copied().unwrap_or(false)
+    }
+    /// This pin is one of them.
+    pub fn is_bent(&self, pin: usize) -> bool {
+        self.bends.get(pin).is_some_and(|bend| *bend < 1.0)
+    }
     /// Lowest and highest voltage that the logic outputs on a net drive.
     fn logic_range(&self, net: u32) -> (f64, f64) {
         let drives = self.net_pins.of(net).iter().map(|pin| &self.drives[*pin as usize]);
@@ -257,9 +265,9 @@ impl Solver {
             };
             bent |= wanted < 1.0;
             let old = self.bends[pin];
-            if (wanted - old).abs() > FIGHT_CLOSE {
+            if (wanted - old).abs() > FIGHT_CLOSE || (wanted == 1.0 && old != 1.0) {
                 changed = true;
-                self.bends[pin] = f64::midpoint(old, wanted);
+                self.bends[pin] = if wanted == 1.0 { 1.0 } else { f64::midpoint(old, wanted) };
                 if self.is_fed(pin) {
                     self.edges[self.feeds[pin] as usize].siemens = self.drives[pin].siemens * self.bends[pin];
                 }

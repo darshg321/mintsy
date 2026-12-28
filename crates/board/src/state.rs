@@ -122,7 +122,7 @@ pub(crate) struct Core {
     pub pin_info: Vec<PinInfo>,
     pub solver: Solver,
     pub paths: Paths,
-    /// Parts that pass on power between each net and the outside world.
+    /// Parts that pass on power between a source and each net, as of the last look for causes.
     pub depths: Vec<u32>,
     /// Since when each net leaves parts without the supply they need.
     pub lacking: Vec<Option<Ns>>,

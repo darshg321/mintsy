@@ -3,7 +3,7 @@
 use crate::finding::{Kind, Story};
 use crate::solver::NONE;
 use crate::state::Core;
-use crate::{Fabric, Finding, Ns, Severity};
+use crate::{Fabric, Finding, Ns, PartId, Severity};
 use std::collections::VecDeque;
 
 /// Regulators, chargers and switches get this long to come up, or a supply to come back.
@@ -34,33 +34,39 @@ impl Fabric {
             });
         }
     }
+}
 
-    /// Distance of every net from the outside world, counted in parts that pass on power. Of two bad supplies the one
-    /// further out is the cause.
-    pub(crate) fn measure_depths(&mut self) {
-        let core = &mut self.core;
-        let mut depth = vec![u32::MAX; core.nets.len()];
-        let outside = core.part_info.iter().filter(|part| part.external || part.model.ends_with("Connector"));
-        let mut queue: VecDeque<u32> = outside.flat_map(|part| &part.pins).map(|pin| core.net(*pin)).collect();
-        queue.retain(|net| *net != NONE && !core.solver.is_ground(*net));
+impl Core {
+    /// Distance of every net from what supplies the board, counted in parts that pass on power. Of two bad supplies the one
+    /// nearer to the source is the cause.
+    fn measure_depths(&mut self) {
+        let mut depth = vec![u32::MAX; self.nets.len()];
+        let mut queue: VecDeque<u32> = self.sources().into();
         for net in &queue {
             depth[*net as usize] = 0;
         }
         while let Some(net) = queue.pop_front() {
-            for next in core.neighbours(net) {
+            for next in self.neighbours(net) {
                 if depth[next as usize] == u32::MAX {
                     depth[next as usize] = depth[net as usize] + 1;
                     queue.push_back(next);
                 }
             }
         }
-        core.depths = depth;
-        core.lacking = vec![None; core.nets.len()];
-        core.find_causes();
+        self.depths = depth;
     }
-}
-
-impl Core {
+    /// Nets that batteries, USB hosts and other plug-ins hold at a voltage.
+    fn sources(&self) -> Vec<u32> {
+        let outside = |part: PartId| self.part_info[part.0 as usize].external;
+        let pins = self.pins.iter().zip(&self.solver.drives);
+        let driven = pins.filter(|(pin, drive)| outside(pin.part) && drive.siemens >= 1.0 && drive.volts.abs() > 0.5);
+        let edges = self.solver.edges.iter().filter(|e| outside(e.part) && e.siemens > 0.0 && e.emf.abs() > 0.5);
+        let mut nets: Vec<u32> = driven.map(|(pin, _)| pin.net).chain(edges.flat_map(|e| [e.a, e.b])).collect();
+        nets.retain(|net| *net != NONE && !self.solver.is_ground(*net));
+        nets.sort_unstable();
+        nets.dedup();
+        nets
+    }
     /// Nets on the other side of the parts that carry power at this one.
     fn neighbours(&self, net: u32) -> Vec<u32> {
         let through = self.solver.net_edges.of(net).iter().map(|edge| {
@@ -121,9 +127,10 @@ impl Core {
 
     /// Links every finding to the bad supply that explains it. Only after something new was found.
     pub(crate) fn find_causes(&mut self) {
-        if self.depths.is_empty() {
+        if self.lacking.is_empty() {
             return; // the board is still being put together
         }
+        self.measure_depths();
         let causes: Vec<Option<usize>> = (0..self.findings.len()).map(|index| self.cause_of(index)).collect();
         for (finding, cause) in self.findings.iter_mut().zip(causes) {
             finding.cause = cause;

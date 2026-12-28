@@ -761,3 +761,20 @@ fn a_receiver_hears_what_its_baud_rate_makes_of_a_byte() {
     assert_eq!(SerialByte::new(0x00, 9600).heard_at(115_200, false), None, "a long low has no stop bit");
     assert_ne!(SerialByte::new(0x41, 57_600).heard_at(115_200, false), Some(0x41));
 }
+
+/// 80 ohm against 30 ohm: the stronger one wins with less than 20 mA, and it is a fight all the same. Taking turns is none.
+#[test]
+fn a_fight_with_a_clear_winner_is_a_conflict_too() {
+    let mut fabric = board(&["U1 MCU GND=GND PA0=/A", "U2 Listener RX=/X TX=/A"]);
+    let [own, other] = [pin(&fabric, "PA0"), fabric.pin_of(fabric.part("U2").expect("U2"), "TX").expect("TX")];
+    fabric.drive(own, 0.0, 30.0);
+    fabric.drive(other, 3.3, 80.0);
+    fabric.advance_to(10_000);
+    fabric.release(own);
+    fabric.advance_to(1_000_000);
+    assert_eq!(codes(&fabric), [""; 0], "only for a moment");
+    fabric.drive(own, 0.0, 30.0);
+    fabric.advance_to(2_000_000);
+    assert_eq!(fabric.level(own), Level::Low);
+    assert_eq!(codes(&fabric), ["conflict U1 U2 /A"]);
+}

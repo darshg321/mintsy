@@ -279,7 +279,8 @@ impl Fabric {
             fabric.update_power(index);
         }
         fabric.settle();
-        fabric.measure_depths();
+        fabric.core.lacking = vec![None; fabric.core.nets.len()];
+        fabric.core.find_causes();
         Ok(fabric)
     }
 
@@ -722,7 +723,8 @@ impl Fabric {
         }
         let volts = self.core.solver.volts[net as usize];
         let (low, high) = self.core.nets[net as usize].window;
-        let mut suspect = volts < low || volts > high || !self.core.electrical_on.range(net).is_empty();
+        let mut suspect =
+            volts < low || volts > high || !self.core.electrical_on.range(net).is_empty() || self.core.solver.is_fought_over(net);
         for index in self.core.solver.net_pins.range(net) {
             let id = self.core.solver.net_pins.at(index);
             let drive = &self.core.solver.drives[id as usize];
