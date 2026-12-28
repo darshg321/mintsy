@@ -1,4 +1,4 @@
-//! ARMv7E-M (Cortex-M4F) core. Knows nothing about any particular chip.
+//! ARMv7E-M (Cortex-M4F) and ARMv6-M (Cortex-M0+) cores. Knows nothing about any particular chip.
 //!
 //! The signatures here are the contract with `stm32f4`; see `DESIGN.md`.
 //!
@@ -13,6 +13,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
 mod alu;
+mod arch;
 mod cpu;
 mod decode;
 mod decode32;
@@ -23,6 +24,8 @@ mod exec;
 mod fp;
 #[cfg(test)]
 mod golden;
+mod idle;
+mod lines;
 mod memory;
 mod op;
 mod scs;
@@ -33,6 +36,7 @@ mod systick;
 mod tests;
 mod timing;
 
+pub use arch::{Arch, V6m, V7em};
 pub use cpu::{Cpu, Stop};
 pub use memory::Memory;
 
@@ -74,6 +78,23 @@ pub trait Bus {
     }
     /// Bring peripherals up to `now`. DMA goes through `mem`.
     fn tick(&mut self, mem: &mut Memory, now: Cycles);
+    /// ARMv6-M: cycles that the access just made took beyond the first one. 0 at the single-cycle I/O port, 1 at a bus without
+    /// wait states.
+    fn extra_cycles(&self) -> Cycles {
+        1
+    }
+    /// ARMv6-M: this code lies behind a cache (`Memory::set_lines`) that does not hold it. Brings it there and returns how long
+    /// that took.
+    fn fetch(&mut self, _mem: &mut Memory, _address: u32, _now: Cycles) -> Cycles {
+        0
+    }
+    /// ARMv6-M: until when reading this address again would give the same value and change nothing, as long as nobody writes to
+    /// the bus. `now` or less if it is not so. See `idle`.
+    fn steady(&self, _address: u32, _now: Cycles) -> Cycles {
+        0
+    }
+    /// SEV: whoever listens to this core's events hears one.
+    fn send_event(&mut self) {}
     /// Interrupt lines, bit n of word n/32 = IRQn, level sensitive. Sampled after `tick` and every bus access.
     fn irq_lines(&self) -> [u32; 3];
 }

@@ -58,7 +58,7 @@ fn machine(thread: &[u16], handler: &[u16]) -> (Cpu, Memory) {
             mem.write_u16(address, halfword).unwrap();
         }
     }
-    let mut cpu = Cpu::new();
+    let mut cpu: Cpu = Cpu::new();
     cpu.reset(&mem);
     cpu.scs.cpacr = 0xF0_0000;
     (cpu, mem)
@@ -331,7 +331,7 @@ fn a_fault_in_the_hard_fault_handler_locks_up_with_a_reason() {
 fn erased_flash_locks_up() {
     let mut mem = Memory::new(vec![Region { base: FLASH, data: vec![0xFF; 0x1000], writable: false }]);
     mem.set_alias(FLASH);
-    let mut cpu = Cpu::new();
+    let mut cpu: Cpu = Cpu::new();
     cpu.reset(&mem);
     assert!(matches!(run(&mut cpu, &mut mem, &mut Line::default(), 100), Stop::Lockup { .. }));
 }

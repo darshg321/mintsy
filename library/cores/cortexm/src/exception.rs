@@ -3,7 +3,7 @@
 use crate::cpu::{Cpu, Fault, Sleep, Stop};
 use crate::scs::{CCR_STKALIGN, FPCCR_ASPEN, FPCCR_LSPACT, FPCCR_LSPEN};
 use crate::softfloat::{AHP, DN, FZ, IXC, RMODE_SHIFT};
-use crate::{Bus, Cycles, Memory, Width, timing};
+use crate::{Arch, Bus, Cycles, Memory, Width};
 
 pub(crate) const NMI: u32 = 2;
 pub(crate) const HARD_FAULT: u32 = 3;
@@ -28,7 +28,7 @@ const RETURN_BASIC: u32 = 1 << 4;
 
 const FPSCR_MODES: u32 = AHP | DN | FZ | (3 << RMODE_SHIFT);
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     /// Handler mode always uses MSP; thread mode picks with CONTROL.SPSEL.
     fn on_psp(&self) -> bool {
         self.use_psp && self.exception == 0
@@ -172,7 +172,7 @@ impl Cpu {
         self.fp_ready = false;
         self.exclusive = false;
         self.event = true;
-        self.cycles += timing::EXCEPTION_ENTRY;
+        self.cycles += A::EXCEPTION_ENTRY;
         // Something more urgent may have arrived together with this one.
         self.check_exceptions = self.scs.any_ready();
         if self.pc >> 28 == 15 {
@@ -298,8 +298,8 @@ impl Cpu {
         if !to_handler {
             self.switch_context(0, use_psp);
         }
-        self.cycles += timing::EXCEPTION_RETURN;
-        if let Err(fault) = self.pop_frame(mem, bus, value & RETURN_BASIC == 0) {
+        self.cycles += A::EXCEPTION_RETURN;
+        if let Err(fault) = self.pop_frame(mem, bus, !A::V6M && value & RETURN_BASIC == 0) {
             self.fault = if matches!(fault, Fault::InvalidReturn(_)) { fault } else { Fault::Unstacking };
             return self.take_fault(mem, bus);
         }
@@ -337,7 +337,7 @@ impl Cpu {
                 }
             }
         }
-        self.fp_context = with_fp;
+        self.fp_context = with_fp && !A::V6M;
         self.fp_ready = false;
         let [r0, r1, r2, r3, r12, lr, pc, psr] = words;
         [self.r[0], self.r[1], self.r[2], self.r[3]] = [r0, r1, r2, r3];
@@ -346,9 +346,11 @@ impl Cpu {
         let align = with_fp || self.scs.ccr & CCR_STKALIGN != 0;
         self.r[13] = frame.wrapping_add(size) | if align { ((psr >> 9) & 1) << 2 } else { 0 };
         self.set_nzcv(psr);
-        self.q = (psr >> 27) & 1 != 0;
-        self.ge = ((psr >> 16) & 15) as u8;
-        self.it = ((psr >> 25) & 3 | (psr >> 8) & 0xFC) as u8;
+        if !A::V6M {
+            self.q = (psr >> 27) & 1 != 0;
+            self.ge = ((psr >> 16) & 15) as u8;
+            self.it = ((psr >> 25) & 3 | (psr >> 8) & 0xFC) as u8;
+        }
         self.thumb = (psr >> 24) & 1 != 0;
         self.exception = psr & 0x1FF;
         Ok(())
@@ -402,7 +404,7 @@ impl Cpu {
 
     /// Record `self.fault` and decide which exception handles it.
     fn pick_fault_handler(&mut self, mem: &Memory) -> Result<u32, Stop> {
-        let exception = self.record(self.fault);
+        let exception = if A::V6M { HARD_FAULT } else { self.record(self.fault) };
         let text = describe(self.fault, mem.read_u16(self.pc).ok());
         self.note(&text);
         if exception == HARD_FAULT {

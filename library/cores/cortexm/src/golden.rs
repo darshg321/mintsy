@@ -3,16 +3,17 @@
 //!
 //! A line is `seed count code [change ...]`: the seed gives the registers (`Random::start`), `code` runs for
 //! `count` instructions, and the changes are what is different afterwards: `rN=` and `sN=` registers, `f=` APSR,
-//! `p=` FPSCR, `mADDRESS=` bytes in memory.
+//! `p=` FPSCR, `mADDRESS=` bytes in memory. `fault` means that the instruction, the only one, faults and changes nothing.
+//! `golden_v6m.txt` is the same from QEMU's Cortex-M0 (`.spike/rp2040/gen_m0.py`).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write;
 
 use crate::cpu::Cpu;
-use crate::decode::decode;
+use crate::decode::decode_for;
 use crate::exec::Flow;
 use crate::op::Kind;
-use crate::{Bus, BusError, Cycles, Memory, Region, Width};
+use crate::{Arch, Bus, BusError, Cycles, Memory, Region, V6m, V7em, Width};
 
 const FLASH: u32 = 0x0800_0000;
 const RAM: u32 = 0x2000_0000;
@@ -86,8 +87,8 @@ impl Random {
         }
     }
 
-    fn start(mut self) -> Cpu {
-        let mut cpu = Cpu::new();
+    fn start<A: Arch>(mut self) -> Cpu<A> {
+        let mut cpu: Cpu<A> = Cpu::new();
         for register in &mut cpu.r[..13] {
             *register = self.core();
         }
@@ -117,24 +118,30 @@ fn hex(text: &str) -> Vec<u8> {
 }
 
 /// Everything a vector can mention, by name.
-fn state(cpu: &Cpu) -> BTreeMap<String, u32> {
+fn state<A: Arch>(cpu: &Cpu<A>) -> BTreeMap<String, u32> {
     let core = (0..16).map(|index| (format!("r{index}"), cpu.reg(index)));
     let single = cpu.s.iter().enumerate().map(|(index, &value)| (format!("s{index}"), value));
     core.chain(single).chain([("f".to_owned(), cpu.apsr()), ("p".to_owned(), cpu.fpscr | cpu.fp_flags)]).collect()
 }
 
 /// Returns a description of what went wrong, empty if nothing did.
-fn replay(line: &str, mem: &mut Memory, flash: &[u8], ram: &[u8]) -> String {
+fn replay<A: Arch>(line: &str, mem: &mut Memory, flash: &[u8], ram: &[u8]) -> String {
     let mut fields = line.split(' ');
     let mut field = || fields.next().unwrap();
     let seed = u32::from_str_radix(field(), 16).unwrap();
     let count: u64 = field().parse().unwrap();
     let code = hex(field());
-    let mut cpu = Random(seed).start();
+    let mut cpu = Random(seed).start::<A>();
     let mut expected = state(&cpu);
     expected.insert("r15".to_owned(), CODE + code.len() as u32);
     let mut expected_ram = ram.to_vec();
+    let mut faults = false;
     for change in fields {
+        if change == "fault" {
+            faults = true;
+            expected.insert("r15".to_owned(), CODE);
+            continue;
+        }
         let (name, value) = change.split_once('=').unwrap();
         if let Some(address) = name.strip_prefix('m') {
             let offset = (u32::from_str_radix(address, 16).unwrap() - RAM) as usize;
@@ -149,7 +156,13 @@ fn replay(line: &str, mem: &mut Memory, flash: &[u8], ram: &[u8]) -> String {
     let mut problem = String::new();
     while cpu.instructions < count {
         cpu.limit = cpu.cycles + 1;
-        let flow = cpu.run_instructions(mem, &mut NoBus);
+        let flow = cpu.run_instructions::<_, false>(mem, &mut NoBus);
+        if faults {
+            if flow != Flow::Fault {
+                write!(problem, " {flow:?} and no fault").unwrap();
+            }
+            break;
+        }
         if flow != Flow::Next && cpu.instructions < count {
             write!(problem, " {flow:?} {:?}", cpu.fault).unwrap();
             break;
@@ -178,12 +191,12 @@ fn replay(line: &str, mem: &mut Memory, flash: &[u8], ram: &[u8]) -> String {
 }
 
 /// Every instruction in `code`, as the kind it decodes to.
-fn kinds(code: &[u8]) -> Vec<Kind> {
+fn kinds<A: Arch>(code: &[u8]) -> Vec<Kind> {
     let half = |at: usize| Some(u16::from_le_bytes([*code.get(at)?, *code.get(at + 1)?]));
     let mut at = 0;
     let mut kinds = Vec::new();
     while let Some(first) = half(at) {
-        let op = decode(first, half(at + 2));
+        let op = decode_for::<A>(first, half(at + 2));
         kinds.push(op.kind);
         at += op.len() as usize;
     }
@@ -191,7 +204,7 @@ fn kinds(code: &[u8]) -> Vec<Kind> {
 }
 
 /// Returns the number of cases and the names of the instruction kinds they used.
-fn replay_all(text: &str) -> (usize, BTreeSet<String>) {
+fn replay_all<A: Arch>(text: &str) -> (usize, BTreeSet<String>) {
     let (flash, ram) = (pattern(FLASH), pattern(RAM));
     let mut mem = Memory::new(vec![
         Region { base: FLASH, data: flash.clone(), writable: false },
@@ -202,8 +215,8 @@ fn replay_all(text: &str) -> (usize, BTreeSet<String>) {
     for line in text.lines() {
         cases += 1;
         let code = hex(line.split(' ').nth(2).unwrap());
-        used.extend(kinds(&code).into_iter().map(|kind| format!("{kind:?}")));
-        let problem = replay(line, &mut mem, &flash, &ram);
+        used.extend(kinds::<A>(&code).into_iter().map(|kind| format!("{kind:?}")));
+        let problem = replay::<A>(line, &mut mem, &flash, &ram);
         if !problem.is_empty() {
             failures += 1;
             if failures <= 40 {
@@ -229,7 +242,7 @@ fn golden_vectors() {
     // Not in the vectors: control and system instructions, which `tests` covers, and faults.
     const ELSEWHERE: &[&str] =
         &["Undecoded", "Undefined", "NoCoprocessor", "Svc", "Bkpt", "Wfi", "Wfe", "Sev", "Cps", "Mrs", "Msr"];
-    let (cases, used) = replay_all(include_str!("../testdata/golden.txt"));
+    let (cases, used) = replay_all::<V7em>(include_str!("../testdata/golden.txt"));
     assert!(cases >= 10_000, "only {cases} vectors");
     let missing: Vec<_> =
         all_kinds().into_iter().filter(|kind| !used.contains(kind) && !ELSEWHERE.contains(&kind.as_str())).collect();
@@ -239,7 +252,17 @@ fn golden_vectors() {
 #[test]
 fn vectors_from_a_file() {
     if let Ok(path) = std::env::var("CORTEXM_VECTORS") {
-        let (cases, _) = replay_all(&std::fs::read_to_string(path).unwrap());
+        let (cases, _) = replay_all::<V7em>(&std::fs::read_to_string(path).unwrap());
         assert!(cases > 0, "no vectors");
     }
+    if let Ok(path) = std::env::var("CORTEXM_V6M_VECTORS") {
+        let (cases, _) = replay_all::<V6m>(&std::fs::read_to_string(path).unwrap());
+        assert!(cases > 0, "no vectors");
+    }
+}
+
+#[test]
+fn golden_vectors_of_the_small_core() {
+    let (cases, used) = replay_all::<V6m>(include_str!("../testdata/golden_v6m.txt"));
+    assert!(cases >= 5_000 && used.len() > 50, "only {cases} vectors, {} kinds", used.len());
 }

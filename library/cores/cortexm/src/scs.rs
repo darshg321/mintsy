@@ -4,10 +4,8 @@
 use crate::cpu::{Cpu, Fault};
 use crate::exception::{BUS_FAULT, MEM_FAULT, NMI, PENDSV, SVCALL, SYSTICK, USAGE_FAULT};
 use crate::systick::SysTick;
-use crate::{Cycles, Width};
+use crate::{Arch, Cycles, Width};
 
-/// STM32F4 implements four priority bits. The rest read as zero.
-const PRIORITY_MASK: u32 = 0xF0F0_F0F0;
 const TRCENA: u32 = 1 << 24;
 
 pub(crate) const CCR_UNALIGN_TRP: u32 = 1 << 3;
@@ -16,6 +14,19 @@ pub(crate) const CCR_STKALIGN: u32 = 1 << 9;
 pub(crate) const FPCCR_LSPACT: u32 = 1;
 pub(crate) const FPCCR_LSPEN: u32 = 1 << 30;
 pub(crate) const FPCCR_ASPEN: u32 = 1 << 31;
+
+/// Registers of ARMv6-M that are the same as in ARMv7-M.
+const fn in_v6m(address: u32) -> bool {
+    matches!(
+        address,
+        0xE000_E010..=0xE000_E01C // SysTick
+            | 0xE000_E100 | 0xE000_E180 | 0xE000_E200 | 0xE000_E280 // NVIC
+            | 0xE000_E400..=0xE000_E41C
+            | 0xE000_ED04..=0xE000_ED14 // ICSR, VTOR, AIRCR, SCR, CCR
+            | 0xE000_ED1C | 0xE000_ED20 // SHPR2, SHPR3
+            | 0xE000_ED90..=0xE000_EDA0 // MPU
+    )
+}
 
 #[derive(Debug, Clone)]
 pub(crate) struct Scs {
@@ -61,7 +72,7 @@ pub(crate) struct Scs {
 }
 
 impl Scs {
-    pub const fn new() -> Self {
+    pub fn new<A: Arch>() -> Self {
         Self {
             lines: [0; 3],
             enabled: [0; 3],
@@ -74,7 +85,7 @@ impl Scs {
             vtor: 0,
             priority_group: 0,
             scr: 0,
-            ccr: CCR_STKALIGN,
+            ccr: if A::V6M { CCR_STKALIGN | CCR_UNALIGN_TRP } else { CCR_STKALIGN },
             fault_enable: 0,
             cfsr: 0,
             hfsr: 0,
@@ -168,17 +179,29 @@ const FEATURES: [u32; 13] = [
     0x0131_0102,
 ];
 
-impl Cpu {
+impl<A: Arch> Cpu<A> {
     pub(crate) fn private_read(&mut self, address: u32, width: Width, now: Cycles) -> Result<u32, Fault> {
         if self.unprivileged && self.exception == 0 {
             return Err(Fault::Data { address, write: false });
         }
-        let word = self.private_word(address & !3, now) >> ((address & 3) * 8);
+        let word = if A::V6M { self.v6m_word(address & !3, now) } else { self.private_word(address & !3, now) };
+        let word = word >> ((address & 3) * 8);
         Ok(match width {
             Width::Byte => word & 0xFF,
             Width::Half => word & 0xFFFF,
             Width::Word => word,
         })
+    }
+
+    /// What ARMv6-M has of all this (DDI 0419E, B3.2 to B3.5); the rest reads as zero.
+    fn v6m_word(&mut self, address: u32, now: Cycles) -> u32 {
+        match address {
+            0xE000_ED00 => 0x410C_C601, // Cortex-M0+ r0p1
+            0xE000_ED0C => 0xFA05 << 16,
+            0xE000_ED24 => ((self.scs.system_pending >> SVCALL) & 1) << 15,
+            _ if in_v6m(address) => self.private_word(address, now),
+            _ => 0,
+        }
     }
 
     fn private_word(&mut self, address: u32, now: Cycles) -> u32 {
@@ -273,7 +296,9 @@ impl Cpu {
             Width::Half => 0xFFFF,
             Width::Word => u32::MAX,
         } << shift;
-        self.write_word(address & !3, (value << shift) & mask, mask, now);
+        if !A::V6M || in_v6m(address & !3) {
+            self.write_word(address & !3, (value << shift) & mask, mask, now);
+        }
         // Most of these can let an exception in or out.
         self.check_exceptions |= self.scs.any_ready();
         Ok(())
@@ -305,7 +330,7 @@ impl Cpu {
                 scs.pending[index] &= !value;
                 scs.repend_lines();
             }
-            0xE000_E400..=0xE000_E45C => scs.priority[index] = merge(scs.priority[index]) & PRIORITY_MASK,
+            0xE000_E400..=0xE000_E45C => scs.priority[index] = merge(scs.priority[index]) & u32::from_ne_bytes([A::PRIORITY; 4]),
             0xE000_ED04 => {
                 let mut pend = |set: u32, exception: u32| scs.system_pending |= ((value >> set) & 1) << exception;
                 pend(31, NMI);
@@ -313,18 +338,20 @@ impl Cpu {
                 pend(26, SYSTICK);
                 scs.system_pending &= !((((value >> 27) & 1) << PENDSV) | (((value >> 25) & 1) << SYSTICK));
             }
-            0xE000_ED08 => scs.vtor = merge(scs.vtor) & !0x7F,
+            // table 2-3 of the Cortex-M0+ TRM: bits 31:8
+            0xE000_ED08 => scs.vtor = merge(scs.vtor) & if A::V6M { !0xFF } else { !0x7F },
             0xE000_ED0C if value >> 16 == 0x05FA => {
-                scs.priority_group = (value >> 8) & 7;
+                scs.priority_group = if A::V6M { 0 } else { (value >> 8) & 7 };
                 if value & 4 != 0 {
                     self.reset_requested = true;
                     self.check_exceptions = true; // makes the hot loop return
                 }
             }
             0xE000_ED10 => scs.scr = merge(scs.scr) & 0x16,
+            0xE000_ED14 if A::V6M => {} // unaligned accesses and stack alignment are fixed
             0xE000_ED14 => scs.ccr = merge(scs.ccr) & 0x31B,
             0xE000_ED18..=0xE000_ED20 => {
-                scs.system_priority[index - 6] = merge(scs.system_priority[index - 6]) & PRIORITY_MASK;
+                scs.system_priority[index - 6] = merge(scs.system_priority[index - 6]) & u32::from_ne_bytes([A::PRIORITY; 4]);
             }
             0xE000_ED24 => scs.fault_enable = merge(scs.fault_enable) & 0x7_0000,
             0xE000_ED28 => scs.cfsr &= !value,
@@ -383,7 +410,7 @@ mod tests {
 
     #[test]
     fn cycle_counter_needs_both_enables_and_keeps_its_value() {
-        let mut cpu = Cpu::new();
+        let mut cpu: Cpu = Cpu::new();
         write(&mut cpu, 0xE000_1004, 5, 100);
         write(&mut cpu, 0xE000_1000, 1, 100);
         assert_eq!(read(&mut cpu, 0xE000_1004, 200), 5);
@@ -395,7 +422,7 @@ mod tests {
 
     #[test]
     fn priority_registers_take_bytes_and_implement_four_bits() {
-        let mut cpu = Cpu::new();
+        let mut cpu: Cpu = Cpu::new();
         cpu.private_write(0xE000_E400 + 37, Width::Byte, 0xAB, 0).unwrap();
         assert_eq!(cpu.scs.priority_byte(16 + 37), 0xA0);
         assert_eq!(cpu.private_read(0xE000_E400 + 37, Width::Byte, 0), Ok(0xA0));
@@ -405,7 +432,7 @@ mod tests {
 
     #[test]
     fn enable_registers_set_and_clear() {
-        let mut cpu = Cpu::new();
+        let mut cpu: Cpu = Cpu::new();
         write(&mut cpu, 0xE000_E104, 0b110, 0);
         write(&mut cpu, 0xE000_E184, 0b010, 0);
         assert_eq!(read(&mut cpu, 0xE000_E104, 0), 0b100);
@@ -414,7 +441,7 @@ mod tests {
 
     #[test]
     fn reset_request_needs_the_key() {
-        let mut cpu = Cpu::new();
+        let mut cpu: Cpu = Cpu::new();
         write(&mut cpu, 0xE000_ED0C, 4, 0);
         assert!(!cpu.reset_requested);
         write(&mut cpu, 0xE000_ED0C, 0x05FA_0004, 0);

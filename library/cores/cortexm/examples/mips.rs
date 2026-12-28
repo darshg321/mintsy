@@ -136,7 +136,7 @@ fn board() -> Memory {
 }
 
 fn measure(name: &str, memory: &mut Memory, cycles: Cycles) {
-    let (mut cpu, mut bus) = (Cpu::new(), Stub::new());
+    let (mut cpu, mut bus) = (Cpu::<cortexm::V7em>::new(), Stub::new());
     cpu.reset(memory);
     let start = Instant::now();
     let mut resets = 0;
