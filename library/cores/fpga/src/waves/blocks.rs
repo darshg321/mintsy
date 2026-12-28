@@ -396,13 +396,7 @@ impl<M: Model> Waves<M> {
         block.log.rows = Rows::default();
         // the log is empty by now, so the position only chooses the levels of the inputs
         for port in ports.map(|port| port as usize) {
-            self.ports[port].waits = if self.ports[port].is_registered {
-                let words = self.words_at(port, here);
-                let count = self.ports[port].inputs.len().div_ceil(64).min(WORDS_MAX);
-                self.blocks[index].model.clone().clock(&words[..count])
-            } else {
-                self.waits_at(port, here)
-            };
+            self.ports[port].waits = self.waits_at(port, here);
         }
     }
     fn commit_registers(&mut self, port: usize) {
@@ -469,8 +463,15 @@ impl<M: Model> Waves<M> {
         let block = &self.blocks[state.block as usize];
         let (step, number) = (position as u32, state.number as usize);
         match state.role {
-            // whether its registers move after the first position is not looked into: the block just ends there
-            Role::Look | Role::Logic => state.is_registered && position != 0,
+            Role::Look | Role::Logic => {
+                state.is_registered && {
+                    let words = self.words_at(port, position);
+                    let resets = &state.inputs[block.model.resets()];
+                    // a reset does not wait for the clock, but what it leaves may
+                    resets.iter().any(|signal| self.wave[*signal as usize].bit(position))
+                        || block.model.clone().clock(&words[..state.inputs.len().div_ceil(64).min(WORDS_MAX)])
+                }
+            }
             Role::Read => {
                 let inputs = self.number_at(port, 0, position);
                 let new = match block.model.access(number, inputs) {
@@ -500,13 +501,26 @@ impl<M: Model> Waves<M> {
 
     /// The first position at which a port whose clock was left out begins to wait for it.
     pub(super) fn first_wait(&self, index: usize) -> usize {
-        let left_out = |port: &usize| {
-            let domain = self.ports[*port].domain;
-            domain != NONE && self.domains[domain as usize].left_out
-        };
-        let ports = self.blocks[index].ports.clone().map(|port| port as usize).filter(left_out);
-        let first = |port: usize| (0..=self.steps).find(|position| self.waits_at(port, *position));
-        ports.filter_map(first).min().unwrap_or(usize::MAX)
+        let is_written = !self.blocks[index].log.writes.is_empty();
+        let mut first = usize::MAX;
+        for port in self.blocks[index].ports.clone().map(|port| port as usize) {
+            let state = &self.ports[port];
+            if state.domain == NONE || !self.domains[state.domain as usize].left_out {
+                continue;
+            }
+            // it did not wait when the block began, so something must have happened to it since
+            let mut places = if is_written {
+                Wave::HIGH
+            } else {
+                state.inputs.iter().fold(Wave::LOW, |moves, signal| moves | self.wave[*signal as usize].moves()).later(1)
+            };
+            places &= Wave::first(self.steps + 1);
+            for signal in &state.inputs[state.enables.clone()] {
+                places &= self.wave[*signal as usize];
+            }
+            first = first.min(places.positions().find(|position| self.waits_at(port, *position)).unwrap_or(usize::MAX));
+        }
+        first
     }
 }
 
