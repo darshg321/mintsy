@@ -3,6 +3,7 @@ description = "Rail-to-rail op-amps, 1.8 to 6 V"
 manufacturer = "Microchip"
 parts = ["MCP6001T-I/OT", "MCP6002-I/SN", "MCP6004-I/SL"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
 model = "OpAmp"
 by_pad = true
@@ -14,17 +15,20 @@ url = "https://ww1.microchip.com/downloads/en/DeviceDoc/MCP6001-1R-1U-2-4-1-MHz-
 sha256 = "4f879ab31115ecfa149dfea62073c9efdbc4beccbdfc3a8d7e10281f3877f8fb"
 
 [rules]
-volts_min = { value = 1.8, source = "recommended operating conditions" }
-volts_max = { value = 6.0, source = "recommended operating conditions" }
-drop_high = { value = 0.025, source = "electrical characteristics, output swing from the positive rail" }
-drop_low = { value = 0.025, source = "electrical characteristics, output swing from the negative rail" }
-headroom = { value = -0.3, source = "electrical characteristics, common-mode range below the positive rail" }
+volts_min = { value = 1.8, page = 3, source = "electrical characteristics", quote = "Supply Voltage VDD 1.8 — 6.0 V" }
+volts_max = { value = 6.0, page = 3, source = "electrical characteristics; the absolute maximum is 7.0 V", quote = "Supply Voltage VDD 1.8 — 6.0 V" }
+drop_high = { value = 0.025, page = 3, source = "electrical characteristics, at 5.5 V with 10 kOhm", quote = "Maximum Output Voltage Swing VOL, VOH VSS + 25 — VDD – 25 mV", derived = "25 mV" }
+drop_low = { value = 0.025, page = 3, source = "electrical characteristics, at 5.5 V with 10 kOhm", quote = "Maximum Output Voltage Swing VOL, VOH VSS + 25 — VDD – 25 mV", derived = "25 mV" }
+headroom = { value = -0.3, page = 3, source = "electrical characteristics: 0.3 V beyond the positive rail", quote = "Common-Mode Input Range VCMR VSS ... VDD + 0.3 V" }
 
 [[match]]
 when = [{ id = ["MCP6002*"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 1
+source = "package types; table 3-1 on page 11"
+quote = ["VOUTA 1", "VINA- 2", "VINA+ 3", "VSS 4", "5 VINB+", "6 VINB-", "7 VOUTB", "8 VDD"]
 pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
 
 [[match]]
@@ -32,6 +36,9 @@ when = [{ id = ["MCP6004*"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 11
+source = "table 3-1, column MCP6004"
+quote = ["— 8 VOUTC", "— 9 VINC-", "— 10 VINC+", "4 11 VSS", "— 12 VIND+", "— 13 VIND-", "— 14 VOUTD", "8 4 VDD", "1 VOUT, VOUTA", "2 VIN-, VINA-", "3 VIN+, VINA+", "5 VINB+", "6 VINB-", "7 VOUTB"]
 pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V+", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "3OUT", 9 = "3IN-", 10 = "3IN+", 11 = "V-", 12 = "4IN+", 13 = "4IN-", 14 = "4OUT" }
 
 [[match]]
@@ -39,6 +46,9 @@ when = [{ id = ["MCP6001U*"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 1
+source = "package types"
+quote = ["VIN+ 1", "VSS 2", "VIN- 3", "4 VOUT", "5 VDD"]
 pads = { 1 = "1IN+", 2 = "V-", 3 = "1IN-", 4 = "1OUT", 5 = "V+" }
 
 [[match]]
@@ -46,4 +56,7 @@ when = [{ id = ["MCP6001T-*", "MCP6001-*"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 1
+source = "package types"
+quote = ["VOUT 1", "VSS 2", "VIN+ 3", "4 VIN-", "5 VDD"]
 pads = { 1 = "1OUT", 2 = "V-", 3 = "1IN+", 4 = "1IN-", 5 = "V+" }
