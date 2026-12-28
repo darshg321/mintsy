@@ -1,5 +1,5 @@
 //! Holes: their size, the copper around them, and what is next to them.
-use super::{Check, Sample, copper};
+use super::{CUT, Check, GIVEN, ONE_NET, Sample, copper};
 use crate::maker::{Case, Of, Standing};
 use crate::pieces::{Grid, Piece, What};
 use crate::{Area, Board, Place, Remark, Verdict};
@@ -91,7 +91,9 @@ fn sizes(check: &mut Check, holes: &[Drilled]) {
     let drills = some(|hole| hole.plated && !hole.is_slot(), Hole::width);
     let bare = some(|hole| !hole.plated && !hole.is_slot(), Hole::width);
     let plated_slots = some(|hole| hole.plated && hole.is_slot(), Hole::width);
+    // a peg of a connector
     let bare_slots = some(|hole| !hole.plated && hole.is_slot(), Hole::width);
+    let bare_slots = bare_slots.into_iter().map(|slot| Sample { eased: Some(GIVEN), ..slot }).collect();
     let ratios = some(Hole::is_slot, |hole| hole.size[0].max(hole.size[1]) / hole.width());
     let depth = check.board.thickness();
     let deep: Vec<Sample> =
@@ -199,7 +201,12 @@ fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
             // the wider wall is asked for where pins are soldered in
             let are_pins = [one, other].iter().all(|own| own.hole.plated && !own.is_via);
             let list = if are_pins { &mut pads } else { &mut vias };
-            list.push(Sample::new(gap, place, general));
+            let is_one_part = one.pad.zip(other.pad).is_some_and(|(a, b)| {
+                let pads = &check.board.layout.pads;
+                pads[a].part == pads[b].part
+            });
+            let eased = (one.net.is_some() && one.net == other.net).then_some(ONE_NET).or(is_one_part.then_some(GIVEN));
+            list.push(Sample { eased, ..Sample::new(gap, place, general) });
         }
     }
     check.judge(Of::HolesVia, vias);
@@ -233,8 +240,9 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
         for layer in (0..check.board.layers()).filter(|layer| hole.layers & 1 << layer != 0) {
             let case = check.case(layer);
             let Some(reach) = check.reach(of, &case) else { continue };
+            let back = check.limit(of, &case).and_then(|limit| limit.least).unwrap_or(reach);
             let mut nearest: Option<(f64, Point, &Piece)> = None;
-            let mut is_given = false;
+            let mut eased = None;
             let own_part = hole.pad.map(|pad| check.board.layout.pads[pad].part);
             for piece in pieces.near(layer, &hole.shape.bounds, reach).map(|index| &pieces.all[index]) {
                 let is_own = match piece.what {
@@ -266,7 +274,7 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                     continue;
                 }
                 nearest = Some((gap, at, piece));
-                is_given = is_one_part;
+                eased = is_one_part.then_some(GIVEN);
             }
             if let Some((gap, at, piece)) = nearest {
                 let place = copper::between(check, piece, piece, at);
@@ -274,8 +282,11 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                 nets.extend(place.nets.into_iter().take(1));
                 let mut parts = hole.place.parts.clone();
                 parts.extend(place.parts.into_iter().take(1));
+                // he takes the copper back from a bare hole, which only a narrow track does not survive
+                let can_be_cut = !hole.hole.plated && copper::stays(check, piece, back - gap);
                 list.push(Sample {
-                    is_given,
+                    eased: eased.or(can_be_cut.then_some(CUT)),
+                    can_be_cut,
                     ..Sample::new(gap, Place { layer: place.layer, parts, nets, ..Place::at(at) }, case)
                 });
             }

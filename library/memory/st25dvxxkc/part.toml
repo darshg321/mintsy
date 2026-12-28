@@ -21,6 +21,7 @@ V_EH = ["VEH", "V-EH", "EH"]
 GPO = ["GPO*"]
 
 [rules]
+coil_farads = { value = 28.5e-12, page = 150, source = "table 256, CTUN: across the coil", quote = "CTUN Internal tuning capacitor(2) f = 13.56 MHz - 28.5 - pF", derived = "28.5 pF" }
 supply = { value = [1.8, 5.5], page = 142, source = "table 246", quote = "VCC Supply voltage 1.8 5.5 V" }
 supply_max = { value = 6.5, page = 141, source = "table 245", quote = "VCC I2C supply voltage - 0.50 6.5 V" }
 signal_headroom = { value = 1.0, page = 144, source = "table 249, VIH", quote = "VIH Input high voltage (SDA, SCL) VCC = 3.3 V 0.75 VCC - VCC+ 1 V", derived = "1 V above VCC" }

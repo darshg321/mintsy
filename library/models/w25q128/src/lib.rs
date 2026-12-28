@@ -842,6 +842,10 @@ impl SpiTarget for W25q128 {
             out
         }
     }
+    /// The status registers only change with a job, whose end is a timer of ours, or with another instruction.
+    fn is_same_again(&self) -> bool {
+        matches!(self.opcode, 0x05 | 0x15 | 0x35) && !self.ignored
+    }
     fn next_out(&self, _ctx: &Ctx) -> u8 {
         let silent = !self.selected || self.held || self.count == 0 || self.ignored;
         if silent { 0xFF } else { self.answer(self.count) }

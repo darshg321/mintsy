@@ -1,9 +1,11 @@
 //! The board under review: its layout, and what the rules want to know about it more than once.
 use crate::circuit::Circuit;
-use crate::pieces::Pieces;
+use crate::pieces::{Piece, Pieces};
+use crate::ties::{self, Tie};
 use crate::{Facts, Run};
 use kicad::Loaded;
-use kicad::layout::{Layout, NetId, Pad, Part, Sheet, Stack, Track, Via};
+use kicad::layout::{Layout, NetId, Pad, Part, Point, Sheet, Stack, Track, Via};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// 1 oz of copper on a square foot, in millimetres.
 pub const OUNCE: f64 = 0.035;
@@ -14,8 +16,13 @@ pub struct Board {
     pub layout: Layout,
     pub(crate) pieces: Pieces,
     pub(crate) circuit: Circuit,
+    ties: Vec<Tie>,
     /// What happened while it ran, if it did.
     pub run: Option<Run>,
+    /// Nets that the copper leaves in pieces, with the words of the comparison with the schematic.
+    pub(crate) in_pieces: Vec<(String, String)>,
+    /// Amperes that somebody has stated, by part or net.
+    pub(crate) stated: BTreeMap<String, f64>,
     /// What the files do not say, and what was taken instead.
     pub assumed: Vec<String>,
 }
@@ -44,7 +51,31 @@ impl Board {
         self
     }
 
-    fn build(name: &str, layout: Layout, loaded: Option<&Loaded>) -> Self {
+    /// Whether there is a part, a net, or a part and a net of this name.
+    pub fn has(&self, name: &str) -> bool {
+        let is_part = |name: &str| self.layout.parts.iter().any(|part| part.reference == name);
+        let is_net = |name: &str| self.layout.nets.iter().any(|net| net == name);
+        is_part(name) || is_net(name) || name.split_once(':').is_some_and(|(part, net)| is_part(part) && is_net(net))
+    }
+
+    /// With currents that somebody knows and the library does not: amperes by part ("U2"), by part and net ("U2:/5V") or by net ("/5V").
+    pub fn stating(mut self, amps: BTreeMap<String, f64>) -> Result<Self, String> {
+        if let Some(name) = amps.keys().find(|name| !self.has(name)) {
+            return Err(format!("there is no part and no net '{name}' to state a current for"));
+        }
+        self.stated = amps;
+        Ok(self)
+    }
+
+    fn build(name: &str, mut layout: Layout, loaded: Option<&Loaded>) -> Self {
+        // many leave a part out by its value, and draw it over the one that is there
+        for part in &mut layout.parts {
+            let value = part.value.to_uppercase();
+            if matches!(value.trim(), "DNI" | "DNP" | "DNF" | "DO NOT INSTALL" | "DO NOT POPULATE" | "DO NOT FIT" | "NOT FITTED")
+            {
+                part.is_fitted = false;
+            }
+        }
         let mut assumed = layout.notes.clone();
         let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
         let unfilled = unfilled.count();
@@ -56,7 +87,13 @@ impl Board {
             assumed.push(format!("{outline_fonts} texts use a font of the computer; the width of their lines is not known"));
         }
         let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
-        Self { name: name.to_owned(), pieces, circuit, layout, run: None, assumed }
+        let ties = ties::find(&layout, &circuit);
+        let compared = loaded.into_iter().flat_map(|loaded| &loaded.copper.findings);
+        let in_pieces = compared
+            .filter(|own| own.nets.len() == 1 && own.message.contains(" is one net in the schematic"))
+            .map(|own| (own.nets[0].clone(), own.message.clone()))
+            .collect();
+        Self { name: name.to_owned(), pieces, circuit, ties, in_pieces, layout, run: None, stated: BTreeMap::new(), assumed }
     }
 
     pub fn layers(&self) -> usize {
@@ -106,8 +143,14 @@ impl Board {
         if pad.number.is_empty() { part } else { format!("{part}.{}", pad.number) }
     }
 
-    pub fn is_net_tie(&self, pad: &Pad) -> bool {
-        self.layout.part_of(pad).is_net_tie
+    /// Whether a footprint joins the nets of these two pieces with its own copper, right here: a net tie, a jumper that is made closed.
+    pub(crate) fn is_joined(&self, one: &Piece, other: &Piece, at: Point) -> bool {
+        self.ties.iter().any(|tie| tie.joins(one, other, at, &self.layout))
+    }
+
+    /// Whether the footprint of this copper is there to join these nets.
+    pub(crate) fn is_tie(&self, piece: &Piece, nets: &BTreeSet<NetId>) -> bool {
+        self.ties.iter().any(|tie| tie.is_for(piece, nets, &self.layout))
     }
 
     pub fn tracks(&self) -> &[Track] {

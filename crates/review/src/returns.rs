@@ -18,6 +18,8 @@ const EDGE: f64 = 1.5e-9;
 const CLOCK: f64 = 10e6;
 /// So far apart, in decibels, two measurements of one board are.
 const ROOM: f64 = 6.0;
+/// Decibels by which an estimate of radiation from a drawing is wrong at best.
+const DOUBT: f64 = 10.0;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     grounds(numbers, out);
@@ -148,8 +150,8 @@ fn gap_remark(found: &[(f64, Option<f64>, Place)]) -> Remark {
                 over.abs(),
                 if over > 0.0 { "above" } else { "below" }
             );
-            // within what two measurements differ nobody can say more
-            let verdict = if over > ROOM { Verdict::Worth } else { Verdict::Minor };
+            // within what the estimate and two measurements differ nobody can say more; what the running board radiates is another remark
+            let verdict = if over > ROOM + DOUBT { Verdict::Worth } else { Verdict::Minor };
             (verdict, format!("Clock lines over gaps in the ground: {clocks}"), why)
         }
         Some(over) => {
@@ -173,7 +175,11 @@ fn gap_remark(found: &[(f64, Option<f64>, Place)]) -> Remark {
         )
         .places(found.iter().take(count).map(|own| own.2.clone()).collect());
     if let Some(over) = worst.filter(|over| over.is_finite()) {
-        remark = remark.found("field against the limit", over, "dB").counts("two measurements differ by up to", ROOM, "dB");
+        remark = remark.found("field against the limit", over, "dB").counts(
+            "matters from, as this is no more than an estimate",
+            ROOM + DOUBT,
+            "dB",
+        );
     }
     if verdict <= Verdict::Minor {
         remark = remark.improve(

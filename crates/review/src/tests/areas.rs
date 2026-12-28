@@ -94,6 +94,12 @@ fn sockets_without_protection() {
     assert_eq!((found, lines), (Verdict::Minor, 2));
     let guarded = open.clone() + &part("D1", "Package:SOT-23-6", "USBLC6-2SC6", 10.0);
     assert_eq!(verdict(&guarded, "static-discharge"), Some(Verdict::Fine));
+    // the resistors in series at the USB pins of an RP2040 hold nothing back
+    let through = part("J1", "Connector_USB:USB_C_Receptacle", "USB", 5.0)
+        + &chip("R1", "R:R_0402", (12.0, 12.0), 1.0, ["A", "B"])
+        + &part("U1", "Package:SOIC", "MCU", 20.0).replace("(net 2 \"A\")", "(net 0 \"\")");
+    let through = through.replacen("(net 3 \"B\")", "(net 0 \"\")", 1);
+    assert_eq!(of(&see(&through), "static-discharge").map(|(verdict, _, _, lines)| (verdict, lines)), Some((Verdict::Minor, 1)));
     let inside = open.replace("Connector_USB:USB_C_Receptacle", "Connector_PinHeader:PinHeader").replace("\"USB\"", "\"\"");
     assert_eq!(verdict(&inside, "static-discharge"), None, "a header is not touched with a cable");
 }

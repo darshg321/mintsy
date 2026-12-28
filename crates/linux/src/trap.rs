@@ -20,7 +20,7 @@ const _: () = assert!(size_of::<libc::seccomp_notif>() == 0x50 && size_of::<libc
 /// Offsets in `struct seccomp_data`.
 const NUMBER: u32 = 0;
 const MACHINE: u32 = 4;
-/// The low half of the second argument, on a little-endian machine.
+/// The low half of the second argument, on a little-endian machine: the request of `ioctl`, and what `epoll_ctl` shall do.
 const REQUEST: u32 = 24;
 
 /// A call that waits for its answer.
@@ -42,8 +42,8 @@ pub enum Answer {
     Proceed,
 }
 
-/// The program for the kernel that picks the calls out: `sleeps` or not, and for `ioctl` all requests of the group
-/// (second lowest byte) `group`, and these.
+/// The program for the kernel that picks the calls out: sleeping, files that shall be watched with `epoll`, and for `ioctl` all
+/// requests of the group (second lowest byte) `group`, and these.
 pub(crate) fn filter(group: u8, requests: &[u32]) -> Vec<libc::sock_filter> {
     let load = |offset| statement(libc::BPF_LD | libc::BPF_W | libc::BPF_ABS, offset);
     let answer = |what| statement(libc::BPF_RET | libc::BPF_K, what);
@@ -54,6 +54,9 @@ pub(crate) fn filter(group: u8, requests: &[u32]) -> Vec<libc::sock_filter> {
     for sleep in [libc::SYS_nanosleep, libc::SYS_clock_nanosleep] {
         code.extend([when(sleep as u32), notify()]);
     }
+    let adds = [load(REQUEST), when(libc::EPOLL_CTL_ADD as u32), notify(), allow()];
+    code.extend([when(libc::SYS_epoll_ctl as u32), jump(1), jump(adds.len() as u32)]);
+    code.extend(adds);
     code.extend([when(libc::SYS_ioctl as u32), jump(1), allow(), load(REQUEST)]);
     for request in requests {
         code.extend([when(*request), notify()]);

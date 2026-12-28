@@ -107,6 +107,19 @@ holds what a family has in common. A unit whose kind of registers has no model i
 - Timer-paced DMA to GPIO BSRR (bitbang DShot) is one `Wave`, not one event per edge; timer-paced DMA from
   GPIO IDR (telemetry capture) uses `fabric.sample`.
 
+### The RP2040: two cores and state machines that never rest
+
+Programs for this chip keep both cores and the PIO busy all the time, most of it with waiting. What changes nothing is not executed; the result is the
+same to the nanosecond, which `chip_tests.rs` and `pio_tests.rs` compare with a chip that has no shortcuts.
+
+- **A state machine** whose loop comes back to the same registers without an effect is `Parked`: it has no events until pins, flags, its FIFOs, a pin
+  that it writes to or a register changes. Then `Pio::rouse` brings it to where it would be. A counter in such a loop only counts on.
+- **A core** in a loop of up to 1000 instructions is watched (`cortexm/src/idle.rs`). A round may use the bus if `Bus::came_round` says that it left it as it was:
+  a lock taken and given back, a division, the same word into a FIFO that a state machine takes out again (`rounds.rs`).
+- **Two busy cores** keep the order of time on the bus, and only there. The core on the bench runs on in its memory until it needs the bus
+  (`Bus::held_from`, `Stop::Held`), at most 100 cycles ahead, or the cores would take turns with every access.
+- An event belongs into the calendar (`Soc::set_due`) only if somebody hears it: a PWM whose pads show the average has none.
+
 ### Crate `otg` (USB owner)
 
 The USB controller of Synopsys that the STM32F405 (`OTG_FS`) and the ESP32-S3 (USB OTG) share: registers (`device.rs`) and bus (`wire.rs`);
@@ -615,7 +628,8 @@ other programs notice:
    disks do not exist for it. Without namespaces `exec` refuses to start rather than run without this.
 2. A seccomp filter hands us the system calls that files cannot answer: the USB requests of `/dev/bus/usb` (`exec/usbfs.rs`),
    and speed, modem lines, breaks and draining of serial ports (`exec/tty.rs`). A serial port is a pseudo terminal, a USB
-   device a pipe that polls as ready when a transfer is over. Everything else goes to the kernel as always.
+   device a pipe that polls as ready when a transfer is over. The program gets this pipe with its first request, or when it gives the file
+   to `epoll`, which refuses what cannot be waited for (nusb and everything on tokio or libuv does so). Everything else goes to the kernel as always.
 3. Sleeping comes to us as well, and lasts until that much time has passed on the board.
 
 The other way would have been a libusb of our own, loaded into the program. It would serve only programs that load libusb at
@@ -964,6 +978,18 @@ limit, fine.
 
 The review is a command (`review`, with `--maker`), a tab in the app with marks on the board, and a report as one page. It says what it cannot judge.
 
+**What the verdict rests on.** "Do not order it like this" stands only for what the maker refuses or what will not work, and never for a rough number. Every limit in `library/makers` says what the maker does beyond it
+(`beyond`: refused, asks, poor, chosen in the order), with his words where a page has them. "Ready to order" needs that all currents of the chips are known; else it is "No fault found, but not all could be judged". A review of some areas gives no
+verdict on the board, only what it looked at; a fault found there still stops the order.
+
+**Currents that nobody knows** (`currents.rs`). A chip's current is stated by somebody (`--amps "U2=4"`, a field in the tab; the project keeps it in `currents.toml`), measured in the run, or a figure of its entry (`run_ma`, `peak_ma`,
+`supply_amps`); kinds of chips that take milliamperes (logic, memories, sensors) count with 5 mA. Every other one is not known, and so is what regulators, coils and beads pass on to it. Nothing good is said about such a supply: heat, lost voltage, dips
+and spare capacitors stand under "not judged", with the parts and with what the drawn copper carries to each until it is 20 °C warmer or takes 2 % of the voltage, so that a person can answer at once. Faults that known currents already make are said all the same, and
+so is a supply without any capacitor.
+
+**What the run answers.** With programs and the copper in the circuit (`Fabric::copper_run()`), inputs that took a false edge, dips and the field replace the estimates, but only for lines on which something was sent. Radiation from
+the drawing alone is at most a minor remark: the estimate is wrong by ten decibels at best.
+
 ### The crate `physics`, as built
 
 It depends on `kicad` (`Layout`) and nothing else, knows no part numbers and gives no advice. Positions are in millimetres and say so in their names, results are in SI units. Every result for people is a `Value`:
@@ -1009,7 +1035,8 @@ fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cach
 - **An input** switches in the middle between its two limits with 0.2 V of hysteresis and does not see pulses under 1 ns (`copper::Input`). That is a usual chip, not the worst one of the data sheet.
 - **Transfers in one piece** (`transfer.rs`). For each kind (pins, clock, mode, data lines) the clock is played through the wires once. The result says which bit is on the wire at each clock that the chip sees, and which of the
   chip's bits the master takes. If that is not one for one, bytes are put together from it: a clock that rings gives the chip a byte for every eight clocks it sees. UART characters and I2C bytes: ones (or zeros)
-  that come later than the middle of a bit are lost. Clocks that run by themselves arrive with the number of periods that a listener sees.
+  that come later than the middle of a bit are lost. What was worked out is kept under all that it
+  depends on, how strongly the pins drive and who pulls among it: many a program clocks a chip before its pins are set up. Clocks that run by themselves arrive with the number of periods that a listener sees.
 - **Supplies** (`rails.rs`). A supply net is a linear network of regulator, capacitors as mounted, copper, and chips with their die. It is on top of the solver, which has the voltages at rest. When a chip takes another current
   it is advanced, and if no chip can come near its limit that was all. Otherwise the dip is shown to `rail_ok` (power on or off), `Fabric::volts` and `Fabric::lowest_volts` (for processors, which look at their supply every half millisecond), at the
   moment it is deepest and until it is over; never to the solver. A chip's current changes within 0.1 µs. `Fabric::volts_now` is what a converter samples: with every dip and the ripple of switching regulators.
@@ -1031,6 +1058,7 @@ What a pin is like is asked from the entry first; usual values with their source
 
 | Figure | Meaning | Without it |
 |---|---|---|
+| `peak_ma` | what a processor takes from its supply at full work, its radio included; the review asks for it | the current counts as not known |
 | `pin_pf` | capacitance of an input | 5 pF, plug-ins 12 pF with their wire |
 | `rise_ns` | an output's edge from 0 to 100 % without load | processors 3 ns, chips with a clock limit 0.15 of its period, at most 10 ns, logic 0.6 ns |
 | `setup_ns`, `valid_ns` | data before the clock, clock to output of a bus | 0.2 and 0.35 of the shortest period |

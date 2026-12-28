@@ -1,8 +1,8 @@
 //! The state machines of a PIO block, exact to the cycle: chapter 3 of the datasheet.
 //!
 //! A machine is only looked at in the cycles in which it executes something. One that waits, for a pin, a flag or its FIFOs,
-//! is not looked at until that changes, and then in the first cycle of its divided clock from there on. Registers are in
-//! `pio_bus.rs`. Not simulated: `OUT_STICKY`, which only matters when several machines fight over a pin.
+//! is not looked at until that changes, and then in the first cycle of its divided clock from there on. The same holds for one in a
+//! loop whose rounds are all alike (`Parked`). Registers are in `pio_bus.rs`. Not simulated: `OUT_STICKY`, which only matters when several machines fight over a pin.
 use crate::gpio::Past;
 use crate::time::NEVER;
 use cortexm::Cycles;
@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 pub(crate) const MACHINES: usize = 4;
 /// From an output of a machine back to its own input, with the synchronisers and without (3.5.6.1). All of it is counted at the input.
-const SYNC: Cycles = 4;
+pub(crate) const SYNC: Cycles = 4;
 const BYPASSED: Cycles = 2;
 
 // SMx_EXECCTRL
@@ -67,12 +67,36 @@ pub(crate) struct Machine {
     fraction: u32,
     /// Ticks since it was switched on, for the length of loops.
     ticks: u64,
+    /// The start of a round of its loop that later ones are compared with, how many came since, and after how many another one is taken.
+    round: Option<Round>,
+    laps: u32,
+    patience: u32,
+    /// Pins that it wrote to since then, whether that changed them or not.
+    written: u32,
+    /// X or Y went somewhere since then where more of them than a comparison counts.
+    exposed: bool,
+    parked: Option<Parked>,
 }
+
+/// Until something happens that it can notice, or a counter runs out, this machine goes round and round without an effect. Its registers
+/// are those at the start of the first of these rounds; `Pio::rouse` works out where it really is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Parked {
+    /// Length of a round.
+    ticks: u64,
+    /// What X and Y lose in each.
+    counts: [u32; 2],
+    rounds: u64,
+}
+/// Rounds until another one is taken to compare with, at most.
+const PATIENCE: u32 = 64;
 
 /// A machine that has just jumped back. If it comes there again and nothing but its counters has moved, it goes on like
 /// that until one of them runs out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Round {
+    /// Its first cycle. The inputs were at rest from there on, or it does not count.
+    at: Cycles,
     pc: u32,
     isr: (u32, u32),
     osr: (u32, u32),
@@ -83,8 +107,8 @@ struct Round {
 
 impl Round {
     fn of(machine: &Machine) -> Self {
-        let Machine { pc, x, y, ticks, .. } = *machine;
-        Self { pc, isr: (machine.isr, machine.isr_count), osr: (machine.osr, machine.osr_count), x, y, ticks }
+        let Machine { pc, x, y, ticks, next: at, .. } = *machine;
+        Self { at, pc, isr: (machine.isr, machine.isr_count), osr: (machine.osr, machine.osr_count), x, y, ticks }
     }
     /// How many rounds in a row do the same as the one from `self` to `now`: every jump goes the same way.
     fn repeats(&self, now: &Self) -> u64 {
@@ -141,6 +165,12 @@ impl Machine {
             tick: 0,
             fraction: 0,
             ticks: 0,
+            round: None,
+            laps: 0,
+            patience: 1,
+            written: 0,
+            exposed: false,
+            parked: None,
         }
     }
 
@@ -261,6 +291,9 @@ pub(crate) struct Pio {
     pub debug: u32,
     pub enable: [u32; 2],
     pub force: [u32; 2],
+    /// Go through every round of every loop.
+    #[cfg(test)]
+    plain: bool,
 }
 
 /// One machine at work in one cycle.
@@ -274,6 +307,9 @@ struct Cycle<'a> {
     out: &'a mut u32,
     oe: &'a mut u32,
     debug: &'a mut u32,
+    /// Pins that it writes to.
+    written: u32,
+    exposed: bool,
 }
 
 /// What came of a cycle, and flags that go up and down at its end.
@@ -292,11 +328,12 @@ enum Done {
 }
 
 /// Bits of `count` pins from `base` on, wrapping around at 32.
-fn place(word: &mut u32, base: u32, count: u32, value: u32) -> bool {
+fn place(word: &mut u32, written: &mut u32, base: u32, count: u32, value: u32) -> bool {
     if count == 0 {
         return false;
     }
     let mask = (u32::MAX >> (32 - count.min(32))).rotate_left(base);
+    *written |= mask;
     let new = *word & !mask | value.rotate_left(base) & mask;
     std::mem::replace(word, new) != new
 }
@@ -331,7 +368,7 @@ impl Machine {
                 let count = side_bits - u32::from(optional);
                 let value = (field >> (5 - side_bits)) & !(u32::from(optional) << count);
                 let target = if self.execctrl & SIDE_PINDIR != 0 { &mut *cycle.oe } else { &mut *cycle.out };
-                cycle.change.effects.pins |= place(target, (self.pinctrl >> 10) & 31, count, value);
+                cycle.change.effects.pins |= place(target, &mut cycle.written, (self.pinctrl >> 10) & 31, count, value);
             }
         }
         match done {
@@ -444,12 +481,16 @@ impl Machine {
                         *cycle.debug |= 1 << (24 + cycle.index); // TXSTALL
                         return Done::Wait(Stall::Transmit);
                     }
-                    None => self.osr = self.x,
+                    None => {
+                        self.osr = self.x;
+                        cycle.exposed = true;
+                    }
                 }
                 self.osr_count = 0;
                 Done::Next
             }
             5 => {
+                cycle.exposed |= matches!(word & 7, 1 | 2);
                 let value = match word & 7 {
                     0 => cycle.inputs.rotate_right((self.pinctrl >> 15) & 31),
                     1 => self.x,
@@ -492,10 +533,10 @@ impl Machine {
                 let value = word & 31;
                 let (base, count) = ((self.pinctrl >> 5) & 31, (self.pinctrl >> 26) & 7);
                 match (word >> 5) & 7 {
-                    0 => cycle.change.effects.pins |= place(cycle.out, base, count, value),
+                    0 => cycle.change.effects.pins |= place(cycle.out, &mut cycle.written, base, count, value),
                     1 => self.x = value,
                     2 => self.y = value,
-                    4 => cycle.change.effects.pins |= place(cycle.oe, base, count, value),
+                    4 => cycle.change.effects.pins |= place(cycle.oe, &mut cycle.written, base, count, value),
                     _ => {}
                 }
                 Done::Next
@@ -510,11 +551,12 @@ impl Machine {
             return;
         }
         let target = if directions { &mut *cycle.oe } else { &mut *cycle.out };
-        cycle.change.effects.pins |= place(target, self.pinctrl & 31, (self.pinctrl >> 20) & 63, value);
+        cycle.change.effects.pins |= place(target, &mut cycle.written, self.pinctrl & 31, (self.pinctrl >> 20) & 63, value);
     }
 
     fn shift_in(&mut self, word: u32, count: u32, first: bool, cycle: &mut Cycle) -> Done {
         if first {
+            cycle.exposed |= matches!((word >> 5) & 7, 1 | 2);
             let value = match (word >> 5) & 7 {
                 0 => cycle.inputs.rotate_right((self.pinctrl >> 15) & 31),
                 1 => self.x,
@@ -583,40 +625,49 @@ impl Machine {
         Done::Next
     }
 
-    /// The machine came round since `before`. Go through all rounds that are like this one and end before `limit`.
-    fn repeat(&mut self, before: &Round, limit: Cycles) {
-        let now = Round::of(self);
-        let rounds = before.repeats(&now);
-        if rounds == 0 {
-            return;
-        }
-        let ticks = now.ticks - before.ticks;
-        let room = (limit.saturating_sub(self.next) << 8) / (ticks * self.divisor()).max(1);
-        let rounds = rounds.min(room.saturating_sub(1));
-        self.x = self.x.wrapping_sub(before.x.wrapping_sub(now.x).wrapping_mul(rounds as u32));
-        self.y = self.y.wrapping_sub(before.y.wrapping_sub(now.y).wrapping_mul(rounds as u32));
-        self.advance(rounds * ticks);
-        self.next = self.tick;
-    }
+    // ---- loops -------------------------------------------------------------------------------------------------------------------------
 
-    /// In a loop of one instruction, `label: jmp x-- label`, as delays are written: go through all rounds before `horizon` in one
-    /// step. Called after the first.
-    fn spin(&mut self, memory: &[u16; 32], horizon: Cycles) {
-        let word = u32::from(memory[(self.pc & 31) as usize]);
-        let divisor = self.divisor();
-        // JMP X-- or Y--, to itself, without a side-set that would change anything after the first round
-        if self.forced.is_some() || !matches!((word >> 5) & 0x707, 0x002 | 0x004) || word & 31 != self.pc {
+    /// Whatever it does from now on may differ from the rounds before.
+    fn forget_rounds(&mut self) {
+        (self.round, self.laps, self.patience) = (None, 0, 1);
+        (self.written, self.exposed) = (0, false);
+    }
+    /// It has just jumped back. If the round behind it was like one before, all that follow are too, and nobody has to look at them.
+    /// `settled`: from there on its inputs were at rest.
+    fn came_round(&mut self, settled: Cycles) {
+        let now = Round::of(self);
+        let before = self.round.filter(|round| round.pc == now.pc && round.at >= settled);
+        let counts = |before: &Round| (before.x, before.y) != (now.x, now.y);
+        let rounds = before.filter(|before| !self.exposed || !counts(before)).map_or(0, |before| before.repeats(&now));
+        if let Some(before) = before.filter(|_| rounds > 1) {
+            let ticks = now.ticks - before.ticks;
+            // further ahead than anybody looks, and no numbers that are too big
+            let rounds = rounds.min((1 << 56) / (ticks * self.divisor()));
+            self.parked = Some(Parked { ticks, counts: [before.x.wrapping_sub(now.x), before.y.wrapping_sub(now.y)], rounds });
+            self.next = if now.x == before.x && now.y == before.y { NEVER } else { self.tick_after(rounds * ticks) };
             return;
         }
-        let counter = if (word >> 5) & 7 == 2 { &mut self.x } else { &mut self.y };
-        let ticks = u64::from((word >> 8) & (0x1F >> (self.pinctrl >> 29))) + 1;
-        let room = (horizon.saturating_sub(self.next) << 8) / (ticks * divisor);
-        let rounds = u64::from(*counter).min(room.saturating_sub(1));
-        if rounds > 1 {
-            *counter -= rounds as u32;
-            self.advance(rounds * ticks);
-            self.next = self.tick;
+        self.laps += 1;
+        if before.is_none() || self.laps >= self.patience {
+            // a loop with others inside comes back to the same state less often than it jumps back
+            (self.round, self.laps, self.patience) = (Some(now), 0, (self.patience * 2).min(PATIENCE));
+            (self.written, self.exposed) = (0, false);
         }
+    }
+    /// The cycle in which the clock has ticked so many times more.
+    fn tick_after(&self, ticks: u64) -> Cycles {
+        self.tick + ((u64::from(self.fraction) + ticks * self.divisor()) >> 8)
+    }
+    /// All rounds that are over, or have begun, by the end of this cycle become true. What is left of the last one has to be run.
+    fn leave_loop(&mut self, now: Cycles) {
+        let Some(Parked { ticks, counts, rounds }) = self.parked.take() else { return };
+        let passed = (((now + 1).saturating_sub(self.tick)) << 8).saturating_sub(1 + u64::from(self.fraction)) / self.divisor();
+        let done = (passed / ticks).min(rounds);
+        self.x = self.x.wrapping_sub(counts[0].wrapping_mul(done as u32));
+        self.y = self.y.wrapping_sub(counts[1].wrapping_mul(done as u32));
+        self.advance(done * ticks);
+        self.next = self.tick;
+        self.forget_rounds();
     }
 }
 
@@ -625,7 +676,84 @@ fn is_exec(word: u32) -> bool {
     word >> 13 == 3 && (word >> 5) & 7 == 7 || word >> 13 == 5 && (word >> 5) & 7 == 4
 }
 
+/// Where a machine is, counted from a certain cycle.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Beat {
+    parked: Option<Parked>,
+    registers: [u32; 7],
+    forced: Option<u16>,
+    stall: Option<Stall>,
+    /// Its clock as it is, and since the last tick in 1/256 of a cycle; that only counts within a tick.
+    clock: (Cycles, u32),
+    phase: u64,
+    /// Until its next instruction.
+    next: Cycles,
+    transmit: ([u32; 8], usize),
+    received: usize,
+}
+impl Beat {
+    fn of(machine: &Machine, now: Cycles) -> Self {
+        let mut transmit = [0; 8];
+        for (place, word) in transmit.iter_mut().zip(&machine.tx) {
+            *place = *word;
+        }
+        let Machine { pc, x, y, isr, osr, isr_count, osr_count, forced, stall, parked, tick, fraction, next, .. } = *machine;
+        // the clock may be ahead of the core that asks
+        let since = (now + (1 << 40)).wrapping_sub(tick).wrapping_mul(256).wrapping_sub(fraction.into());
+        Self {
+            parked,
+            registers: [pc, x, y, isr, osr, isr_count, osr_count],
+            forced,
+            stall,
+            clock: (tick, fraction),
+            phase: since % machine.divisor(),
+            next: if next == NEVER { NEVER } else { next.wrapping_sub(now) },
+            transmit: (transmit, machine.tx.len()),
+            received: machine.rx.len(),
+        }
+    }
+    fn is_like(&self, now: &Self) -> bool {
+        if self.next == NEVER && self.clock == now.clock {
+            // nothing has happened to it: it stands or goes round where it was
+            Self { phase: now.phase, ..*self } == *now
+        } else {
+            // for all others the time counts from the beginning of the round
+            self.parked.is_none() && Self { clock: now.clock, ..*self } == *now
+        }
+    }
+}
+/// A block at one moment, to find out whether it does the same again and again.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Rhythm {
+    machines: [Beat; MACHINES],
+    pins: (u32, u32),
+    flags: u8,
+    debug: u32,
+}
+
 impl Pio {
+    #[cfg(test)]
+    pub fn set_plain(&mut self, plain: bool) {
+        self.plain = plain;
+    }
+    pub fn rhythm(&self, now: Cycles) -> Rhythm {
+        let machines = self.machines.each_ref().map(|machine| Beat::of(machine, now));
+        Rhythm { machines, pins: (self.out, self.oe), flags: self.flags, debug: self.debug }
+    }
+    /// Everything is as it was then, but later.
+    pub fn goes_on_like(&self, before: &Rhythm, now: Cycles) -> bool {
+        let rhythm = self.rhythm(now);
+        (rhythm.pins, rhythm.flags, rhythm.debug) == (before.pins, before.flags, before.debug)
+            && before.machines.iter().zip(&rhythm.machines).all(|(before, now)| before.is_like(now))
+    }
+    /// What went on in the rhythm of somebody outside goes on in it for so long.
+    pub fn pass(&mut self, cycles: Cycles) {
+        for machine in self.machines.iter_mut().filter(|machine| machine.parked.is_none() && machine.next != NEVER) {
+            machine.next += cycles;
+            machine.tick += cycles;
+        }
+    }
+
     /// A machine that stands still raises its flag in every cycle, so clearing it does not last. Programs wait for the end of what they
     /// have sent in this way.
     pub fn still_stalled(&mut self) {
@@ -649,6 +777,8 @@ impl Pio {
             debug: 0,
             enable: [0; 2],
             force: [0; 2],
+            #[cfg(test)]
+            plain: false,
         }
     }
 
@@ -669,8 +799,8 @@ impl Pio {
     }
 
     /// Runs up to `horizon`, before which nobody outside looks, or to the first cycle with an effect that somebody has to hear
-    /// of. `Err` is when the block goes on by itself if there was none.
-    pub fn run(&mut self, horizon: Cycles, past: &Past) -> Result<(Cycles, Effects), Cycles> {
+    /// of: one on the pins, or one of `heard`. `Err` is when the block goes on by itself if there was none.
+    pub fn run(&mut self, horizon: Cycles, heard: Effects, past: &Past) -> Result<(Cycles, Effects), Cycles> {
         loop {
             // who is next, and until when it has the block for itself
             let (mut first, mut at, mut second) = (0, NEVER, NEVER);
@@ -681,29 +811,33 @@ impl Pio {
                     second = second.min(machine.next);
                 }
             }
-            if at > horizon {
+            if at > horizon || at == NEVER {
                 return Err(at);
             }
             let mut change = Change::default();
+            let mut rest = 0;
             if second > at {
                 at = self.run_alone(first, horizon.min(second - 1), past, &mut change);
-            } else {
+                // what it did to the pins may bring another one back in this same cycle, see `pins_moved`
+                rest = if change.effects.pins { first + 1 } else { MACHINES };
+            }
+            if rest < MACHINES {
                 let inputs = self.inputs(at, past);
-                for index in 0..MACHINES {
+                for index in rest..MACHINES {
                     if self.machines[index].next == at {
-                        self.step(index, at, horizon, inputs, &mut change);
+                        self.step(index, at, inputs, past, &mut change);
                     }
                 }
             }
             if change.raise | change.lower != 0 {
                 let flags = self.flags & !change.lower | change.raise;
                 if flags != self.flags {
-                    self.flags = flags;
+                    self.set_flags(flags, at, past);
                     change.effects.flags = true;
-                    self.flags_changed(at + 1);
                 }
             }
-            if change.effects != Effects::default() {
+            let Effects { pins, fifos, flags } = change.effects;
+            if pins || fifos && heard.fifos || flags && heard.flags {
                 return Ok((at, change.effects));
             }
         }
@@ -711,25 +845,15 @@ impl Pio {
 
     /// One machine while the others wait. Ends at `limit`, or with a change. Returns the cycle of its last instruction.
     fn run_alone(&mut self, index: usize, limit: Cycles, past: &Past, change: &mut Change) -> Cycles {
-        // from here on the inputs stay the same for all we know
         let settled = past.changed().saturating_add(SYNC);
         let mut at = self.machines[index].next;
         let mut inputs = self.inputs(at, past);
-        let mut round: Option<Round> = None;
         loop {
-            let place = self.machines[index].pc;
-            self.step(index, at, limit, inputs, change);
-            let machine = &mut self.machines[index];
-            if machine.next > limit || *change != Change::default() {
+            self.step(index, at, inputs, past, change);
+            let next = self.machines[index].next;
+            if next > limit || *change != Change::default() {
                 return at;
             }
-            if machine.pc < place && machine.forced.is_none() && at >= settled {
-                if let Some(before) = round {
-                    machine.repeat(&before, limit);
-                }
-                round = Some(Round::of(machine));
-            }
-            let next = machine.next;
             if at < settled {
                 inputs = self.inputs(next, past);
             }
@@ -744,32 +868,105 @@ impl Pio {
     }
 
     #[inline]
-    fn step(&mut self, index: usize, at: Cycles, horizon: Cycles, inputs: u32, change: &mut Change) {
+    fn step(&mut self, index: usize, at: Cycles, inputs: u32, past: &Past, change: &mut Change) {
         let machine = &mut self.machines[index];
-        let mut cycle =
-            Cycle { at, index, inputs, flags: self.flags, change, out: &mut self.out, oe: &mut self.oe, debug: &mut self.debug };
-        let place = machine.pc;
+        if machine.parked.is_some() {
+            machine.leave_loop(at);
+        }
+        let mut own = Change::default();
+        let mut cycle = Cycle {
+            at,
+            index,
+            inputs,
+            flags: self.flags,
+            change: &mut own,
+            out: &mut self.out,
+            oe: &mut self.oe,
+            debug: &mut self.debug,
+            written: 0,
+            exposed: false,
+        };
+        let (place, before) = (machine.pc, (*cycle.out, *cycle.oe));
         machine.step(&self.memory, &mut cycle);
-        match machine.stall {
+        machine.written |= cycle.written;
+        machine.exposed |= cycle.exposed;
+        if machine.stall == Some(Stall::Transmit)
+            && machine.shiftctrl & AUTOPULL != 0
+            && machine.osr_count < machine.pull_threshold()
+        {
             // the OSR was filled in this cycle, and the OUT goes on in the next
-            Some(Stall::Transmit) if machine.shiftctrl & AUTOPULL != 0 && machine.osr_count < machine.pull_threshold() => {
-                machine.advance(1);
-                machine.next = machine.tick;
+            machine.advance(1);
+            machine.next = machine.tick;
+        }
+        if own == Change::default() {
+            let jumped = machine.stall.is_none() && machine.pc <= place && machine.next != NEVER && machine.forced.is_none();
+            #[cfg(test)]
+            let jumped = jumped && !self.plain;
+            if jumped {
+                // from here on the inputs stay the same for all we know
+                machine.came_round(past.changed().saturating_add(SYNC));
             }
-            None if machine.pc == place && machine.next != NEVER => machine.spin(&self.memory, horizon),
-            _ => {}
+            return;
+        }
+        machine.forget_rounds();
+        let Effects { pins, fifos, flags } = own.effects;
+        change.effects = Effects {
+            pins: change.effects.pins | pins,
+            fifos: change.effects.fifos | fifos,
+            flags: change.effects.flags | flags,
+        };
+        change.raise |= own.raise;
+        change.lower |= own.lower;
+        if pins {
+            self.pins_moved(index, before, at, past);
+        }
+    }
+    /// Others may write to the same pins again and again, and until now that changed nothing. In one cycle the last machine wins.
+    fn pins_moved(&mut self, by: usize, before: (u32, u32), now: Cycles, past: &Past) {
+        let after = (self.out, self.oe);
+        let moved = (after.0 ^ before.0) | (after.1 ^ before.1);
+        (self.out, self.oe) = before;
+        for index in 0..MACHINES {
+            if index != by && self.machines[index].written & moved != 0 {
+                self.rouse(index, if index < by { now } else { now - 1 }, past);
+            }
+        }
+        (self.out, self.oe) = after;
+    }
+
+    /// Something that a machine in a loop may notice is about to change: brings it to where it is after this cycle, as it saw things until
+    /// now.
+    fn rouse(&mut self, index: usize, now: Cycles, past: &Past) {
+        if self.machines[index].parked.is_some() {
+            self.machines[index].leave_loop(now);
+            let mut nothing = Change::default();
+            while self.machines[index].next <= now {
+                let at = self.machines[index].next;
+                self.step(index, at, self.inputs(at, past), past, &mut nothing);
+            }
+            debug_assert_eq!(nothing.effects, Effects::default());
+        }
+        self.machines[index].forget_rounds();
+    }
+    pub fn rouse_all(&mut self, now: Cycles, past: &Past) {
+        for index in 0..MACHINES {
+            self.rouse(index, now, past);
         }
     }
 
-    /// Machines that wait for a flag look again.
-    pub fn flags_changed(&mut self, from: Cycles) {
+    /// The interrupt flags are others after this cycle. Machines that wait for one look again.
+    pub fn set_flags(&mut self, flags: u8, now: Cycles, past: &Past) {
+        self.rouse_all(now, past);
+        self.flags = flags;
         for machine in &mut self.machines {
             if matches!(machine.stall, Some(Stall::Flag | Stall::FlagClear)) {
-                machine.wake(from);
+                machine.wake(now + 1);
             }
         }
     }
-    pub fn inputs_changed(&mut self, changed: u32, now: Cycles) {
+    /// `past` has the new inputs already.
+    pub fn inputs_changed(&mut self, changed: u32, now: Cycles, past: &Past) {
+        self.rouse_all(now, past);
         for machine in &mut self.machines {
             if machine.stall == Some(Stall::Pins) {
                 machine.wake(now + if changed & self.bypass != 0 { BYPASSED } else { SYNC });
@@ -778,7 +975,8 @@ impl Pio {
     }
 
     /// Somebody writes to a transmit FIFO. False if it is full.
-    pub fn send(&mut self, index: usize, value: u32, now: Cycles) -> bool {
+    pub fn send(&mut self, index: usize, value: u32, now: Cycles, past: &Past) -> bool {
+        self.rouse(index, now, past);
         let machine = &mut self.machines[index];
         if machine.tx.len() >= machine.tx_room() {
             self.debug |= 1 << (16 + index); // TXOVER
@@ -796,7 +994,8 @@ impl Pio {
         }
         true
     }
-    pub fn receive(&mut self, index: usize, now: Cycles) -> u32 {
+    pub fn receive(&mut self, index: usize, now: Cycles, past: &Past) -> u32 {
+        self.rouse(index, now, past);
         let machine = &mut self.machines[index];
         let value = machine.rx.pop_front();
         if value.is_none() {

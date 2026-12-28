@@ -5,7 +5,7 @@ use crate::matter::MM;
 use crate::method::Method;
 use crate::value::{Unit, Value};
 use crate::wiring::barrel;
-use kicad::layout::NetId;
+use kicad::layout::{NetId, Point};
 use serde::Serialize;
 
 /// A stretch of a track with the same surroundings, or a barrel of a via.
@@ -69,8 +69,14 @@ impl Lines<'_> {
             return None;
         }
         let (mut parts, mut at) = (Vec::new(), goal);
+        // pads and vias are points of the graph, but the current crosses their copper
+        let (mut crossed_mm, mut last) = (0.0, None::<Point>);
         while let Some(index) = best[at].1 {
             let piece = &graph.pieces[index];
+            let [near, far] =
+                self.ends(piece.kind, if piece.b == at { [piece.to_mm, piece.from_mm] } else { [piece.from_mm, piece.to_mm] });
+            crossed_mm += last.map_or(0.0, |last| last.distance(near));
+            last = Some(far);
             match piece.kind {
                 Kind::Via(via) => {
                     let wire = barrel(self.copper, via, piece.length_mm(), 0, 1);
@@ -103,8 +109,36 @@ impl Lines<'_> {
         // the permittivity is the same unknown everywhere: these errors do not average out
         let sum = |pick: fn(&Value) -> f64| parts.iter().map(|part| pick(&part.delay)).sum::<f64>();
         let delay = Value::between(sum(|v| v.value), sum(|v| v.low), sum(|v| v.high), Unit::Second, Method::FieldSolver);
+        let along_mm = best[goal].0;
+        let delay = if along_mm > 0.0 { delay.times(1.0 + crossed_mm / along_mm, Unit::Second) } else { delay };
         let vias = parts.iter().filter(|part| matches!(part.kind, Kind::Via(_))).count();
-        Some(Way { net, length_mm: best[goal].0, vias, delay, parts })
+        Some(Way { net, length_mm: along_mm + crossed_mm, vias, delay, parts })
+    }
+
+    /// Where a stretch of a track begins and ends on the board. A via is in one place.
+    fn ends(&self, kind: Kind, along_mm: [f64; 2]) -> [Point; 2] {
+        let layout = self.copper.layout;
+        match kind {
+            Kind::Via(via) => [layout.vias[via].at; 2],
+            Kind::Track(track) => {
+                let points = layout.tracks[track].points();
+                along_mm.map(|mm| {
+                    let mut left = mm;
+                    for ends in points.windows(2) {
+                        let length = ends[0].distance(ends[1]);
+                        if left <= length && length > 0.0 {
+                            let share = left / length;
+                            return Point::new(
+                                ends[0].x + (ends[1].x - ends[0].x) * share,
+                                ends[0].y + (ends[1].y - ends[0].y) * share,
+                            );
+                        }
+                        left -= length;
+                    }
+                    points.last().copied().unwrap_or_default()
+                })
+            }
+        }
     }
 
     pub fn skew(&self, one: &Way, other: &Way) -> Skew {
@@ -132,6 +166,35 @@ mod tests {
     use super::*;
     use crate::copper::Copper;
     use kicad::layout::Layout;
+
+    /// Through a pad between two tracks the current goes as far as the pad is long.
+    #[test]
+    fn a_pad_on_the_way_counts() {
+        let pad = |name: &str, x: f64, wide: f64| {
+            format!(
+                r#"(footprint "P" (layer "F.Cu") (at {x} 0) (property "Reference" "{name}")
+                    (pad "1" smd rect (at 0 0) (size {wide} 0.4) (layers "F.Cu") (net 1 "P")))"#
+            )
+        };
+        let line = |a: f64, b: f64| format!(r#"(segment (start {a} 0) (end {b} 0) (width 0.2) (layer "F.Cu") (net 1))"#);
+        let with = |between: &str| {
+            let text = format!(
+                r#"(kicad_pcb (version 20241229) (general (thickness 1.6)) (layers (0 "F.Cu" signal) (2 "B.Cu" signal)) (net 0 "") (net 1 "P")
+                {}{}{}{}{between})"#,
+                pad("A", 0.0, 0.2),
+                pad("B", 20.0, 0.2),
+                line(0.0, 10.0),
+                line(10.0, 20.0)
+            );
+            let layout = Layout::parse(&text).unwrap();
+            let copper = Copper::new(&layout);
+            let way = Lines::new(&copper).way(0, 0, 1).or_else(|| Lines::new(&copper).way(1, 0, 1)).unwrap();
+            (way.length_mm, way.delay.value)
+        };
+        let (bare, through) = (with(""), with(&pad("C", 10.0, 2.0)));
+        assert!((bare.0 - 19.8).abs() < 0.11 && (through.0 - bare.0).abs() < 0.11, "{} and {} mm", bare.0, through.0);
+        assert!((through.1 / bare.1 - 1.0).abs() < 0.03);
+    }
 
     #[test]
     fn a_pair_with_a_detour() {

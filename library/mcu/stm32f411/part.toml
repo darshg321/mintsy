@@ -17,6 +17,7 @@ url = "https://www.st.com/resource/en/datasheet/stm32f411ce.pdf"
 sha256 = "d1a6c24c17fad99dc1cce858e91475d7c53ab1bc029e1c119bb3e60f0e92a64c"
 
 [rules]
+peak_ma = { value = 23.8, page = 71, source = "table on run mode, 100 MHz", quote = "100 20.4 21.8 22.1 22.8 23.8" }
 hclk_mhz = { value = 100, page = 63, source = "table 14, fHCLK" }
 apb1_mhz = { value = 50, page = 63, source = "table 14, fPCLK1" }
 apb2_mhz = { value = 100, page = 63, source = "table 14, fPCLK2" }

@@ -24,7 +24,9 @@ pub mod error {
 }
 /// System calls that a `Jail` can stop at, by number.
 pub mod call {
-    pub use libc::{SYS_clock_nanosleep as CLOCK_NANOSLEEP, SYS_ioctl as IOCTL, SYS_nanosleep as NANOSLEEP};
+    pub use libc::{
+        SYS_clock_nanosleep as CLOCK_NANOSLEEP, SYS_epoll_ctl as EPOLL_CTL, SYS_ioctl as IOCTL, SYS_nanosleep as NANOSLEEP,
+    };
 }
 
 use std::io;

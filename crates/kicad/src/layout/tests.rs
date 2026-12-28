@@ -85,6 +85,27 @@ fn everything_is_read_with_its_numbers() {
     assert_eq!((reference.what, reference.on, reference.text.as_str()), (TextKind::Reference, Sheet::Silk(0), "J1"));
 }
 
+/// A cutout with round corners as other programs export it: hundreds of lines of 7 µm, less than the gap that ends may have, and some of no
+/// length at all (the badge of MCH2022).
+#[test]
+fn edges_of_tiny_lines() {
+    let mut text = String::from("(kicad_pcb (version 20171130) (layers (0 F.Cu signal) (31 B.Cu signal)) ");
+    let point = |step: usize| {
+        let angle = step as f64 / 300.0 * std::f64::consts::TAU;
+        (5.0 + angle.cos() / 3.0, 5.0 + angle.sin() / 3.0)
+    };
+    // not in the order in which they meet
+    for step in (0..300).step_by(2).chain((1..300).step_by(2)) {
+        let ((a, b), (c, d)) = (point(step), point(step + 1));
+        text += &format!("(gr_line (start {a:.6} {b:.6}) (end {c:.6} {d:.6}) (layer Edge.Cuts) (width 0.1))");
+    }
+    text += "(gr_line (start 5.3 5.1) (end 5.3 5.1) (layer Edge.Cuts) (width 0.1)))";
+    let board = Layout::parse(&text).unwrap();
+    assert_eq!((board.outline.len(), board.nearly_closed, board.loose_edges.len()), (1, 0, 0));
+    let area = Shape::polygon(board.outline[0].clone(), 0.0).area();
+    assert!((area - std::f64::consts::PI / 9.0).abs() < 0.001, "{area}");
+}
+
 /// `KiCad` 5 wrote the centre, the start and the angle of an arc, and people leave small gaps.
 #[test]
 fn edges_with_old_arcs_and_small_gaps() {

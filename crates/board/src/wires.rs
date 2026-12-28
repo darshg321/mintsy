@@ -36,6 +36,8 @@ pub(crate) struct Wires {
     ways: Vec<Way>,
     /// Indices of `ways` for each signal.
     of: Vec<Vec<u32>>,
+    /// The strongest part that leads from each signal to somewhere else, and the count of `Solver::rewired` for which that is so.
+    leads: Vec<(u32, f32)>,
     late: Vec<Late>,
     pub transfers: Transfers,
     pub rails: Rails,
@@ -119,11 +121,38 @@ impl Wires {
 impl Core {
     /// What the last edge on this net does, `NONE` if nobody can tell it from an ideal one.
     pub fn way_of(&mut self, net: u32) -> u32 {
-        let Some(mover) = self.solver.mover_of(net) else { return NONE };
+        let Some(mover) = self.mover_of(net) else { return NONE };
         if self.nets[net as usize].calm[usize::from(mover.siemens > 0.0)] == mover {
             return NONE;
         }
         self.find_way(net, mover)
+    }
+    /// The pin that made the last edge on a net.
+    fn mover_of(&mut self, net: u32) -> Option<Mover> {
+        let mover = self.solver.mover_of(net)?;
+        Some(if mover.siemens > 0.0 { mover } else { self.with_holder(mover.pin) })
+    }
+    /// A pin that has let go, and who holds the wire now. Pull-ups come and go with the settings of a processor.
+    fn with_holder(&mut self, pin: u32) -> Mover {
+        let signal = self.signal(PinId(pin));
+        let rewired = self.solver.rewired;
+        let mut held = match self.wires.leads.get(signal as usize) {
+            Some((count, siemens)) if *count == rewired => *siemens,
+            None => 0.0,
+            Some(_) => {
+                let is_lead = |pin: PinId| self.solver.drives[pin.0 as usize].siemens <= 0.0;
+                let leads = self.holds(signal).into_iter().filter(|(pin, _)| is_lead(*pin)).map(|(_, ohms)| (1.0 / ohms) as f32);
+                let strongest = leads.fold(0.0, f32::max);
+                self.wires.leads[signal as usize] = (rewired, strongest);
+                strongest
+            }
+        };
+        if signal != NONE {
+            for other in self.paths.signal_pins.of(signal).iter().filter(|other| **other != pin) {
+                held = held.max(self.solver.drives[*other as usize].siemens as f32);
+            }
+        }
+        Mover { pin, siemens: 0.0, held }
     }
     fn find_way(&mut self, net: u32, mover: Mover) -> u32 {
         if !self.charges_on.range(net).is_empty() {
@@ -159,21 +188,33 @@ impl Core {
     }
     /// What the last edge on a net does, and the pin that made it.
     pub fn last_reply(&mut self, net: u32) -> Option<(Rc<Reply>, PinId)> {
-        let mover = self.solver.mover_of(net)?;
+        let mover = self.mover_of(net)?;
         let index = self.kept_way(net, mover)?;
         Some((self.wires.ways[index as usize].reply.clone(), PinId(mover.pin)))
     }
+    /// How strongly this pin drives as an output, zero if it is none at the moment. Many a pin has only its pull-up on its wire before
+    /// and after its transfers.
+    pub fn output_strength(&self, pin: PinId) -> f32 {
+        let siemens = self.solver.drives[pin.0 as usize].siemens;
+        if siemens < WEAK { 0.0 } else { siemens as f32 }
+    }
     /// The answer to edges of an output, for somebody who knows that there are some.
     pub fn output_reply(&mut self, pin: PinId) -> Option<(Rc<Reply>, f64)> {
-        let siemens = Some(self.solver.drives[pin.0 as usize].siemens).filter(|siemens| *siemens > 0.0);
-        let mover = Mover { pin: pin.0, siemens: siemens.unwrap_or(1.0 / USUAL_OHMS) as f32 };
+        let strength = self.output_strength(pin);
+        let siemens = if strength > 0.0 { strength } else { (1.0 / USUAL_OHMS) as f32 };
+        let mover = Mover { pin: pin.0, siemens, held: 0.0 };
         let index = self.kept_way(self.net(pin), mover)?;
         let way = &self.wires.ways[index as usize];
         Some((way.reply.clone(), way.high))
     }
-    /// The same after an open-drain output has let go of its wire.
-    pub fn pull_reply(&mut self, pin: PinId) -> Option<(Rc<Reply>, f64)> {
-        let index = self.kept_way(self.net(pin), Mover { pin: pin.0, siemens: 0.0 })?;
+    /// Who moves the wire when an open-drain output has let go of it: the pin's own pull-up, or somebody else.
+    pub fn puller(&mut self, pin: PinId) -> Mover {
+        let own = self.solver.drives[pin.0 as usize].siemens;
+        if own > 0.0 && own < WEAK { Mover { pin: pin.0, siemens: own as f32, held: 0.0 } } else { self.with_holder(pin.0) }
+    }
+    /// The answer to that edge.
+    pub fn pull_reply(&mut self, puller: Mover) -> Option<(Rc<Reply>, f64)> {
+        let index = self.kept_way(self.net(PinId(puller.pin)), puller)?;
         let way = &self.wires.ways[index as usize];
         Some((way.reply.clone(), way.high))
     }
@@ -212,9 +253,8 @@ impl Core {
         let own = self.holds(signal);
         let (mut pin, mut ohms) = (PinId(mover.pin), 1.0 / f64::from(mover.siemens));
         if mover.siemens <= 0.0 {
-            // the strongest of those that are left moves the wire, perhaps the weak resistor inside the very pin that has let go
-            let is_left = |(other, ohms): &(PinId, f64)| *other != pin || *ohms > 1.0 / WEAK;
-            (pin, ohms) = own.iter().copied().filter(is_left).min_by(|a, b| a.1.total_cmp(&b.1))?;
+            // the strongest of those that are left moves the wire
+            (pin, ohms) = own.iter().copied().filter(|(other, _)| *other != pin).min_by(|a, b| a.1.total_cmp(&b.1))?;
         }
         let own: Vec<(PinId, f64)> = own.into_iter().filter(|(other, _)| *other != pin && other.0 != mover.pin).collect();
         let (mut held, mut free) = (own.clone(), own);
@@ -440,7 +480,8 @@ impl Fabric {
         let nets = self.core.nets.len();
         let on = copper.is_some();
         let of = vec![Vec::new(); if on { nets } else { 0 }];
-        self.core.wires = Wires { copper, of, counted_from: self.core.now, ..Wires::default() };
+        let leads = vec![(self.core.solver.rewired.wrapping_sub(1), 0.0); of.len()];
+        self.core.wires = Wires { copper, of, leads, counted_from: self.core.now, ..Wires::default() };
         let signals = if on { (0..nets as u32).map(|net| self.core.paths.signal_of(net)).collect() } else { Vec::new() };
         self.core.solver.follow_movers(signals);
         for pin in &mut self.core.pins {
@@ -471,7 +512,7 @@ impl Fabric {
     }
     /// An edge on a net as its last driver sends it. `None` when nobody has moved it, or nothing is known about its copper.
     pub fn edge(&mut self, net: NetId, up: bool) -> Option<EdgeLook> {
-        let mover = self.core.solver.mover_of(net.0)?;
+        let mover = self.core.mover_of(net.0)?;
         let index = self.core.kept_way(net.0, mover)? as usize;
         let way = &self.core.wires.ways[index];
         let (reply, high) = (way.reply.clone(), way.high);

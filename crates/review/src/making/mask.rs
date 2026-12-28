@@ -2,7 +2,7 @@
 use super::{Check, Sample, copper};
 use crate::maker::Of;
 use crate::pieces::{Grid, What};
-use crate::{Area, Place, Remark, Verdict};
+use crate::{Area, Board, Place, Remark, Verdict};
 use kicad::layout::{NetId, Pad, Shape, Sheet, TextKind};
 
 /// Lines of print below this width in millimetres may not show at all.
@@ -32,7 +32,7 @@ fn openings<'a>(check: &Check<'a>, side: usize) -> Vec<Opening<'a>> {
             pad.shapes.iter().map(move |shape| Opening {
                 shape: shape.clone(),
                 margin: pad.mask_margin,
-                net: pad.net,
+                net: pad.net.or_else(|| below(board, side, pad)),
                 pad: Some((index, pad)),
             })
         })
@@ -40,6 +40,14 @@ fn openings<'a>(check: &Check<'a>, side: usize) -> Vec<Opening<'a>> {
     let vias = board.vias().iter().filter(|via| !via.tented[side] && (via.from == layer || via.to == layer));
     all.extend(vias.map(|via| Opening { shape: via.shape(), margin: board.layout.mask_margin, net: via.net, pad: None }));
     all
+}
+
+/// The net of the copper that an opening without copper of its own is made for: footprints with odd pads draw their openings apart.
+fn below(board: &Board, side: usize, opening: &Pad) -> Option<NetId> {
+    let layer = board.side_layer(side);
+    let pads = board.layout.pads_of(opening.part).iter().filter(|pad| pad.is_on(layer) && pad.net.is_some());
+    let mut meets = pads.filter(|pad| pad.shapes.iter().any(|copper| opening.shapes.iter().any(|own| own.touches(copper, 0.0))));
+    meets.next()?.net
 }
 
 fn webs(check: &mut Check, sides: &[Vec<Opening>; 2]) {
@@ -90,13 +98,17 @@ fn next_to_copper(check: &mut Check, sides: &[Vec<Opening>; 2]) {
         let Some(reach) = check.reach(Of::MaskTrack, &case) else { continue };
         for opening in openings {
             let far = reach + opening.margin.max(0.0);
+            // drawn apart from the copper it belongs to: then nobody else says what lies in it
+            let is_apart = opening.net.is_some() && opening.pad.is_some_and(|(_, pad)| !pad.is_on(layer));
             let near = pieces.near(layer, &opening.shape.bounds, far).map(|index| &pieces.all[index]);
             // pads have openings of their own, their webs are measured above
             for piece in near.filter(|piece| matches!(piece.what, What::Track(_) | What::Via(_) | What::Zone(_))) {
                 if piece.net == opening.net {
                     continue;
                 }
-                let Some((gap, at)) = opening.shape.gap(&piece.shape, far).filter(|(gap, _)| *gap > 0.0) else { continue };
+                let Some((gap, at)) = opening.shape.gap(&piece.shape, far).filter(|(gap, _)| *gap > 0.0 || is_apart) else {
+                    continue;
+                };
                 let mut place = copper::between(check, piece, piece, at);
                 place.nets = [opening.net, piece.net].into_iter().filter_map(|net| check.board.net(net)).collect();
                 place.parts = opening.pad.iter().map(|(_, pad)| check.board.pad_name(pad)).collect();

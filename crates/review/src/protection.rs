@@ -2,7 +2,7 @@
 use crate::circuit::{Class, Role, distance_for};
 use crate::pieces::What;
 use crate::{Area, Basis, Board, Place, Remark, Sure, Verdict};
-use kicad::layout::Part;
+use kicad::layout::{NetId, Part};
 use std::collections::BTreeMap;
 
 pub fn look(board: &Board, out: &mut Vec<Remark>) {
@@ -18,6 +18,35 @@ fn is_touched(part: &Part) -> bool {
     SOCKETS.iter().any(|word| name.contains(word))
 }
 
+/// The net and those behind small resistors, beads and chokes in series: a discharge goes through them all.
+fn reached(board: &Board, from: NetId) -> Vec<NetId> {
+    /// Behind a kiloohm a pin gets some volts of it and a few milliamperes, which it stands.
+    const LARGE: f64 = 1e3;
+    let mut found = vec![from];
+    let mut next = 0;
+    while next < found.len() {
+        for pad in &board.circuit.nets[found[next]].pads {
+            let index = board.layout.pads[*pad].part;
+            let part = &board.layout.parts[index];
+            let is_series = match board.circuit.classes[index] {
+                Class::Resistor => part.pads <= 2 && board.circuit.value(part, "ohms").is_none_or(|ohms| ohms < LARGE),
+                Class::Ferrite | Class::Inductor => part.pads <= 4,
+                _ => false,
+            };
+            if !is_series || !part.is_fitted {
+                continue;
+            }
+            for other in board.layout.pads_of(index).iter().filter_map(|pad| pad.net) {
+                if board.circuit.nets[other].role == Role::Signal && !found.contains(&other) {
+                    found.push(other);
+                }
+            }
+        }
+        next += 1;
+    }
+    found
+}
+
 fn discharge(board: &Board, out: &mut Vec<Remark>) {
     let mut open: BTreeMap<usize, Vec<String>> = BTreeMap::new();
     let mut guarded = 0;
@@ -25,8 +54,12 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
         board.fitted().filter(|(index, part)| board.circuit.classes[*index] == Class::Connector && is_touched(part))
     {
         for pad in board.layout.pads_of(index) {
-            let Some(net) = board.circuit.net(pad.net).filter(|net| net.role == Role::Signal) else { continue };
-            let classes = || net.pads.iter().map(|pad| board.circuit.classes[board.layout.pads[*pad].part]);
+            let Some(net) = pad.net.filter(|net| board.circuit.nets[*net].role == Role::Signal) else { continue };
+            let reached = reached(board, net);
+            let classes = || {
+                let pads = reached.iter().flat_map(|net| &board.circuit.nets[*net].pads);
+                pads.map(|pad| board.circuit.classes[board.layout.pads[*pad].part])
+            };
             if classes().any(|class| class == Class::Protector) {
                 guarded += 1;
             } else if classes().any(|class| matches!(class, Class::Chip | Class::Processor)) {
