@@ -184,7 +184,7 @@ static COMMANDS: &[Command] = &[
     command("repair", "Undo a fault and switch the board on again", &[may("fault", Kind::Text, "which one; all otherwise")], Does::Board(act::repair)),
     command("program", "Give a processor another program and switch the board on again", &[
         need("processor", Kind::Text, "its reference"), need("file", Kind::Text, "firmware or bitstream"),
-        may("into", Kind::Text, "put it into this memory chip before power-on"),
+        may("into", Kind::Text, "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"),
         may("offset", Kind::Whole, "bytes from the start of that chip"),
         may("over", Kind::Text, "load it through this USB chip after power-on"),
         may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
@@ -225,6 +225,7 @@ static COMMANDS: &[Command] = &[
     command("sound", "Listen to a speaker", &[
         may("part", Kind::Text, "which one, if there are several"), may("seconds", Kind::Number, "1 otherwise"),
         may("file", Kind::Text, "write a WAV file here"),
+        may("data", Kind::Flag, "give the recording itself, as a WAV file in base64"),
     ], Does::Board(record::sound)),
     // ---- parts library
     command("parts list", "Everything in the parts library", &[may("category", Kind::Text, "only this one, like sensors")], Does::Alone(library::list)),

@@ -1,7 +1,7 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Kind, Ns, PinId, Severity};
+use board::{Fabric, Finding, Kind, Ns, PinId, Program, Severity};
 use kicad::{Changes, Loaded, Source, load_with};
 use machine::Machine;
 use serde_json::{Value, json};
@@ -44,6 +44,8 @@ pub struct World {
     due: Vec<(Ns, String, String, Value)>,
     pub probes: BTreeMap<u64, Probe>,
     next_probe: u64,
+    /// How each processor got its program at last, also when it has none now.
+    pub ways: Vec<Program>,
     /// Something that supplies the board was in at some time since it was switched on.
     had_supply: bool,
     /// Why no program runs any more.
@@ -61,9 +63,10 @@ impl World {
         Self::with(plan, false)
     }
     fn with(plan: Plan, loads: bool) -> Result<Self, String> {
-        let (loaded, machine, computer) = build(&plan, loads)?;
+        let Built { loaded, ways, machine, computer } = build(&plan, loads)?;
         Ok(Self {
             plan,
+            ways,
             loaded,
             machine,
             computer,
@@ -82,8 +85,8 @@ impl World {
 
     /// Switches the board on again from the start, with another plan. When that plan does not work, everything stays as it was.
     pub fn rebuild(&mut self, plan: Plan) -> Result<(), String> {
-        let (loaded, machine, computer) = build(&plan, true)?;
-        (self.plan, self.loaded, self.machine, self.computer) = (plan, loaded, machine, computer);
+        let Built { loaded, ways, machine, computer } = build(&plan, true)?;
+        (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
         if self.cables.take().is_some() {
             self.connect()?; // to the devices of the new board
         }
@@ -318,8 +321,16 @@ fn sorted(all: &[Finding]) -> Vec<Finding> {
     order.iter().map(|at| Finding { cause: all[*at].cause.and_then(place), ..all[*at].clone() }).collect()
 }
 
-fn build(plan: &Plan, loads: bool) -> Result<(Loaded, Machine, Computer), String> {
+struct Built {
+    loaded: Loaded,
+    ways: Vec<Program>,
+    machine: Machine,
+    computer: Computer,
+}
+
+fn build(plan: &Plan, loads: bool) -> Result<Built, String> {
     let mut loaded = load_with(&plan.path, Source::Schematic, &plan.changes).map_err(|error| format!("{error:#}"))?;
+    let ways = loaded.programs.clone();
     if plan.blank && loads {
         loaded.programs.clear();
     }
@@ -328,7 +339,7 @@ fn build(plan: &Plan, loads: bool) -> Result<(Loaded, Machine, Computer), String
         usb::load_programs(&mut machine);
     }
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
-    Ok((loaded, machine, computer))
+    Ok(Built { loaded, ways, machine, computer })
 }
 
 #[cfg(test)]

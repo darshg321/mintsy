@@ -80,9 +80,21 @@ fn ultisense() {
     let dark = hands.part("unplug", "BAT1");
     assert_eq!(hands.state("U1"), "no power");
     assert!(dark["changed"]["lost_supply"].as_array().is_some_and(|parts| !parts.is_empty()), "{dark}");
+    // the cell brings it back, and with the cable the computer sees it again
+    hands.part("plug", "BAT1");
     hands.part("plug", "J1");
     hands.run(2.0);
     assert_eq!((hands.state("U1").as_str(), hands.usb_devices()), ("running", 1));
+
+    // The cable alone is not enough: the charger lets 500 mA through (EN1 high, EN2 low), and the speakers alone take more.
+    // The board starts again and again, and the simulation has to say which supply fails.
+    hands.part("unplug", "J1");
+    hands.part("unplug", "BAT1");
+    hands.part("plug", "J1");
+    hands.run(1.0);
+    let findings = hands.ask("findings", &json!({ "about": "+5V" }));
+    let fails = |f: &Value| f["kind"] == "power" && f["severity"] == "error";
+    assert!(findings["findings"].as_array().unwrap().iter().any(fails), "{findings}");
 }
 
 #[test]

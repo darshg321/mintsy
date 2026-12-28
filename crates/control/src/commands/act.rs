@@ -4,6 +4,7 @@ use crate::args::Args;
 use crate::world::{Plan, World};
 use board::{Program, Setting};
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 type Result<T = Answer> = std::result::Result<T, String>;
@@ -109,13 +110,22 @@ pub fn program(world: &mut World, args: &Args) -> Result {
         return Err("`into` and `over` are two ways to the same end; choose one".into());
     }
     let pin = |(line, pad): (&String, &Value)| Some((line.clone(), pad.as_str()?.to_owned()));
+    let part = |name: &str| args.text(name).filter(|part| !part.is_empty()).map(str::to_owned);
+    // the way into the chip belongs to the board, so without another one it stays
+    let old = world.ways.iter().find(|way| way.processor == processor).cloned().unwrap_or_default();
+    let program = if args.text("into").is_some() || args.text("over").is_some() {
+        let over = part("over");
+        let pins = if over.is_some() && over == old.over { old.pins } else { BTreeMap::new() };
+        Program { into: part("into"), over, pins, ..Program::default() }
+    } else {
+        old
+    };
     let program = Program {
         processor: processor.clone(),
         file,
-        into: args.text("into").map(str::to_owned),
-        offset: args.whole("offset").unwrap_or(0),
-        over: args.text("over").map(str::to_owned),
-        pins: args.table("pins").into_iter().flatten().filter_map(pin).collect(),
+        offset: args.whole("offset").unwrap_or(program.offset),
+        pins: args.table("pins").map_or(program.pins, |pins| pins.iter().filter_map(pin).collect()),
+        ..program
     };
     again(world, |plan| {
         plan.blank = false;
