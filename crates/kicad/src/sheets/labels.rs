@@ -98,9 +98,14 @@ impl Draft<'_> {
 
     fn label(&self, node: Node, meaning: &Meaning, scope: Scope, pages: &Pages) -> Option<LabelDrawing> {
         let kind = meaning.kind;
-        let way = Way::of(node, kind == LabelKind::BoxPin)?;
+        let mut way = Way::of(node, kind == LabelKind::BoxPin)?;
         let mut letters = Letters::of(node);
-        letters.side[0] = way.side();
+        if letters.side[0] == 0 {
+            letters.side[0] = way.side();
+        } else if letters.side[0] != way.side() {
+            // what the text says about its side counts more than the angle
+            way.along = Point::new(-way.along.x, -way.along.y);
+        }
         let pen = letters.pen(PEN);
         let size = letters.high;
         let shown = self.connected.design.shown(scope, node.arg(0).unwrap_or_default());
@@ -207,7 +212,7 @@ impl Draft<'_> {
         if letters.hidden || text.is_empty() {
             return None;
         }
-        let role = if meaning.kind == LabelKind::Directive || !is_reference { Role::Directive } else { Role::GlobalLabel };
+        let role = if is_reference { Role::GlobalLabel } else { Role::Field };
         let mut text = letters.text(role, text, place, super::is_upright(node), PEN);
         text.colour = text.colour.or(meaning.colour.filter(|_| meaning.kind == LabelKind::Directive));
         text.shorten();
@@ -294,7 +299,8 @@ impl Draft<'_> {
     }
 }
 
-/// The cross over something that is not fitted, a little larger than its body and smaller than everything around it.
+/// The cross over something that is not fitted, a little larger than its body and smaller than everything around it. Both are given
+/// with the width of their lines.
 pub(super) fn cross_out(painter: &mut Painter, body: [f64; 4], whole: [f64; 4]) {
     let margin = |low: usize| (body[low] - whole[low]).max(whole[low + 2] - body[low + 2]).max(0.0);
     let (x, y) = (margin(0), margin(1));

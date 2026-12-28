@@ -103,8 +103,12 @@ impl Shape {
         let at = |name: &str| node.child(name).and_then(point).map(read);
         Some(match node.name() {
             "polyline" | "rule_area" => {
-                let node = if node.name() == "rule_area" { node.child("polyline")? } else { node };
+                let is_area = node.name() == "rule_area";
+                let node = if is_area { node.child("polyline")? } else { node };
                 let points: Vec<Point> = node.child("pts")?.children("xy").filter_map(point).map(read).collect();
+                if is_area {
+                    return Some(Self::Loop(points));
+                }
                 let is_closed = points.len() > 2 && points.first() == points.last();
                 if node.child("fill").is_some_and(|_| is_closed) { Self::Loop(points[1..].to_vec()) } else { Self::Line(points) }
             }
@@ -187,27 +191,46 @@ impl Shape {
     }
 }
 
-/// Everything that looks the same becomes one path.
+/// Lines that look the same become one path, and so do areas that lie apart.
 #[derive(Debug)]
 pub struct Painter<'a> {
     pub looks: &'a Looks,
-    paints: Vec<(Role, Option<Colour>, f64, Pen)>,
+    layers: Vec<Layer>,
+}
+
+#[derive(Debug)]
+struct Layer {
+    role: Role,
+    colour: Option<Colour>,
+    /// 0 for areas.
+    width: f64,
+    pen: Pen,
+    /// Around each of its areas.
+    boxes: Vec<[f64; 4]>,
+}
+
+impl Layer {
+    fn new(role: Role, colour: Option<Colour>, width: f64) -> Self {
+        Self { role, colour, width, pen: Pen::fine(), boxes: Vec::new() }
+    }
+
+    fn is_like(&self, role: Role, colour: Option<Colour>, width: f64) -> bool {
+        self.role == role && self.colour == colour && (self.width - width).abs() < 1e-6
+    }
 }
 
 impl<'a> Painter<'a> {
     pub fn new(looks: &'a Looks) -> Self {
-        Self { looks, paints: Vec::new() }
+        Self { looks, layers: Vec::new() }
     }
 
-    /// The pen for lines of this width, or for areas if it is 0.
+    /// The pen for lines of this width.
     fn pen(&mut self, role: Role, colour: Option<Colour>, width: f64) -> &mut Pen {
-        let same =
-            |paint: &(Role, Option<Colour>, f64, Pen)| paint.0 == role && paint.1 == colour && (paint.2 - width).abs() < 1e-6;
-        let index = self.paints.iter().position(same).unwrap_or_else(|| {
-            self.paints.push((role, colour, width, Pen::fine()));
-            self.paints.len() - 1
+        let index = self.layers.iter().position(|layer| layer.is_like(role, colour, width)).unwrap_or_else(|| {
+            self.layers.push(Layer::new(role, colour, width));
+            self.layers.len() - 1
         });
-        &mut self.paints[index].3
+        &mut self.layers[index].pen
     }
 
     pub fn line(&mut self, role: Role, colour: Option<Colour>, width: f64, points: &[Point]) {
@@ -215,13 +238,19 @@ impl<'a> Painter<'a> {
     }
 
     pub fn area(&mut self, role: Role, colour: Option<Colour>, shape: &Shape) {
-        match shape {
-            Shape::Circle(..) => shape.write(self.pen(role, colour, 0.0)),
-            _ => {
-                let points = shape.points();
-                self.pen(role, colour, 0.0).line(points, true);
-            }
-        }
+        let points = shape.points();
+        let Some(room) = super::around(points.iter().copied()).filter(|_| points.len() > 2) else { return };
+        let last = self.layers.iter().rposition(|layer| layer.width == 0.0);
+        let is_apart = |own: &[f64; 4]| room[0] > own[2] || own[0] > room[2] || room[1] > own[3] || own[1] > room[3];
+        // two areas in one path would leave a hole where they overlap
+        let fits = |layer: &Layer| layer.is_like(role, colour, 0.0) && layer.boxes.iter().all(is_apart);
+        let index = last.filter(|index| fits(&self.layers[*index])).unwrap_or_else(|| {
+            self.layers.push(Layer::new(role, colour, 0.0));
+            self.layers.len() - 1
+        });
+        let layer = &mut self.layers[index];
+        layer.boxes.push(room);
+        if let Shape::Circle(..) = shape { shape.write(&mut layer.pen) } else { layer.pen.line(points, true) }
     }
 
     /// A line with a kind of its own, in pieces if it is dashed.
@@ -234,19 +263,14 @@ impl<'a> Painter<'a> {
             return;
         }
         // the round ends make a dash longer and a gap shorter by one width
-        let (long, dot, gap) = ((self.looks.dash - 1.0).max(0.1) * width, 0.02 * width, (self.looks.gap + 1.0) * width);
+        let (long, dot, gap) = ((self.looks.dash - 1.0).max(0.1) * width, 0.2 * width, (self.looks.gap + 1.0) * width);
         let pattern: &[f64] = match dash {
             Dash::Solid | Dash::Dash => &[long, gap],
             Dash::Dot => &[dot, gap],
             Dash::DashDot => &[long, gap, dot, gap],
             Dash::DashDotDot => &[long, gap, dot, gap, dot, gap],
         };
-        let pieces = match shape {
-            // every side begins with a dash of its own
-            Shape::Line(points) => points.windows(2).flat_map(|side| cut(side, pattern)).collect(),
-            Shape::Loop(_) => shape.points().windows(2).flat_map(|side| cut(side, pattern)).collect(),
-            _ => cut(&shape.points(), pattern),
-        };
+        let pieces = cut(&shape.points(), pattern);
         let pen = self.pen(role, colour, width);
         for piece in pieces {
             pen.line(piece, false);
@@ -294,13 +318,13 @@ impl<'a> Painter<'a> {
     }
 
     pub fn finish(self) -> Vec<Paint> {
-        let paint = |(role, colour, width, pen): (Role, Option<Colour>, f64, Pen)| Paint {
-            role,
-            colour,
-            width: super::short(width),
-            d: pen.out,
+        let paint = |layer: Layer| Paint {
+            role: layer.role,
+            colour: layer.colour,
+            width: super::short(layer.width),
+            d: layer.pen.out,
         };
-        self.paints.into_iter().map(paint).filter(|paint| !paint.d.is_empty()).collect()
+        self.layers.into_iter().map(paint).filter(|paint| !paint.d.is_empty()).collect()
     }
 }
 

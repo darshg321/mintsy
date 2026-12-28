@@ -25,6 +25,7 @@ fn colour(role: Role) -> (&'static str, &'static str) {
         Role::BoxName | Role::BoxPin => ("#006464", "#7cc4c4"),
         Role::BoxFile => ("#725600", "#d8b45c"),
         Role::Note => ("#0000c2", "#8aa4f0"),
+        Role::Area => ("#ff0000", "#d56a6a"),
         Role::Frame => ("#840000", "#8a8f98"),
         Role::NotFitted => ("#dc090d", "#e05a5a"),
     }

@@ -1,5 +1,5 @@
 //! Symbols: their drawing from the library in the file, pins with their marks and texts, and fields.
-use super::ink::{Letters, Painter, Shape, Turn, point, turned};
+use super::ink::{Letters, Painter, Shape, Stroke, Turn, point, turned};
 use super::looks::Dash;
 use super::{
     Draft, Ink, MIL, PEN, PinDrawing, Role, SheetDrawing, SymbolDrawing, Text, around, joined, labels, short, shortened,
@@ -12,7 +12,7 @@ use std::collections::HashMap;
 
 /// Between a pin and the texts beside it, besides what the project says.
 const PIN_GAP: f64 = 4.0 * MIL;
-/// Half the size of the cross at a pin that must not be connected.
+/// Half the size of the cross at a pin that must not be connected, and of the space around the end of any pin.
 const NOT_CONNECTED: f64 = 15.0 * MIL;
 
 /// How the pins of a symbol show their texts.
@@ -99,14 +99,18 @@ impl Draft<'_> {
                     }
                 }
             }
+            if drawing.not_fitted
+                && let Some(body) = body.or(whole)
+            {
+                let grown = |[left, top, right, bottom]: [f64; 4], by: f64| [left - by, top - by, right + by, bottom + by];
+                let pins = whole.map_or(body, |whole| grown(whole, NOT_CONNECTED));
+                labels::cross_out(&mut painter, body, joined(pins, body));
+            }
             let body = body.or(whole).unwrap_or([turn.at.x, turn.at.y, turn.at.x, turn.at.y]);
             let whole = whole.map_or(body, |whole| joined(whole, body));
             (drawing.body, drawing.bounds) = (shortened(body), shortened(whole));
             for (number, property) in node.children("property").enumerate() {
                 drawing.ink.texts.extend(self.field(index, number, property, &turn, &drawing));
-            }
-            if drawing.not_fitted {
-                labels::cross_out(&mut painter, body, whole);
             }
             drawing.ink.paints = painter.finish();
             sheet.symbols.push(drawing);
@@ -136,24 +140,21 @@ impl Draft<'_> {
             }
             "text_box" => {
                 let (at, size) = (node.child("at").and_then(point)?, node.child("size").and_then(point)?);
-                let (from, to) = (place(at), place(Point::new(at.x + size.x, at.y - size.y)));
+                // its height counts down like that of a box on a sheet, against the axis of the symbol
+                let (from, to) = (place(at), place(Point::new(at.x + size.x, at.y + size.y)));
                 let shape = Shape::rectangle(from, to, 0.0);
                 painter.shape(node, &shape, Role::Body, Role::Ground);
                 let mut letters = Letters::of(node);
-                let (upright, _) = turned(turn, super::is_upright(node), letters.side);
-                letters.side = [0, 0];
-                let room = if upright { (from.y - to.y).abs() } else { (from.x - to.x).abs() } - 1.5 * letters.high;
-                let text = super::ink::wrapped(&shown(node), room, |line| letters.width(line, PEN));
-                let middle = Point::new(f64::midpoint(from.x, to.x), f64::midpoint(from.y, to.y));
-                let mut text = letters.text(Role::Body, text, middle, upright, PEN);
-                text.shorten();
-                texts.push(text);
+                let (upright, side) = turned(turn, super::is_upright(node), letters.side);
+                letters.side = side;
+                texts.extend(self.text_in(node, Role::Body, shown(node), (from, to), letters, upright));
                 around(shape.points())
             }
             _ => {
                 let shape = Shape::of(node, turn, true)?;
                 painter.shape(node, &shape, Role::Body, Role::Ground);
-                around(shape.points())
+                let line = Stroke::of(node).width.unwrap_or(self.looks.line).max(0.0) / 2.0;
+                around(shape.points()).map(|[left, top, right, bottom]| [left - line, top - line, right + line, bottom + line])
             }
         }
     }
