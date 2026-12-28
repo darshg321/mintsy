@@ -91,7 +91,7 @@ fn a_tag_and_a_card_and_what_was_set() {
     let session = Session::open(&board("ultisense"), &folder);
     session.run(3.0);
     session.set("U11", "temperature_c", &json!(31.5));
-    session.part("unplug", "J2");
+    session.part("unplug", "J3");
     let tag = session.ask("memory", &json!({ "part": "U10", "length": 64 }))["contents"].clone();
     assert!(tag[0].as_str().unwrap().ends_with("darsh"), "the address goes on in the next line: {tag}");
     session.stop();
@@ -101,8 +101,8 @@ fn a_tag_and_a_card_and_what_was_set() {
     let settings = session.ask("settings", &json!({ "part": "U11" }));
     assert!(settings.to_string().contains("31.5"), "{settings}");
     let controls = session.ask("controls", &json!({}));
-    let battery = controls["plugs"].as_array().unwrap().iter().find(|plug| plug["plug"] == "BAT1").unwrap();
-    assert_eq!(battery["plugged_in"], false, "{controls}");
+    let card = controls["plugs"].as_array().unwrap().iter().find(|plug| plug["plug"] == "SD1").unwrap();
+    assert_eq!(card["plugged_in"], false, "{controls}");
     // the flash of the module is restored as well, so the firmware starts as before
     session.run(3.0);
     assert!(session.ask("serial read", &json!({}))["text"].as_str().unwrap().contains("SHT41  | 31.5°C"));
