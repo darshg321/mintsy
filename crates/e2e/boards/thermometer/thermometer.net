@@ -2,7 +2,7 @@
   (components
     (comp (ref "U1") (value "ESP32-S3-WROOM-1-N8R8") (footprint "RF_Module:ESP32-S3-WROOM-1") (fields) (libsource (lib "RF_Module") (part "ESP32-S3-WROOM-1") (description "ESP32-S3 module")))
     (comp (ref "U2") (value "AMS1117-3.3") (footprint "Package_TO_SOT_SMD:SOT-223-3_TabPin2") (fields) (libsource (lib "Regulator_Linear") (part "AMS1117-3.3") (description "1A LDO")))
-    (comp (ref "U3") (value "TMP117xxDRV") (footprint "Package_SON:WSON-6-1EP_2x2mm_P0.65mm_EP1x1.6mm_ThermalVias") (fields (field (name "Datasheet") "https://www.ti.com/lit/ds/symlink/tmp117.pdf") (field (name "MPN") "TMP117MAIDRVR") (field (name "Manufacturer") "Texas Instruments")) (libsource (lib "Sensor_Temperature") (part "TMP117xxDRV") (description "Digital Temperature Sensor with I2C interface, WSON-6")))
+    (comp (ref "U3") (value "NB4711") (footprint "Package_SON:WSON-6-1EP_2x2mm_P0.65mm_EP1x1.6mm_ThermalVias") (fields (field (name "Datasheet") "https://example.com/documents/nb4711.pdf") (field (name "MPN") "NB4711-DRV") (field (name "Manufacturer") "Nobody")) (libsource (lib "Invented") (part "NB4711") (description "Digital Temperature Sensor with I2C interface, WSON-6")))
     (comp (ref "J1") (value "USB_C_Receptacle_USB2.0_16P") (footprint "Connector_USB:USB_C_Receptacle_HRO_TYPE-C-31-M-12") (fields) (libsource (lib "Connector") (part "USB_C_Receptacle_USB2.0_16P") (description "")))
     (comp (ref "R1") (value "5.1k") (footprint "Resistor_SMD:R_0402_1005Metric") (fields) (libsource (lib "Device") (part "R") (description "")))
     (comp (ref "R2") (value "5.1k") (footprint "Resistor_SMD:R_0402_1005Metric") (fields) (libsource (lib "Device") (part "R") (description "")))

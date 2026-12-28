@@ -1,14 +1,15 @@
-// Reads a TMP117 over I2C once a second, as its datasheet says (SNOSD82, 7.5): who is it, then the temperature register.
+// Reads a thermometer on I2C once a second: who is it, then its temperature register. Fits a TMP117 (SNOSD82, 7.5) and the
+// NB4711 of the test.
 // Nothing here comes from BoardSim: it is the program of an ordinary board.
 #include <Wire.h>
 
-const uint8_t TMP117 = 0x48;  // ADD0 at ground
+const uint8_t SENSOR = 0x48;  // ADD0 at ground
 
 int readRegister(uint8_t reg, uint16_t &value) {
-  Wire.beginTransmission(TMP117);
+  Wire.beginTransmission(SENSOR);
   Wire.write(reg);
   if (int error = Wire.endTransmission(false)) return error;
-  if (Wire.requestFrom(TMP117, (uint8_t)2) != 2) return 9;
+  if (Wire.requestFrom(SENSOR, (uint8_t)2) != 2) return 9;
   value = Wire.read() << 8;
   value |= Wire.read();
   return 0;

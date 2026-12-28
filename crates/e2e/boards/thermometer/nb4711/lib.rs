@@ -1,21 +1,21 @@
-//! TMP117. Tables and sections are those of the datasheet SNOSD82D.
+//! NB4711. The tables are those of `datasheet.txt`.
 use board::{Figures, Model, Ns, Part, PartSpec, Setting};
 use kit::bus::shell::{self, Device, Io};
 use kit::bus::{I2C, number_in, unknown};
 use serde_json::{Value, json};
 
-// table 7-3
+// table 3
 const TEMPERATURE: u8 = 0x00;
 const CONFIGURATION: u8 = 0x01;
 const ID: u8 = 0x0F;
 
 const DATA_READY: u16 = 1 << 13;
-/// What a program can write of the configuration (table 7-6).
+/// What a program can write of the configuration.
 const WRITABLE: u16 = 0x0FFC;
 
 const CONVERTED: u32 = 0;
 
-struct Tmp117 {
+struct Nb4711 {
     id: u16,
     /// Degrees per count.
     step_c: f64,
@@ -25,7 +25,7 @@ struct Tmp117 {
     temperature_c: f64,
     result: u16,
     configuration: u16,
-    /// 7.5.3.1.3: the register that reads and writes go to, until another one is named.
+    /// The register that reads and writes go to, until another one is named.
     pointer: u8,
     /// Bytes written or read since the start condition.
     count: usize,
@@ -35,7 +35,7 @@ struct Tmp117 {
 
 pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let figures = Figures::new(&spec.params);
-    let chip = Tmp117 {
+    let chip = Nb4711 {
         id: figures.number("chip_id") as u16,
         step_c: figures.number("step_c"),
         first_result: figures.micros("first_result_us"),
@@ -48,14 +48,14 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         written: 0,
         reading: [0; 2],
     };
-    shell::part(spec, &TMP117, chip)
+    shell::part(spec, &NB4711, chip)
 }
 
-impl Device for Tmp117 {
+impl Device for Nb4711 {
     const ADDRESS_PINS: &'static [&'static str] = &["ADD0"];
 
     fn reset(&mut self, io: &mut Io) {
-        // table 7-3
+        // table 3
         (self.result, self.configuration, self.pointer) = (0x8000, 0x0220, 0);
         io.cancel(CONVERTED);
     }
@@ -79,7 +79,7 @@ impl Device for Tmp117 {
             }
             .to_be_bytes();
             if [TEMPERATURE, CONFIGURATION].contains(&self.pointer) {
-                self.configuration &= !DATA_READY; // table 7-6
+                self.configuration &= !DATA_READY;
             }
         }
         true
@@ -118,14 +118,13 @@ impl Device for Tmp117 {
     }
 }
 
-pub const TMP117: Model = Model {
-    name: "TMP117",
+pub const NB4711: Model = Model {
+    name: "NB4711",
     roles: &["SCL", "GND", "ALERT", "ADD0", "VDD", "SDA", "EP"],
     needs: &[
         "supply",
         "supply_max",
         "signal_max",
-        "signal_headroom",
         "input_levels",
         "i2c_addresses",
         "start_up_us",
@@ -137,4 +136,4 @@ pub const TMP117: Model = Model {
     ..I2C
 };
 
-board::module! { parts: { &TMP117 => new } }
+board::module! { parts: { &NB4711 => new } }

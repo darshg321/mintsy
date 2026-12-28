@@ -105,7 +105,9 @@ impl Datasheet {
                 self.url
             ));
         }
-        std::fs::copy(from, to).map_err(|error| format!("cannot write {}: {error}", to.display()))?;
+        let folder = to.parent().unwrap_or(Path::new("."));
+        let written = std::fs::create_dir_all(folder).and_then(|()| std::fs::copy(from, to));
+        written.map_err(|error| format!("cannot write {}: {error}", to.display()))?;
         Ok(hash)
     }
 }

@@ -204,6 +204,7 @@ Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_
 | `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
 | `QMC6309` | `VDD` `GND` `SCL` `SDA` |
 | `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `TMP117` | `VDD` `GND` `SCL` `SDA` `ALERT` `ADD0` `EP` |
 | `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
 | `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
 | `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
@@ -314,7 +315,7 @@ How to add a part, by hand or by an agent. Every step is a command, on the comma
 6. To keep it for everybody, move the folders into `library/<category>/` and `library/models/`. Nothing in them has to change for that.
 
 `crates/testbench` is what tests of a model stand on: a board around one chip, with a master on its SPI and I2C pins.
-`crates/e2e/tests/new_part.rs` goes this way with a TMP117 and an ESP32-S3 whose program reads it.
+`crates/e2e/tests/new_part.rs` goes this way with an invented thermometer and an ESP32-S3 whose program reads it.
 
 
 ## Harness and faults (`boards/<name>/board.toml`)

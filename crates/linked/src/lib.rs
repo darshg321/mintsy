@@ -14,6 +14,7 @@ const MODULES: &[&Module] = &[
     &sgp4x::MODULE,
     &qmc6309::MODULE,
     &tcs34xx::MODULE,
+    &tmp117::MODULE,
     &st25dvxxkc::MODULE,
     &icm456xx::MODULE,
     &mcp23xxx::MODULE,

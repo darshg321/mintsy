@@ -407,7 +407,7 @@ fn an_entry_is_compared_with_its_document() {
 fn a_document_is_taken_only_if_it_is_the_right_one() {
     let folder = Folder::new("fetch");
     std::fs::create_dir_all(&folder.0.folder).unwrap();
-    let (from, to) = (folder.0.folder.join("from"), folder.0.folder.join("to.pdf"));
+    let (from, to) = (folder.0.folder.join("from"), folder.0.folder.join("datasheets/to.pdf"));
     let sheet = |sha256: String| Datasheet {
         title: "Datasheet XY1 (rev. 2)".into(),
         url: "https://example.com".into(),

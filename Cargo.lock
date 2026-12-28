@@ -435,6 +435,7 @@ dependencies = [
  "st25dvxxkc",
  "stm32f4",
  "tcs34xx",
+ "tmp117",
  "usb_bridges",
  "usb_devices",
  "vga_monitor",
@@ -818,6 +819,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn",
+]
+
+[[package]]
+name = "tmp117"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "kit",
+ "serde_json",
+ "testbench",
 ]
 
 [[package]]
