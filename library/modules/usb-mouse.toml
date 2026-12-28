@@ -1,0 +1,12 @@
+# Plug-in modules have no match: board.toml wires them up. Settings: move ([x, y]), wheel, buttons (1 left, 2 right, 4 middle), connected. params: low_speed.
+name = "USB mouse with three buttons and a wheel"
+description = "USB mouse with three buttons and a wheel, HID boot protocol"
+status = "assumed"
+leaves_out = "suspend and remote wake-up"
+model = "UsbMouse"
+
+[[datasheet]]
+title = "Device Class Definition for Human Interface Devices (HID)"
+revision = "1.11"
+url = "https://www.usb.org/sites/default/files/hid1_11.pdf"
+sha256 = "206272dacaf01ff34beda038b8ed59abbb02f028394896345c393bc026795d36"

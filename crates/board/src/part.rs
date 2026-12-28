@@ -3,8 +3,8 @@ use crate::paths::Join;
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Severity, Sound, UsbFunction,
-    VideoSignal, Wave,
+    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, UsbDevice,
+    UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -32,8 +32,8 @@ pub trait Part {
     /// The video signal at this pin appeared, changed or vanished. Read it with `ctx.video(pin)`.
     fn on_video(&mut self, _ctx: &mut Ctx, _pin: PinId) {}
     fn on_sound(&mut self, _ctx: &mut Ctx, _pin: PinId, _sound: &Sound) {}
-    /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so pins that
-    /// move together are reported after all of them have moved.
+    /// The voltage at a pin watched with `ctx.watch_volts` changed. Once per settled change of the board, so when pins move
+    /// together `ctx.volts` gives the new voltage of all of them. Not while the part has no power.
     fn on_volts(&mut self, _ctx: &mut Ctx, _pin: PinId, _volts: Option<f64>) {}
     /// Somebody used `usb` or `serial`: get to work on what they queued.
     fn on_usb(&mut self, _ctx: &mut Ctx) {}
@@ -67,6 +67,12 @@ pub trait Part {
     fn serial(&mut self, _index: usize) -> Option<&mut dyn SerialPort> {
         None
     }
+    /// A USB device that a host on this board can talk to: a keyboard in its port.
+    fn usb_device(&mut self) -> Option<&mut dyn UsbDevice> {
+        None
+    }
+    /// The answer to `ctx.usb_packet`. It is known at once; on the wire the transaction takes until `took` from now.
+    fn on_usb_reply(&mut self, _ctx: &mut Ctx, _took: Ns, _reply: UsbReply) {}
     /// The picture on a display or monitor.
     fn screen(&self) -> Option<&Screen> {
         None
@@ -83,6 +89,10 @@ pub trait Part {
     /// Live state for the UI and tests, e.g. `{"gyro_dps":[0,0,0]}`.
     fn describe(&self) -> Value {
         Value::Object(Map::new())
+    }
+    /// The settings worth a control on a page. `describe` shows their present values under the same keys.
+    fn settings(&self) -> Vec<Setting> {
+        Vec::new()
     }
     /// Change something from outside: a stick, a gyro rate, a switch position.
     fn set(&mut self, _ctx: &mut Ctx, key: &str, _value: &Value) -> Result<(), String> {
@@ -115,7 +125,8 @@ pub trait SpiTarget {
     }
 }
 
-/// Data lines in use, 1, 2 or 4. With more than one the byte goes one way only: in when `reads`, else out.
+/// Data lines in use, 1, 2 or 4. With more than one the byte goes one way only: in when `reads`, else out. One line that
+/// does not read is a half duplex chip that answers on its data input pin.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Lanes {
     pub count: u8,
@@ -170,6 +181,11 @@ pub struct Ctx<'a> {
 impl Ctx<'_> {
     pub fn now(&self) -> Ns {
         self.core.now
+    }
+    /// When what is being told now really happened. Earlier than `now` when a processor did it that is catching up with
+    /// another one: use it to measure the distance between edges.
+    pub fn at(&self) -> Ns {
+        self.core.at
     }
     pub fn powered(&self) -> bool {
         self.core.part_info[self.part.0 as usize].powered
@@ -233,6 +249,16 @@ impl Ctx<'_> {
     /// `None` when the net floats or the pad is unconnected.
     pub fn volts(&self, pin: PinId) -> Option<f64> {
         self.core.volts(pin)
+    }
+
+    /// Hear about every change of the voltage at this pin, through `on_volts`. Only for parts that need more than the level,
+    /// such as the input of a monitor or of an ADC: a wire that is not watched costs nothing. Call it in `start`.
+    pub fn watch_volts(&mut self, pin: PinId) {
+        self.core.pins[pin.0 as usize].watched = true;
+        let net = self.core.net(pin);
+        if let Some(net) = self.core.nets.get_mut(net as usize) {
+            net.watched = true;
+        }
     }
 
     /// Drive a voltage behind a resistance.
@@ -355,6 +381,14 @@ impl Ctx<'_> {
     }
     pub fn send_wave(&mut self, pin: PinId, wave: Wave) {
         self.core.queue.push_back(Command::Wave { pin, wave: Rc::new(wave) });
+    }
+    /// As a USB host: send a token to whatever is on these two lines, D+ and D-. `on_usb_reply` gets the answer.
+    pub fn usb_packet(&mut self, lines: [PinId; 2], packet: UsbPacket) {
+        self.core.queue.push_back(Command::UsbPacket { lines, packet });
+    }
+    /// As a USB host: the bus reset on these two lines is over.
+    pub fn usb_reset(&mut self, lines: [PinId; 2]) {
+        self.core.queue.push_back(Command::UsbReset { lines });
     }
     pub fn set_video(&mut self, pin: PinId, signal: Option<VideoSignal>) {
         self.core.queue.push_back(Command::Video { pin, signal });

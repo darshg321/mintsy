@@ -178,7 +178,11 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 |---|---|---|
 | `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
+| `SdCard` (plug) | `VDD` `GND` `CLK` `CMD` `DAT0`..`DAT3`; SPI mode: `CMD` is DI, `DAT0` DO, `DAT3` CS | `folder` or `image`, `size_mb`, `sdsc`, `serial`, `start_us`, `read_us`, `write_us`, `[connected]`, `[save]` (image file to write) |
+| `UsbKeyboard` / `UsbMouse` / `UsbStick` (plugs) | `VBUS` `GND` `DP` `DM` `CC` | `low_speed`; `[type]` `[keys]` / `[move]` `[wheel]` `[buttons]` / `folder` or `image`, `size_mb`, `[save]`; `[connected]` |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+
+| `VgaMonitor` (plug) | `RED` `GREEN` `BLUE` `HSYNC` `VSYNC` `GND` | `line_khz`, `frame_hz`: ranges it takes, `[low, high]`; the picture is its `screen`, what it measures is in `describe` |
 
 Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
 `SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
@@ -360,6 +364,9 @@ somebody wants edges; `sample(pin, time)` is always right.
 
 **A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
 the byte is due; the answer comes back in `on_spi`.
+
+**Settings.** `Part::settings` lists what a page can offer to change: a switch, a number with its range and unit, a vector, a
+colour or a text, each a `key` of `Part::set` whose present value `describe` shows under the same name.
 
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.

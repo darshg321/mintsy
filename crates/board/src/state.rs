@@ -4,7 +4,7 @@ use crate::clock::{Clock, Running};
 use crate::paths::{Join, Paths};
 use crate::solver::{Drive, Lists, NONE, Solver};
 use crate::trace::{Trace, TraceEvent};
-use crate::{Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, VideoSignal, Wave};
+use crate::{Finding, Level, NetId, Ns, PartId, PinEvent, PinId, SerialByte, Severity, UsbPacket, VideoSignal, Wave};
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap, VecDeque};
 use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
@@ -22,6 +22,8 @@ pub(crate) enum Command {
     WantEdges { pin: PinId, on: bool },
     Spi { part: PartId, wires: [Option<PinId>; 3], value: u8, hz: u32, mode: u8 },
     Video { pin: PinId, signal: Option<VideoSignal> },
+    UsbPacket { lines: [PinId; 2], packet: UsbPacket },
+    UsbReset { lines: [PinId; 2] },
 }
 
 pub(crate) struct Net {
@@ -30,6 +32,8 @@ pub(crate) struct Net {
     pub traced: Level,
     /// Voltages every pin on the net survives.
     pub window: (f64, f64),
+    /// A pin on it is watched for its voltage.
+    pub watched: bool,
 }
 
 pub(crate) struct Pin {
@@ -45,6 +49,8 @@ pub(crate) struct Pin {
     pub selects: u32,
     /// Index of the processor this pin belongs to, `NONE` for all other parts.
     pub processor: u32,
+    /// The part wants to hear about the voltage, not only about the level.
+    pub watched: bool,
 }
 
 /// The parts of a pin that are only read on slow paths.

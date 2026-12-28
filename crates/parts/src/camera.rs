@@ -1,6 +1,6 @@
 //! Analog FPV camera and an IRC Tramp video transmitter.
 use crate::uart::{Transmitter, supply_range};
-use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte, Severity, VideoSignal};
+use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte, Setting, Severity, VideoSignal};
 use serde_json::{Value, json};
 
 pub(crate) struct AnalogCamera {
@@ -50,7 +50,10 @@ impl Part for AnalogCamera {
         }
     }
     fn describe(&self) -> Value {
-        json!({ "on": self.on, "standard": if self.pal { "PAL" } else { "NTSC" }, "menu_volts": self.menu_volts })
+        json!({ "on": self.on, "standard": if self.pal { "PAL" } else { "NTSC" }, "pal": self.pal, "menu_volts": self.menu_volts })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        vec![Setting::switch("pal", "PAL instead of NTSC")]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match (key, value.as_bool()) {

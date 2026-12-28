@@ -16,6 +16,9 @@ pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>) -> Vec<
     findings
 }
 
+pub const SINGLE_PIN_NET: &str = "single-pin-net";
+pub const NOWHERE: &str = "it goes nowhere";
+
 type Pins<'a> = Vec<(&'a PartSpec, &'a PinSpec)>;
 
 struct Board<'a> {
@@ -247,8 +250,8 @@ impl<'a> Board<'a> {
                 "Connector" | "TestPoint" | "UsbConnector" => Severity::Info,
                 _ => Severity::Warning,
             };
-            let message = format!("net {net} only reaches {}.{} ({}): it goes nowhere", part.reference, pin.number, pin.name);
-            findings.push(finding(severity, "single-pin-net", &[net, &part.reference], message));
+            let message = format!("net {net} only reaches {}.{} ({}): {NOWHERE}", part.reference, pin.number, pin.name);
+            findings.push(finding(severity, SINGLE_PIN_NET, &[net, &part.reference], message));
         }
     }
 }

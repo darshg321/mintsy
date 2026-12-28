@@ -2,7 +2,7 @@
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Field, Sampler, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec};
+use board::{Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -211,6 +211,9 @@ impl Device for Qmc6309 {
         });
         self.field.describe(&mut state);
         state
+    }
+    fn settings(&self) -> Vec<Setting> {
+        Field::SETTINGS.to_vec()
     }
     fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         if key == "noise" {

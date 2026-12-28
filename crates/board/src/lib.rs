@@ -11,10 +11,12 @@ mod media;
 mod part;
 mod paths;
 mod processor;
+mod setting;
 mod solver;
 mod spec;
 mod state;
 mod trace;
+mod usb;
 
 pub use bus::I2cResult;
 pub use clock::Clock;
@@ -22,8 +24,10 @@ pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
 pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 pub use processor::{Control, Line, Processor, SerialPort, UsbFunction};
+pub use setting::{Setting, SettingKind};
 pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};
+pub use usb::{UsbDevice, UsbPacket, UsbReply, UsbToken};
 
 /// Virtual time in nanoseconds since power-on.
 pub type Ns = u64;

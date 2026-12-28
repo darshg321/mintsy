@@ -6,7 +6,7 @@ use super::sensirion::{Answer, crc, serial};
 use super::shell::{self, Device, Io, MS};
 use super::{Air, number_in, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec};
+use board::{Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -258,6 +258,12 @@ impl Device for Sgp4x {
             state["raw_nox"] = json!(self.raw[1]);
         }
         state
+    }
+    fn settings(&self) -> Vec<Setting> {
+        let mut settings = vec![Setting::number("voc_ppb", "Organic vapours", [0.0, 10e3], 10.0, "ppb")];
+        settings.extend(self.with_nox.then_some(Setting::number("nox_ppb", "Nitrogen oxides", [0.0, 1000.0], 1.0, "ppb")));
+        settings.extend(Air::SETTINGS);
+        settings
     }
     fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         match key {

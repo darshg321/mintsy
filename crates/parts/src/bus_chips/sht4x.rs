@@ -3,7 +3,7 @@ use super::sensirion::{Answer, serial, ticks};
 use super::shell::{self, Device, Io};
 use super::{Air, unknown};
 use crate::bmp280::{Noise, noise_factor};
-use board::{Ns, Part, PartSpec};
+use board::{Ns, Part, PartSpec, Setting};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -175,6 +175,9 @@ impl Device for Sht4x {
             "heater": self.busy.is_some_and(|job| job.heater.is_some()),
             "measurements": self.measurements,
         })
+    }
+    fn settings(&self) -> Vec<Setting> {
+        Air::SETTINGS.to_vec()
     }
     fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
         if key == "noise" {
