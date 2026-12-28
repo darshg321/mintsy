@@ -216,14 +216,20 @@ struct Cycle<'a> {
     at: Cycles,
     index: usize,
     inputs: u32,
-    /// Flags as they were when the cycle began, and what this cycle does to them.
+    /// Flags as they were when the cycle began.
     flags: u8,
-    raise: &'a mut u8,
-    lower: &'a mut u8,
+    change: &'a mut Change,
     out: &'a mut u32,
     oe: &'a mut u32,
     debug: &'a mut u32,
-    effects: &'a mut Effects,
+}
+
+/// What came of a cycle, and flags that go up and down at its end.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct Change {
+    effects: Effects,
+    raise: u8,
+    lower: u8,
 }
 
 /// How an instruction ended.
@@ -260,7 +266,7 @@ impl Machine {
         let word = u32::from(self.forced.unwrap_or(memory[(self.pc & 31) as usize]));
         let is_out = word >> 13 == 3;
         if !is_out && self.shiftctrl & AUTOPULL != 0 && self.refill() {
-            cycle.effects.fifos = true;
+            cycle.change.effects.fifos = true;
         }
         let done = self.execute(word, cycle);
         // The side of a stalled instruction is set all the same, and wins over what it does to the same pins.
@@ -273,7 +279,7 @@ impl Machine {
                 let count = side_bits - u32::from(optional);
                 let value = (field >> (5 - side_bits)) & !(u32::from(optional) << count);
                 let target = if self.execctrl & SIDE_PINDIR != 0 { &mut *cycle.oe } else { &mut *cycle.out };
-                cycle.effects.pins |= place(target, (self.pinctrl >> 10) & 31, count, value);
+                cycle.change.effects.pins |= place(target, (self.pinctrl >> 10) & 31, count, value);
             }
         }
         match done {
@@ -342,7 +348,7 @@ impl Machine {
                         let flag = self.flag(number, cycle.index);
                         let set = cycle.flags & flag != 0;
                         if set && polarity {
-                            *cycle.lower |= flag;
+                            cycle.change.lower |= flag;
                         }
                         if set != polarity {
                             return Done::Wait(Stall::Flag);
@@ -366,7 +372,7 @@ impl Machine {
                     }
                 } else {
                     self.rx.push_back(self.isr);
-                    cycle.effects.fifos = true;
+                    cycle.change.effects.fifos = true;
                 }
                 (self.isr, self.isr_count) = (0, 0);
                 Done::Next
@@ -380,7 +386,7 @@ impl Machine {
                 match self.tx.pop_front() {
                     Some(value) => {
                         self.osr = value;
-                        cycle.effects.fifos = true;
+                        cycle.change.effects.fifos = true;
                     }
                     None if word & 0x20 != 0 => {
                         *cycle.debug |= 1 << (24 + cycle.index); // TXSTALL
@@ -421,11 +427,11 @@ impl Machine {
             6 => {
                 let flag = self.flag(word & 31, cycle.index);
                 if word & 0x40 != 0 {
-                    *cycle.lower |= flag;
+                    cycle.change.lower |= flag;
                     return Done::Next;
                 }
                 if first {
-                    *cycle.raise |= flag;
+                    cycle.change.raise |= flag;
                     return if word & 0x20 != 0 { Done::Wait(Stall::FlagClear) } else { Done::Next };
                 }
                 if cycle.flags & flag != 0 { Done::Wait(Stall::FlagClear) } else { Done::Next }
@@ -434,10 +440,10 @@ impl Machine {
                 let value = word & 31;
                 let (base, count) = ((self.pinctrl >> 5) & 31, (self.pinctrl >> 26) & 7);
                 match (word >> 5) & 7 {
-                    0 => cycle.effects.pins |= place(cycle.out, base, count, value),
+                    0 => cycle.change.effects.pins |= place(cycle.out, base, count, value),
                     1 => self.x = value,
                     2 => self.y = value,
-                    4 => cycle.effects.pins |= place(cycle.oe, base, count, value),
+                    4 => cycle.change.effects.pins |= place(cycle.oe, base, count, value),
                     _ => {}
                 }
                 Done::Next
@@ -452,7 +458,7 @@ impl Machine {
             return;
         }
         let target = if directions { &mut *cycle.oe } else { &mut *cycle.out };
-        cycle.effects.pins |= place(target, self.pinctrl & 31, (self.pinctrl >> 20) & 63, value);
+        cycle.change.effects.pins |= place(target, self.pinctrl & 31, (self.pinctrl >> 20) & 63, value);
     }
 
     fn shift_in(&mut self, word: u32, count: u32, first: bool, cycle: &mut Cycle) -> Done {
@@ -482,7 +488,7 @@ impl Machine {
             }
             self.rx.push_back(self.isr);
             (self.isr, self.isr_count) = (0, 0);
-            cycle.effects.fifos = true;
+            cycle.change.effects.fifos = true;
         }
         Done::Next
     }
@@ -492,7 +498,7 @@ impl Machine {
         if automatic && self.osr_count >= self.pull_threshold() {
             // it cannot fill the OSR and use it in the same cycle
             if self.refill() {
-                cycle.effects.fifos = true;
+                cycle.change.effects.fifos = true;
             } else {
                 *cycle.debug |= 1 << (24 + cycle.index);
             }
@@ -510,7 +516,7 @@ impl Machine {
         };
         self.osr_count = (self.osr_count + count).min(32);
         if automatic && self.refill() {
-            cycle.effects.fifos = true;
+            cycle.change.effects.fifos = true;
         }
         match (word >> 5) & 7 {
             0 => self.put(cycle, false, value),
@@ -582,54 +588,87 @@ impl Pio {
         self.raw_interrupts() & self.enable[line] | self.force[line] != 0
     }
 
-    /// Everything that happens in cycle `at`, which is `next`. Nothing outside will look before `horizon`.
-    #[inline]
-    pub fn run(&mut self, at: Cycles, horizon: Cycles, past: &Past) -> Effects {
-        let mut effects = Effects::default();
-        let (mut raise, mut lower) = (0, 0);
-        let inputs = {
-            let late = past.at(at.saturating_sub(SYNC)) as u32;
-            if self.bypass == 0 { late } else { late & !self.bypass | past.at(at.saturating_sub(BYPASSED)) as u32 & self.bypass }
-        };
-        for index in 0..MACHINES {
-            let machine = &mut self.machines[index];
-            if machine.next != at {
-                continue;
-            }
-            let mut cycle = Cycle {
-                at,
-                index,
-                inputs,
-                flags: self.flags,
-                raise: &mut raise,
-                lower: &mut lower,
-                out: &mut self.out,
-                oe: &mut self.oe,
-                debug: &mut self.debug,
-                effects: &mut effects,
-            };
-            let place = machine.pc;
-            machine.step(&self.memory, &mut cycle);
-            match machine.stall {
-                // the OSR was filled in this cycle, and the OUT goes on in the next
-                Some(Stall::Transmit) if machine.shiftctrl & AUTOPULL != 0 && machine.osr_count < machine.pull_threshold() => {
-                    machine.next = at;
-                    machine.advance(1);
-                    machine.next = machine.tick;
+    /// Runs up to `horizon`, before which nobody outside looks, or to the first cycle with an effect that somebody has to hear
+    /// of. `Err` is when the block goes on by itself if there was none.
+    pub fn run(&mut self, horizon: Cycles, past: &Past) -> Result<(Cycles, Effects), Cycles> {
+        loop {
+            // who is next, and until when it has the block for itself
+            let (mut first, mut at, mut second) = (0, NEVER, NEVER);
+            for (index, machine) in self.machines.iter().enumerate() {
+                if machine.next < at {
+                    (first, at, second) = (index, machine.next, at);
+                } else {
+                    second = second.min(machine.next);
                 }
-                None if machine.next != NEVER && machine.pc == place => machine.spin(&self.memory, horizon),
-                _ => {}
+            }
+            if at > horizon {
+                return Err(at);
+            }
+            let mut change = Change::default();
+            if second > at {
+                at = self.run_alone(first, horizon.min(second - 1), past, &mut change);
+            } else {
+                let inputs = self.inputs(at, past);
+                for index in 0..MACHINES {
+                    if self.machines[index].next == at {
+                        self.step(index, at, horizon, inputs, &mut change);
+                    }
+                }
+            }
+            if change.raise | change.lower != 0 {
+                let flags = self.flags & !change.lower | change.raise;
+                if flags != self.flags {
+                    self.flags = flags;
+                    change.effects.flags = true;
+                    self.flags_changed(at + 1);
+                }
+            }
+            if change.effects != Effects::default() {
+                return Ok((at, change.effects));
             }
         }
-        if raise | lower != 0 {
-            let flags = self.flags & !lower | raise;
-            if flags != self.flags {
-                self.flags = flags;
-                effects.flags = true;
-                self.flags_changed(at + 1);
+    }
+
+    /// One machine while the others wait. Ends at `limit`, or with a change. Returns the cycle of its last instruction.
+    fn run_alone(&mut self, index: usize, limit: Cycles, past: &Past, change: &mut Change) -> Cycles {
+        // from here on the inputs stay the same for all we know
+        let settled = past.changed().saturating_add(SYNC);
+        let mut at = self.machines[index].next;
+        let mut inputs = self.inputs(at, past);
+        loop {
+            self.step(index, at, limit, inputs, change);
+            let next = self.machines[index].next;
+            if next > limit || *change != Change::default() {
+                return at;
             }
+            if at < settled {
+                inputs = self.inputs(next, past);
+            }
+            at = next;
         }
-        effects
+    }
+
+    /// What the machines see in this cycle.
+    fn inputs(&self, at: Cycles, past: &Past) -> u32 {
+        let late = past.at(at.saturating_sub(SYNC)) as u32;
+        if self.bypass == 0 { late } else { late & !self.bypass | past.at(at.saturating_sub(BYPASSED)) as u32 & self.bypass }
+    }
+
+    #[inline(always)]
+    fn step(&mut self, index: usize, at: Cycles, horizon: Cycles, inputs: u32, change: &mut Change) {
+        let machine = &mut self.machines[index];
+        let mut cycle = Cycle { at, index, inputs, flags: self.flags, change, out: &mut self.out, oe: &mut self.oe, debug: &mut self.debug };
+        let place = machine.pc;
+        machine.step(&self.memory, &mut cycle);
+        match machine.stall {
+            // the OSR was filled in this cycle, and the OUT goes on in the next
+            Some(Stall::Transmit) if machine.shiftctrl & AUTOPULL != 0 && machine.osr_count < machine.pull_threshold() => {
+                machine.advance(1);
+                machine.next = machine.tick;
+            }
+            None if machine.pc == place && machine.next != NEVER => machine.spin(&self.memory, horizon),
+            _ => {}
+        }
     }
 
     /// Machines that wait for a flag look again.

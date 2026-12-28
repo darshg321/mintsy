@@ -481,7 +481,10 @@ impl Soc {
     fn io_word(&mut self, mem: &mut Memory, address: u32) -> Result<(u32, Cycles), BusError> {
         let offset = address & 0xFFC;
         if let Some(what) = self.system.fast_in_reset(address >> 20) {
-            self.held_in_reset(what);
+            // the start-up code of the SDK looks at the USB controller to see whether it is off
+            if address >> 20 != 0x501 {
+                self.held_in_reset(what);
+            }
             return Ok((0, 1));
         }
         Ok(match address >> 20 {

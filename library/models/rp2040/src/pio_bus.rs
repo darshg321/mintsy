@@ -12,20 +12,15 @@ impl Soc {
     /// somebody else is due.
     pub(crate) fn pio_event(&mut self, block: usize, limit: Cycles) {
         let horizon = limit.min(self.due_without(slot::PIO + block));
-        loop {
-            let at = self.pio[block].next();
-            if at > horizon {
-                self.set_due(slot::PIO + block, at);
-                return;
-            }
-            self.now = self.now.max(at);
-            let effects = self.pio[block].run(at, horizon, &self.gpio.inputs);
-            if effects != Effects::default() {
+        let next = match self.pio[block].run(horizon, &self.gpio.inputs) {
+            Ok((at, effects)) => {
+                self.now = self.now.max(at);
                 self.pio_effects(block, effects);
-                self.set_due(slot::PIO + block, self.pio[block].next());
-                return;
+                self.pio[block].next()
             }
-        }
+            Err(next) => next,
+        };
+        self.set_due(slot::PIO + block, next);
     }
 
     fn pio_effects(&mut self, block: usize, effects: Effects) {
