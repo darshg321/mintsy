@@ -140,8 +140,41 @@ fn is_near([start, end]: [Point; 2], place: Point, distance: i64) -> bool {
     (to_x - along * x).hypot(to_y - along * y) <= distance as f64
 }
 
-/// The islands of one sheet. `below` finds the sheet that a box on the page stands for.
-pub fn of_sheet(design: &Design, sheet: usize, below: &HashMap<(usize, usize), usize>) -> Vec<Island> {
+/// The island of everything on a sheet, in the order of `Page`: as an index into the islands of that sheet.
+#[derive(Debug, Default)]
+pub struct Places {
+    pub wires: Vec<usize>,
+    pub buses: Vec<usize>,
+    pub entries: Vec<usize>,
+    pub junctions: Vec<usize>,
+    pub labels: Vec<usize>,
+    /// By box and pin.
+    pub sheet_pins: HashMap<(usize, usize), usize>,
+    /// By symbol and pin.
+    pub pins: HashMap<(usize, usize), usize>,
+}
+
+impl Places {
+    fn add(&mut self, item: Item, island: usize) {
+        match item {
+            Item::Wire(_) => self.wires.push(island),
+            Item::Bus(_) => self.buses.push(island),
+            Item::Entry => self.entries.push(island),
+            Item::Junction => self.junctions.push(island),
+            Item::NoConnect => {}
+            Item::Label(_) => self.labels.push(island),
+            Item::SheetPin(drawn, pin) => {
+                self.sheet_pins.insert((drawn, pin), island);
+            }
+            Item::Pin(pin) => {
+                self.pins.insert((pin.symbol, pin.pin), island);
+            }
+        }
+    }
+}
+
+/// The islands of one sheet, and what is on which. `below` finds the sheet that a box on the page stands for.
+pub fn of_sheet(design: &Design, sheet: usize, below: &HashMap<(usize, usize), usize>) -> (Vec<Island>, Places) {
     let page = &design.pages[design.sheets[sheet].page];
     let (wires, buses) = (Lines::new(&page.wires), Lines::new(&page.buses));
     let mut items = Vec::new();
@@ -274,8 +307,9 @@ fn collect(
     items: &[Item],
     union: &mut Union,
     below: &HashMap<(usize, usize), usize>,
-) -> Vec<Island> {
+) -> (Vec<Island>, Places) {
     let page = &design.pages[design.sheets[sheet].page];
+    let mut places = Places::default();
     let mut place = vec![usize::MAX; items.len()];
     let mut islands: Vec<Island> = Vec::new();
     for (index, item) in items.iter().enumerate() {
@@ -284,6 +318,7 @@ fn collect(
             place[root] = islands.len();
             islands.push(Island { sheet, ..Island::default() });
         }
+        places.add(*item, place[root]);
         let island = &mut islands[place[root]];
         match *item {
             Item::NoConnect => island.no_connect = true,
@@ -326,7 +361,7 @@ fn collect(
         });
         island.bus = island.drivers.first().and_then(|driver| Bus::parse(&driver.name, &design.aliases));
     }
-    islands
+    (islands, places)
 }
 
 /// The name a pin gives to its net, if it is a pin that does.
