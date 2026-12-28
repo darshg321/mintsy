@@ -11,5 +11,7 @@ kind = "connector"
 when = [
   { symbol = ["Connector:*", "Connector_*:*", "*:Conn_*", "*:Bus_*"] },
   { refs = ["J", "CN", "CON", "CONN", "P"] },
+  { id = ["Conn_0*", "Conn_1*", "Conn_2*"] },
+  { footprint = ["*PIN-HEADER*", "*PIN_HEADER*", "*PinHeader*", "*PinSocket*"] },
   { footprint = ["*D-SUB*", "*TF-SMD*", "*microSD*", "*Connector_*:*", "*HDR-*", "*FPC*"], refs = ["CARD", "DSUB", "SD", "FPC", "U", "H", "X"] },
 ]

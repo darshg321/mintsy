@@ -5,7 +5,7 @@
 name = "Stepper motor"
 description = "Two-phase stepper motor of the size NEMA 17, alone or with an axis and its end switches"
 manufacturer = "Changzhou Songyang"
-status = "tested"
+status = "assumed"
 leaves_out = "resonance of the frame, backlash, iron losses, less torque of a hot motor, saturation above the rated current. Friction, detent torque, damping and what it moves are estimates"
 model = "StepperMotor"
 

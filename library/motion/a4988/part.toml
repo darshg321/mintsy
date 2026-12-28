@@ -1,0 +1,48 @@
+name = "A4988"
+description = "Stepper driver, STEP/DIR, up to 1/16 step, 2 A, 8 to 35 V, QFN-28"
+manufacturer = "Allegro MicroSystems"
+parts = ["A4988SETTR-T"]
+status = "tested"
+leaves_out = "the single pulses of the chopper with their noise, ripple and decay modes (what is simulated is the average current), minimum pulse widths, the undervoltage lockout of the charge pump. The time in which the chip warms up is an estimate"
+model = "StepDriver"
+
+[[datasheet]]
+title = "A4988 datasheet"
+revision = "Rev. 8"
+url = "https://www.allegromicro.com/~/media/files/datasheets/a4988-datasheet.ashx"
+sha256 = "d1dfba3bb7be2cbf2b689f39424569fc78b1f4fd1f427648bbd8f291ebb933ea"
+
+[functions]
+VM = ["VBB", "VBB1", "VBB2", "VMOT"]
+ENABLE = ["~{ENABLE}", "EN", "~{EN}"]
+RESET = ["~{RESET}", "RST"]
+SLEEP = ["~{SLEEP}", "SLP"]
+VREF = ["REF"]
+
+[rules]
+motor_volts = { value = [8.0, 35.0], page = 4, source = "electrical characteristics, operating", quote = "Load Supply Voltage Range VBB" }
+motor_volts_abs = { value = 35.0, page = 2, source = "absolute maximum ratings", quote = "Load Supply Voltage VBB 35 V" }
+logic_volts = { value = [3.0, 5.5], page = 4, source = "electrical characteristics, operating", quote = "Logic Supply Voltage Range VDD Operating 3" }
+input_levels = { value = [0.3, 0.7], page = 4, source = "electrical characteristics, as shares of VDD", quote = ["VIN(1) VDD × 0.7", "VIN(0) VDD × 0.3"] }
+amps_peak = { value = 2.0, page = 2, source = "absolute maximum ratings", quote = "Output Current IOUT ±2 A" }
+rds_on_low = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = "Sink driver, IOUT = 1.5 A 320 430 mΩ" }
+rds_on_high = { value = 0.32, page = 4, source = "electrical characteristics, typical", quote = "Source driver, IOUT = –1.5 A 320 430 mΩ" }
+loss_ohms = { value = 0.64, page = 4, source = "electrical characteristics", quote = ["Sink driver, IOUT = 1.5 A 320", "Source driver, IOUT = –1.5 A 320"], derived = "two transistors in line in each coil: 0.32 + 0.32" }
+idle_ma = { value = 2, page = 4, source = "electrical characteristics, the most", quote = "Motor Supply Current IBB Operating, outputs disabled 2 mA" }
+reference_gain = { value = 8, page = 9, source = "internal PWM current control", quote = "ITripMAX = VREF / ( 8" }
+vref_max = { value = 4.0, page = 4, source = "electrical characteristics", quote = "Reference Input Voltage Range VREF 0 4 V" }
+kelvin_per_watt = { value = 32, page = 5, source = "thermal characteristics", quote = "Package Thermal Resistance RθJA Four-layer PCB, based on JEDEC standard 32" }
+shutdown_c = { value = 165, page = 4, source = "electrical characteristics, typical", quote = "Thermal Shutdown Temperature TTSD 165" }
+shutdown_hysteresis_c = { value = 15, page = 4, source = "electrical characteristics, typical", quote = "Thermal Shutdown Hysteresis TTSDHYS 15" }
+pull_down_ohms = { value = 100000, page = 7, source = "microstep select; that of MS2 has 50 kΩ", quote = "MS3 pins have a 100 kΩ pull-down resistance" }
+microsteps = { value = [1, 2, 4, 8, 1, 1, 1, 16], page = 6, source = "table 1, by MS3, MS2 and MS1; three of the eight are not in it", quote = ["L L L Full Step", "H L L Half Step", "L H L Quarter Step", "H H L Eighth Step", "H H H Sixteenth Step"], derived = "full step 1, half step 2, and so on; 1 where the table says nothing" }
+
+[[package]]
+footprint = ["*QFN-28*"]
+page = 18
+source = "pinout diagram and terminal list"
+quote = ["CP1 4", "CP2 5", "VCP 6", "MS1 9", "MS2 10", "MS3 11", "VDD 15", "STEP 16"]
+pads = { 1 = "OUT2B", 2 = "ENABLE", 3 = "GND", 4 = "CP1", 5 = "CP2", 6 = "VCP", 7 = "NC", 8 = "VREG", 9 = "MS1", 10 = "MS2", 11 = "MS3", 12 = "RESET", 13 = "ROSC", 14 = "SLEEP", 15 = "VDD", 16 = "STEP", 17 = "VREF", 18 = "GND", 19 = "DIR", 20 = "NC", 21 = "OUT1B", 22 = "VM", 23 = "SENSE1", 24 = "OUT1A", 25 = "NC", 26 = "OUT2A", 27 = "SENSE2", 28 = "VM", 29 = "GND", EP = "GND" }
+
+[[match]]
+when = [{ id = ["A4988", "A4988SET*"] }]

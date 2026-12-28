@@ -1,0 +1,90 @@
+# A small board that sits in two rows of sockets. The trimmer sets the current: `switch REF/RV1 0.4`, or `position` of RV1.
+name = "DRV8825 stepper driver carrier"
+description = "DRV8825 on a small board, as plugged into RAMPS and other printer boards"
+manufacturer = "Pololu"
+parts = ["DRV8825BREAKOUT"]
+status = "assumed"
+leaves_out = "the capacitors. The resistor in front of the trimmer is an estimate"
+model = "Module"
+
+# of the chip; the carrier itself has none
+[[datasheet]]
+title = "SLVSA73F DRV8825"
+revision = "F, July 2014"
+url = "https://www.ti.com/lit/ds/symlink/drv8825.pdf"
+sha256 = "89082db6394fb0bc8115bfc7f2842c6cea83b2cd92fa297cfcefbda5da8d4179"
+
+[functions]
+VMOT = ["VM", "VMOT"]
+GND = ["GND@0", "GND@1"]
+ENABLE = ["~{ENABLE}", "EN", "~{EN}"]
+RESET = ["~{RESET}", "RST", "~{RST}"]
+SLEEP = ["~{SLEEP}", "SLP", "~{SLP}"]
+MS1 = ["M0", "MODE0"]
+MS2 = ["M1", "MODE1"]
+MS3 = ["M2", "MODE2"]
+FAULT = ["~{FAULT}", "FLT", "~{FLT}"]
+
+# as KiCad's symbol and footprint count them
+[[package]]
+footprint = ["*Pololu_Breakout*"]
+source = "KiCad's symbol Pololu_Breakout_DRV8825"
+pads = { 1 = "GND", 2 = "FAULT", 3 = "2A", 4 = "1A", 5 = "1B", 6 = "2B", 7 = "GND", 8 = "VMOT", 9 = "ENABLE", 10 = "MS1", 11 = "MS2", 12 = "MS3", 13 = "RESET", 14 = "SLEEP", 15 = "STEP", 16 = "DIR" }
+
+[[inside]]
+ref = "U1"
+value = "DRV8825"
+[inside.wires]
+VM = "VMOT"
+GND = "GND"
+STEP = "STEP"
+DIR = "DIR"
+ENABLE = "ENABLE"
+MS1 = "MS1"
+MS2 = "MS2"
+MS3 = "MS3"
+RESET = "RESET"
+SLEEP = "SLEEP"
+OUT1A = "1A"
+OUT1B = "1B"
+OUT2A = "2A"
+OUT2B = "2B"
+SENSE1 = "SENSE1"
+SENSE2 = "SENSE2"
+VREF = "REF"
+FAULT = "FAULT_CHIP"
+VREG = "3V3"
+VREF2 = "REF"
+
+[[inside]]
+ref = "R1"
+value = "100m"
+symbol = "Device:R"
+wires = { 1 = "SENSE1", 2 = "GND" }
+
+[[inside]]
+ref = "R2"
+value = "100m"
+symbol = "Device:R"
+wires = { 1 = "SENSE2", 2 = "GND" }
+
+[[inside]]
+ref = "R3"
+value = "1.5k"
+symbol = "Device:R"
+wires = { 1 = "FAULT", 2 = "FAULT_CHIP" }
+
+[[inside]]
+ref = "R5"
+value = "1k"
+symbol = "Device:R"
+wires = { 1 = "3V3", 2 = "TOP" }
+
+[[inside]]
+ref = "RV1"
+value = "10k"
+symbol = "Device:R_Potentiometer"
+wires = { 1 = "TOP", 2 = "REF", 3 = "GND" }
+
+[[match]]
+when = [{ id = ["DRV8825BREAKOUT", "DRV8825_BREAKOUT", "DRV8825 carrier", "Pololu_Breakout_DRV8825", "StepStick*DRV8825*"] }, { symbol = ["*:Pololu_Breakout_DRV8825", "*:DRV8825_BREAKOUT*"] }]

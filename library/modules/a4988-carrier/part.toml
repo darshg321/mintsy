@@ -1,0 +1,91 @@
+# A small board that sits in two rows of sockets. The trimmer sets the current: `switch REF/RV1 0.4`, or `position` of RV1.
+name = "A4988 stepper driver carrier"
+description = "A4988 on a small board, as plugged into RAMPS and other printer boards"
+manufacturer = "Pololu"
+parts = ["A4988BREAKOUT"]
+status = "assumed"
+leaves_out = "the capacitors. Sense resistors of 68 mΩ are those of Pololu's carrier since 2017; older ones have 50 mΩ and copies 100 mΩ. The resistors around the trimmer are estimates"
+model = "Module"
+
+# of the chip; the carrier itself has none
+[[datasheet]]
+title = "A4988 datasheet"
+revision = "Rev. 8"
+url = "https://www.allegromicro.com/~/media/files/datasheets/a4988-datasheet.ashx"
+sha256 = "d1dfba3bb7be2cbf2b689f39424569fc78b1f4fd1f427648bbd8f291ebb933ea"
+
+[functions]
+VMOT = ["VM", "VMOT"]
+VDD = ["VCC", "VLOGIC"]
+GND = ["GND@0", "GND@1"]
+ENABLE = ["~{ENABLE}", "EN", "~{EN}"]
+RESET = ["~{RESET}", "RST", "~{RST}"]
+SLEEP = ["~{SLEEP}", "SLP", "~{SLP}"]
+
+# as KiCad's symbol and footprint count them
+[[package]]
+footprint = ["*Pololu_Breakout*"]
+source = "KiCad's symbol Pololu_Breakout_A4988"
+pads = { 1 = "GND", 2 = "VDD", 3 = "1B", 4 = "1A", 5 = "2A", 6 = "2B", 7 = "GND", 8 = "VMOT", 9 = "ENABLE", 10 = "MS1", 11 = "MS2", 12 = "MS3", 13 = "RESET", 14 = "SLEEP", 15 = "STEP", 16 = "DIR" }
+
+[[inside]]
+ref = "U1"
+value = "A4988"
+[inside.wires]
+VM = "VMOT"
+GND = "GND"
+STEP = "STEP"
+DIR = "DIR"
+ENABLE = "ENABLE"
+MS1 = "MS1"
+MS2 = "MS2"
+MS3 = "MS3"
+RESET = "RESET"
+SLEEP = "SLEEP"
+OUT1A = "1A"
+OUT1B = "1B"
+OUT2A = "2A"
+OUT2B = "2B"
+SENSE1 = "SENSE1"
+SENSE2 = "SENSE2"
+VREF = "REF"
+VDD = "VDD"
+
+[[inside]]
+ref = "R1"
+value = "68m"
+symbol = "Device:R"
+wires = { 1 = "SENSE1", 2 = "GND" }
+
+[[inside]]
+ref = "R2"
+value = "68m"
+symbol = "Device:R"
+wires = { 1 = "SENSE2", 2 = "GND" }
+
+[[inside]]
+ref = "R3"
+value = "100k"
+symbol = "Device:R"
+wires = { 1 = "SLEEP", 2 = "VDD" }
+
+[[inside]]
+ref = "R4"
+value = "100k"
+symbol = "Device:R"
+wires = { 1 = "ENABLE", 2 = "GND" }
+
+[[inside]]
+ref = "R5"
+value = "20k"
+symbol = "Device:R"
+wires = { 1 = "VDD", 2 = "TOP" }
+
+[[inside]]
+ref = "RV1"
+value = "10k"
+symbol = "Device:R_Potentiometer"
+wires = { 1 = "TOP", 2 = "REF", 3 = "GND" }
+
+[[match]]
+when = [{ id = ["A4988BREAKOUT", "A4988_BREAKOUT", "A4988 carrier", "Pololu_Breakout_A4988", "StepStick*A4988*"] }, { symbol = ["*:Pololu_Breakout_A4988", "*:A4988_BREAKOUT*"] }]

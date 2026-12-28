@@ -325,10 +325,12 @@ impl Reader {
         let number = node.arg(0).unwrap_or_default();
         pcb.pads.push(Pad { reference: reference.to_owned(), number: number.to_owned(), net: net.clone() });
         if let Some(part) = pcb.parts.last_mut().filter(|_| !number.is_empty()) {
-            let function = node.text("pinfunction").unwrap_or_default();
+            // without a symbol the pads may be called after what they are for, "EN" or "VMOT"
+            let named = if is_name(number) { number } else { "" };
+            let function = node.text("pinfunction").map_or(named, |function| without_pad(function, number));
             part.pins.push(Pin {
                 number: number.to_owned(),
-                function: function_name(without_pad(function, number)),
+                function: function_name(function),
                 kind: node.text("pintype").unwrap_or_default().trim_end_matches("+no_connect").to_owned(),
                 net,
                 unit: 0,
@@ -461,6 +463,12 @@ pub fn pad_shapes(node: Node) -> Vec<Outline> {
     }
 }
 
+/// Whether a pad has a name instead of a place: "12" and "AB7" say where it is.
+fn is_name(pad: &str) -> bool {
+    let place = pad.trim_start_matches(|c: char| c.is_ascii_uppercase());
+    pad.contains(|c: char| c.is_ascii_alphabetic()) && (place.is_empty() || place.contains(|c: char| !c.is_ascii_digit()))
+}
+
 fn round_rect(node: Node, w: f64, h: f64) -> Outline {
     let ratio = |name| node.child(name).and_then(|ratio| ratio.number(0)).unwrap_or(0.0);
     let short = w.min(h);
@@ -515,5 +523,20 @@ mod tests {
             pad(r#"(pad "1" smd roundrect (at 0 0) (size 1 1) (roundrect_rratio 0.1) (chamfer_ratio 0.3) (chamfer top_left))"#);
         assert!(!covers(&cut, -0.4, -0.4) && covers(&cut, -0.34, -0.34), "top left is cut at 45 degrees");
         assert!(covers(&cut, 0.46, 0.46) && !covers(&cut, 0.49, 0.49), "bottom right is rounded");
+    }
+}
+
+#[cfg(test)]
+mod name_tests {
+    use super::is_name;
+
+    #[test]
+    fn a_pad_may_be_called_after_what_it_is_for() {
+        for name in ["EN", "VMOT", "1A", "GND@0", "K", "5V"] {
+            assert!(is_name(name), "{name}");
+        }
+        for place in ["1", "28", "A4", "AB12"] {
+            assert!(!is_name(place), "{place}");
+        }
     }
 }

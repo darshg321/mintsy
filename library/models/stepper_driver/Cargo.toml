@@ -5,7 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [package.metadata.boardsim]
-models = ["TMC22xx"]
+models = ["TMC22xx", "StepDriver"]
 
 [lib]
 crate-type = ["cdylib", "rlib"]

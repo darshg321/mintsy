@@ -1,0 +1,22 @@
+name = "1N4001 to 1N4007"
+description = "1 A rectifier, 50 to 1000 V"
+manufacturer = "onsemi and others"
+parts = ["1N4001", "1N4002", "1N4003", "1N4004", "1N4005", "1N4006", "1N4007"]
+status = "tested"
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "Diode"
+functions = { K = ["C", "CATHODE", "-"], A = ["ANODE", "+"] }
+pads = { 1 = "K", 2 = "A" }
+
+[[datasheet]]
+title = "1N4001-D"
+revision = "18, June 2024"
+url = "https://www.onsemi.com/pdf/datasheet/1n4001-d.pdf"
+sha256 = "8a7f3f4421d38842efb5414d11ef230e673b24ccf62a3ccc5db68bc4b3314e11"
+
+[rules]
+vf = { value = 0.83, page = 2, source = "electrical characteristics, typical at 1 A", quote = "Maximum Instantaneous Forward Voltage Drop, (iF = 1.0 Amp, TJ = 25°C) vF 0.93 1.1 V", derived = "0.93 V at 1 A, less 1 A x 0.1 ohms" }
+amps_max = { value = 1.0, page = 2, source = "maximum ratings", quote = "Average Rectified Forward Current IO 1.0 A" }
+
+[[match]]
+when = [{ id = ["1N4001*", "1N4002*", "1N4003*", "1N4004*", "1N4005*", "1N4006*", "1N4007*"], pins = 2 }]

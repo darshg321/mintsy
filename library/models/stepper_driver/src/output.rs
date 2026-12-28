@@ -57,8 +57,9 @@ impl Bridge {
 pub struct Output {
     supply: Option<PinId>,
     bridges: [Option<Bridge>; 2],
-    /// Of the two transistors that conduct and the sense resistor.
-    pub ohms: f64,
+    /// Of the two transistors that conduct, and of the sense resistor.
+    ohms: f64,
+    pub sense_ohms: f64,
     on: bool,
     since: Ns,
     sum: Work,
@@ -66,11 +67,23 @@ pub struct Output {
 }
 
 impl Output {
-    pub fn new(ctx: &Ctx, supply: Option<PinId>, coils: [[&str; 2]; 2], ohms: f64) -> Self {
-        let bridge = |[one, two]: [&str; 2]| {
+    pub fn new(ohms: f64) -> Self {
+        Self {
+            supply: None,
+            bridges: [None, None],
+            ohms,
+            sense_ohms: 0.0,
+            on: false,
+            since: 0,
+            sum: Work::default(),
+            seconds: 0.0,
+        }
+    }
+    pub fn start(&mut self, ctx: &Ctx, supply: Option<PinId>, coils: [[&str; 2]; 2]) {
+        self.supply = supply;
+        self.bridges = coils.map(|[one, two]| {
             Some(Bridge { pins: [wired(ctx, one)?, wired(ctx, two)?], wanted: 0.0, share: 1.0, most: [0.0; 2], askew: 0 })
-        };
-        Self { supply, bridges: coils.map(bridge), ohms, on: false, since: 0, sum: Work::default(), seconds: 0.0 }
+        });
     }
     pub fn pins(&self) -> impl Iterator<Item = PinId> {
         self.bridges.iter().flatten().flat_map(|bridge| bridge.pins)
@@ -167,7 +180,7 @@ impl Output {
         for bridge in self.bridges.iter_mut().flatten() {
             let Some([one, two]) = across(ctx, bridge) else { continue };
             let apart = (one - two).abs();
-            let limit = (supply - (bridge.wanted * bridge.share).abs() * self.ohms).max(0.0);
+            let limit = (supply - (bridge.wanted * bridge.share).abs() * (self.ohms + self.sense_ohms)).max(0.0);
             if apart > limit * 1.001 + 1e-3 {
                 bridge.share = (bridge.share * limit / apart).clamp(1e-7, 1.0);
                 push(ctx, bridge, supply / 2.0);

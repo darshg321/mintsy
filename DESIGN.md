@@ -242,6 +242,7 @@ Motors and heat (`library/models/stepper_driver`, `stepper_motor`, `heaters`). *
 | Model | Pins | Params |
 |---|---|---|
 | `TMC22xx` | `VS` `VCC_IO` `GND` `STEP` `DIR` `ENN` `MS1` `MS2` `PDN_UART` `SPREAD` `STDBY` `VREF` `DIAG` `INDEX` `CLK` `5VOUT` `CPO` `CPI` `VCP` `OA1` `OA2` `OB1` `OB2` `BRA` `BRB` | figures of the entry; `microsteps` by MS2 and MS1, `version`, `ioin` (pins by bit of that register), `stallguard`, `addressed` |
+| `StepDriver` (A4988, DRV8825) | `VM` `VDD` `GND` `STEP` `DIR` `ENABLE` `MS1`..`MS3` `RESET` `SLEEP` `VREF` `VREF2` `SENSE1` `SENSE2` `OUT1A` `OUT1B` `OUT2A` `OUT2B` `FAULT` `HOME` | figures of the entry; `microsteps` by MS3, MS2 and MS1, `reference_gain`: amperes are the voltage at `VREF` divided by this and by the sense resistor |
 | `StepperMotor` (plug) | `A1` `A2` `B1` `B2`; with an axis `MIN1` `MIN2` `MAX1` `MAX2`, the contacts of its end switches | `amps`, `ohms`, `henry`, `holding_nm`, `rotor_gcm2`, `step_degrees`, `friction_nm`; the axis: `mm_per_turn`, `length_mm`, `at_mm`, `load_kg`, `reversed`, `switch_opens`; `[blocked]`, `[load_n]` or `[load_nm]`, `[position_mm]` |
 | `HotEnd`, `HeatedBed` (plugs) | `HEAT1` `HEAT2` `SENSE1` `SENSE2`, `FAN+` `FAN-` | `watts` at `volts`, `joules_per_k`, `watts_per_k`, `fan_watts_per_k`, `lag_s`, `celsius_max`, `sensor_table` or `sensor_ohms` and `sensor_beta`; `[temperature_c]`, `[air_c]`, `[heater_connected]`, `[sensor_connected]` |
 | `Fan` (plug) | `PLUS` `MINUS` `TACHO` | `volts`, `amps`, `rpm`; `[blocked]` |

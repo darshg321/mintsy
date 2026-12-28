@@ -1,0 +1,30 @@
+name = "STP55NF06L"
+description = "60 V, 55 A N-channel MOSFET for logic levels, TO-220 and D2PAK"
+manufacturer = "STMicroelectronics"
+parts = ["STP55NF06L", "STB55NF06L"]
+status = "tested"
+leaves_out = "gate charge, switching times, heat, the linear region"
+model = "NMosfet"
+functions = { G = ["GATE"], S = ["SOURCE"], D = ["DRAIN"] }
+
+[[datasheet]]
+title = "STP55NF06L"
+revision = "4, November 2006"
+url = "https://www.st.com/resource/en/datasheet/stp55nf06l.pdf"
+sha256 = "7e5b235a4d071fd797943bcf9638e9c17cc9b99d071dccd59ae51696f5504f25"
+
+[rules]
+vgs_th = { value = 1.7, page = 4, source = "on/off states, typical", quote = "VGS(th) Gate threshold voltage VDS= VGS, ID = 250µA 1 1.7 V" }
+rds_on = { value = 0.016, page = 4, source = "on/off states, typical at VGS = 5 V", quote = "0.016" }
+vgs_max = { value = 16.0, page = 3, source = "absolute maximum ratings", quote = "VGS Gate-source voltage ± 16 V" }
+amps_max = { value = 55.0, page = 3, source = "absolute maximum ratings, with the case at 25 °C", quote = "Drain current (continuous) at TC = 25°C 55 A" }
+
+[[package]]
+footprint = ["*"]
+page = 1
+source = "internal schematic diagram: gate, drain and source as pins 1 to 3, the tab is the drain"
+quote = "TO-220"
+pads = { 1 = "G", 2 = "D", 3 = "S", 4 = "D", TAB = "D" }
+
+[[match]]
+when = [{ id = ["STP55NF06L*", "STB55NF06L*", "P55NF06L*"] }]
