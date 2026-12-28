@@ -347,6 +347,7 @@ fn build(
     placed.retain(|part| wiring.components.iter().any(|own| own.reference == part.reference));
     let mut built = Built { merged_nets: wiring.merged_nets(), sits_at, inner: placed, ..Built::default() };
     let mut kinds = BTreeMap::new();
+    let mut left_open = BTreeSet::new();
     let mut uncompiled: Vec<String> = Vec::new();
     let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
     for component in &wiring.components {
@@ -360,6 +361,9 @@ fn build(
         }
         for pin in &component.pins {
             kinds.insert((component.reference.clone(), pin.number.clone()), pin.kind.clone());
+        }
+        if identified.coverage.status == Status::NotFitted {
+            left_open.extend(component.pins.iter().filter_map(|pin| pin.net.clone()));
         }
         if identified.useless.as_ref().is_some_and(is_uncompiled) {
             uncompiled.push(component.reference.clone());
@@ -397,7 +401,7 @@ fn build(
     let runs = |model: &str| models::find(model).is_some_and(|model| model.processor);
     built.spec.processors = built.spec.parts.iter().filter(|part| runs(&part.model)).map(|part| part.reference.clone()).collect();
     built.programs = programs(harness, &built.spec, &mut built.checks)?;
-    built.checks.extend(checks::run(&built.spec, &kinds));
+    built.checks.extend(checks::run(&built.spec, &kinds, &left_open));
     built.checks.sort_by_key(|finding| std::cmp::Reverse(finding.severity));
     Ok(built)
 }

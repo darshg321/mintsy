@@ -5,14 +5,15 @@ use board::{BoardSpec, Finding, Kind, PartSpec, PinSpec, Severity};
 use library::models::{self, Model};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `kinds`: electrical type of pads from the schematic symbols, by (reference, pad number).
-pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>) -> Vec<Finding> {
+/// `kinds`: electrical type of pads from the schematic symbols, by (reference, pad number). `left_open`: nets that end at a part which is
+/// left out on purpose, "do not populate".
+pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>, left_open: &BTreeSet<String>) -> Vec<Finding> {
     let board = Board::new(spec, kinds);
     let mut findings = Vec::new();
     board.supplies(&mut findings);
     board.outputs(&mut findings);
     board.capacitors(&mut findings);
-    board.lonely_nets(&mut findings);
+    board.lonely_nets(left_open, &mut findings);
     findings
 }
 
@@ -273,8 +274,9 @@ impl<'a> Board<'a> {
         Some(1.0 + between(top, middle)? / between(middle, bottom)?)
     }
 
-    fn lonely_nets(&self, findings: &mut Vec<Finding>) {
-        let mut lonely: Vec<_> = self.nets.iter().filter(|(_, on_net)| on_net.len() == 1).collect();
+    fn lonely_nets(&self, left_open: &BTreeSet<String>, findings: &mut Vec<Finding>) {
+        let is_lonely = |(net, on_net): &(&&str, &Pins)| on_net.len() == 1 && !left_open.contains(**net);
+        let mut lonely: Vec<_> = self.nets.iter().filter(is_lonely).collect();
         lonely.sort_by_cached_key(|(net, _)| natural_key(net));
         for (net, on_net) in lonely {
             let (part, pin) = on_net[0];

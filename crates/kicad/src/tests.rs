@@ -753,3 +753,21 @@ fn a_solder_jumper_is_as_its_footprint() {
     let selector = identified(&part("JP2", "SolderJumper_3_Bridged12", "Jumper:SolderJumper_3_Bridged12", footprint, three));
     assert_eq!(selector.part.unwrap().params["position"].as_f64(), Some(0.0));
 }
+
+/// A wire to a part that is left out on purpose is no mistake; one that somebody forgot is.
+#[test]
+fn a_wire_to_a_part_that_is_not_fitted_is_no_loose_end() {
+    let buffer = |net: &'static str| {
+        let pads = [("1", "", "-"), ("2", "", "/IN"), ("3", "GND", "GND"), ("4", "", net), ("5", "VCC", "+3V3")];
+        part("U1", "74LVC1G34", "74xGxx:74LVC1G34", "Package_TO_SOT_SMD:SOT-23-5", &pads)
+    };
+    let mut led = part("D1", "LED", "Device:LED", "", &[("1", "K", "GND"), ("2", "A", "/LAMP")]);
+    led.fitted = false;
+    let ends = |parts: Vec<Component>| {
+        checked(parts, BTreeMap::new())
+            .into_iter()
+            .filter(|(_, text)| text.contains("/LAMP") && text.contains("goes nowhere"))
+            .count()
+    };
+    assert_eq!((ends(vec![buffer("/LAMP"), led]), ends(vec![buffer("/LAMP")])), (0, 1));
+}
