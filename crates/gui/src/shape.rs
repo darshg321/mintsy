@@ -341,10 +341,10 @@ mod tests {
 
     #[test]
     fn a_path_is_read_as_it_is_written() {
-        assert_eq!(
-            pieces("M1.5-2h3v.5l-1 1.5zM.25.5h0"),
-            [vec![[1.5, -2.0], [4.5, -2.0], [4.5, -1.5], [3.5, 0.0]], vec![[0.25, 0.5], [0.25, 0.5]]]
-        );
+        assert_eq!(pieces("M1.5-2h3v.5l-1 1.5zM.25.5h0"), [
+            vec![[1.5, -2.0], [4.5, -2.0], [4.5, -1.5], [3.5, 0.0]],
+            vec![[0.25, 0.5], [0.25, 0.5]]
+        ]);
         // two half turns make a circle around 0, 0
         let circle = &pieces("M-1 0a1 1 0 0 1 2 0a1 1 0 0 1-2 0z")[0];
         assert!(circle.iter().all(|p| (p[0].hypot(p[1]) - 1.0).abs() < 1e-4), "{circle:?}");
@@ -359,20 +359,7 @@ mod tests {
         assert_eq!(size(&Patch::areas(std::slice::from_ref(&square))), 100.0);
         assert_eq!(size(&Patch::with_holes(&[&square, &hole])), 96.0);
         // the same hole as KiCad writes it, with a cut to it
-        let cut: Loop = [
-            [0.0, 0.0],
-            [10.0, 0.0],
-            [10.0, 10.0],
-            [0.0, 10.0],
-            [0.0, 2.0],
-            [2.0, 2.0],
-            [2.0, 4.0],
-            [4.0, 4.0],
-            [4.0, 2.0],
-            [2.0, 2.0],
-            [0.0, 2.0],
-        ]
-        .to_vec();
+        let cut: Loop = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0], [0.0, 2.0], [2.0, 2.0], [2.0, 4.0], [4.0, 4.0], [4.0, 2.0], [2.0, 2.0], [0.0, 2.0]].to_vec();
         let patch = Patch::areas(std::slice::from_ref(&cut));
         assert_eq!(size(&patch), 96.0);
         // nothing fades along the cut: 11 edges, 2 of them the cut
@@ -382,9 +369,7 @@ mod tests {
 
     #[test]
     fn the_way_out_leads_out() {
-        for corners in
-            [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], vec![[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]]]
-        {
+        for corners in [vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]], vec![[0.0, 0.0], [0.0, 10.0], [10.0, 10.0], [10.0, 0.0]]] {
             let patch = Patch::areas(std::slice::from_ref(&corners));
             for corner in &patch.corners {
                 let moved = [corner.at[0] + corner.out[0], corner.at[1] + corner.out[1]];

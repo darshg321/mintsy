@@ -1,0 +1,115 @@
+//! What hands do on the board: buttons, switches, knobs and plugs. Which finger is where, and what the board was told last.
+use crate::link::{Asked, Link};
+use crate::live::{Board, Grip, Now};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+
+/// What can keep a button down at the same time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Finger {
+    /// The mouse or a finger on the picture.
+    Pointer = 1,
+    /// Space or enter while the keyboard is at the button.
+    Focus = 2,
+    /// The key for the button that is chosen.
+    Key = 4,
+    /// The button beside the board.
+    Beside = 8,
+}
+
+#[derive(Debug, Default)]
+pub struct Hands {
+    /// Fingers on each button, as bits.
+    down: BTreeMap<String, u8>,
+    /// What a part was last told, until the board shows it.
+    told: BTreeMap<String, Value>,
+    asked: Vec<(String, Asked)>,
+}
+
+impl Hands {
+    pub fn is_held(&self, now: &Now, part: &str) -> bool {
+        self.told.get(part).map_or_else(|| now.is_closed(part), |told| *told == true)
+    }
+    /// Held by a finger right now, not only kept down.
+    pub fn is_pressed(&self, part: &str) -> bool {
+        self.down.get(part).is_some_and(|fingers| *fingers != 0)
+    }
+    /// The position of a switch among its own, or of a knob from 0 to 1.
+    pub fn position<'a>(&'a self, now: &'a Now, part: &str) -> &'a Value {
+        self.told.get(part).unwrap_or(&now.state(part)["position"])
+    }
+    pub fn place_of(&self, now: &Now, part: &str, positions: &[Value]) -> usize {
+        if positions.first().is_some_and(|first| first == "open") {
+            let closed = self.told.get(part).map_or_else(|| now.is_closed(part), |told| *told == "closed");
+            return usize::from(closed);
+        }
+        let at = self.position(now, part);
+        positions.iter().position(|position| position == at || position.as_f64().is_some() && position.as_f64() == at.as_f64()).unwrap_or(0)
+    }
+
+    /// A finger is on a button, or has left it. One that is held already lets go when the finger comes up.
+    pub fn finger(&mut self, link: &Link, now: &Now, part: &str, finger: Finger, on: bool) {
+        let before = self.down.get(part).copied().unwrap_or(0);
+        let after = if on { before | finger as u8 } else { before & !(finger as u8) };
+        if before == after {
+            return;
+        }
+        if after == 0 {
+            self.down.remove(part);
+            self.close(link, part, false);
+        } else {
+            if before == 0 && !self.is_held(now, part) {
+                self.close(link, part, true);
+            }
+            self.down.insert(part.to_owned(), after);
+        }
+    }
+    /// Keeps a button down until somebody lets it go.
+    pub fn hold(&mut self, link: &Link, now: &Now, part: &str) {
+        let held = self.is_held(now, part);
+        self.down.remove(part);
+        self.close(link, part, !held);
+    }
+    fn close(&mut self, link: &Link, part: &str, closed: bool) {
+        self.told.insert(part.to_owned(), closed.into());
+        let asked = link.touch(if closed { "hold" } else { "release" }, json!({ "part": part }));
+        self.asked.push((part.to_owned(), asked));
+    }
+    pub fn switch(&mut self, link: &Link, part: &str, to: &Value) {
+        self.told.insert(part.to_owned(), to.clone());
+        self.asked.push((part.to_owned(), link.touch("switch", json!({ "part": part, "position": to }))));
+    }
+    pub fn plug(&mut self, link: &Link, plug: &str, into: bool) {
+        self.asked.push((plug.to_owned(), link.touch(if into { "plug" } else { "unplug" }, json!({ "part": plug }))));
+    }
+
+    /// Nobody can hold a button through a window that is not there.
+    pub fn let_go(&mut self, link: &Link) {
+        for part in std::mem::take(&mut self.down).into_keys() {
+            self.close(link, &part, false);
+        }
+    }
+    /// Forgets what the board shows by now, and returns what went wrong.
+    pub fn catch_up(&mut self, board: &Board, now: &Now) -> Option<String> {
+        let shows = |part: &String, told: &Value| match board.control(part).map(|control| &control.is) {
+            Some(Grip::Button) => *told == now.is_closed(part),
+            Some(Grip::Switch(positions)) if positions.first().is_some_and(|first| first == "open") => {
+                (*told == "closed") == now.is_closed(part)
+            }
+            _ => told.as_f64() == now.state(part)["position"].as_f64(),
+        };
+        self.told.retain(|part, told| !shows(part, told));
+        let mut trouble = None;
+        let told = &mut self.told;
+        self.asked.retain(|(part, asked)| match asked.take() {
+            None => true,
+            Some(Ok(_)) => false,
+            Some(Err(error)) => {
+                told.remove(part);
+                trouble = Some(error);
+                false
+            }
+        });
+        trouble
+    }
+}
