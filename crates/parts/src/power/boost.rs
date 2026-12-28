@@ -1,5 +1,6 @@
 //! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW. With `steps_down` one that holds its
 //! output from inputs above it as well: a buck-boost converter.
+use crate::regulator::LowInput;
 use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use kit::electrical::{Consumer, rounded, wired};
 use kit::output::{Mode, Output, regulated};
@@ -19,6 +20,7 @@ struct Pins {
 }
 
 pub(crate) struct Boost {
+    low: LowInput,
     /// Reference at FB, or 0 for a fixed output of `volts`.
     vref: f64,
     volts: f64,
@@ -73,6 +75,7 @@ impl Boost {
         let or = |key: &str, fallback: f64| spec.param_f64(key, fallback);
         let start_volts = figures.number("vin_min");
         Self {
+            low: LowInput::default(),
             vref: or("vref", 0.0),
             volts: or("volts", 0.0),
             start_volts,
@@ -209,6 +212,10 @@ impl Part for Boost {
         if token == REST {
             self.resting = false;
             self.settle(ctx);
+        } else if token == LowInput::LOOK_AGAIN {
+            self.settle(ctx);
+            self.low.look_again(ctx, self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts));
+            self.check(ctx);
         } else if self.output.as_mut().is_some_and(Output::retry) {
             self.settle(ctx);
         }
@@ -218,7 +225,8 @@ impl Part for Boost {
         let name = ctx.reference();
         let (input, net) = (ctx.net_name(pins.input), ctx.net_name(pins.out));
         output.check(ctx, self.target.unwrap_or(0.0), pins.input);
-        if let Some(vin) = self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts) {
+        let low = self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts);
+        if let (Some(vin), true) = (low, self.low.is_wrong(ctx, low)) {
             let needed = self.start_volts;
             ctx.report(Severity::Error, Kind::Power, &[&name], || {
                 format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")

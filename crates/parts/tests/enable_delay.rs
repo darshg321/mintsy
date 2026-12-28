@@ -80,3 +80,36 @@ fn only_a_voltage_that_stays_in_between_is_reported() {
     fabric.advance_to(700 * MS);
     assert!(unsure(&fabric));
 }
+
+/// 4.7 uF and 100 uF keep some of the supply when its plug is pulled, and the input goes slowly through where a regulator would be off. That is how every
+/// board ends; an input that stays there is a mistake.
+#[test]
+fn a_supply_that_goes_is_no_mistake_and_one_that_is_too_low_is() {
+    const BUCK: &str = "U2 Buck VIN=/IN VOUT=/OUT FB=/FB GND=GND vref:0.8 vin_min:4.5 vin_max:18.0";
+    let parts = |battery: &'static str| {
+        [
+            battery,
+            BUCK,
+            "R1 Resistor 1=/OUT 2=/FB ohms:31250",
+            "R2 Resistor 1=/FB 2=GND ohms:10000",
+            "C1 Capacitor 1=/IN 2=GND farads:100e-6",
+            "R3 Resistor 1=/IN 2=GND ohms:20000",
+        ]
+    };
+    let stays_off = |fabric: &Fabric| fabric.findings().iter().any(|finding| finding.message.contains("stays off"));
+    let mut fabric = board(&parts("B1 Battery POS=/IN NEG=GND volts:12 ohms:0.05"));
+    fabric.advance_to(100 * MS);
+    fabric.plug("B1", false).unwrap();
+    let mut between = 0;
+    for ms in (200..12_000).step_by(100) {
+        fabric.advance_to(ms * MS);
+        between += u32::from(volts(&fabric, "/IN").is_some_and(|volts| (0.5..4.5).contains(&volts)));
+    }
+    assert!(between > 15 && !stays_off(&fabric), "{between}: {:#?}", fabric.findings());
+
+    let mut fabric = board(&parts("B1 Battery POS=/IN NEG=GND volts:3.3 ohms:0.05"));
+    fabric.advance_to(300 * MS);
+    assert!(!stays_off(&fabric), "it may still be on its way");
+    fabric.advance_to(1_000 * MS);
+    assert!(stays_off(&fabric), "{:#?}", fabric.findings());
+}
