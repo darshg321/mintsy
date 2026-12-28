@@ -28,15 +28,15 @@ for system in "$@"; do
     guest() { "$vm" run "$system" "sh guest.sh $*"; }
     name=$(basename "$board")
     if {
-        "$vm" put "$system" "$folder/$file" ${newer:+"$folder/$newer"} tools/linux/test/guest.sh crates/app/tests/demo/demo.net &&
-            "$vm" run "$system" "mkdir -p given" && "$vm" put "$system" "$board" && "$vm" run "$system" "mv $name $file $newer demo.net given/" &&
+        "$vm" put "$system" "$folder/$file" ${newer:+"$folder/$newer"} tools/linux/test/guest.sh tools/linux/test/disk.net crates/app/tests/demo/demo.net &&
+            "$vm" run "$system" "mkdir -p given" && "$vm" put "$system" "$board" && "$vm" run "$system" "mv $name $file $newer demo.net disk.net given/" &&
             guest before && "$vm" run "$system" "cd given && sh ../guest.sh install $file" &&
             guest check given/demo.net && guest board "given/$name" "$word" &&
             { [ -z "$newer" ] || "$vm" run "$system" "cd given && sh ../guest.sh upgrade $newer demo.net $word"; } &&
             guest app boards/kept && "$vm" picture "$system" "$folder/tests/$system-wayland.png" &&
             guest app boards/kept x11 && "$vm" picture "$system" "$folder/tests/$system-x11.png" &&
             { [ "${file%.deb}" != "$file" ] || guest setup; } &&
-            guest usb "given/$name" "$word" && guest asleep "given/$name" && "$vm" wake "$system" && guest awake &&
+            guest usb "given/$name" "$word" && guest byitself "given/$name" "$word" given/disk.net && guest asleep "given/$name" && "$vm" wake "$system" && guest awake &&
             { [ "${file%.deb}" != "$file" ] || guest unset; } &&
             guest remove "$file" && guest after
     } > "$folder/tests/$system.log" 2>&1; then echo "$system: all well"; else failed="$failed $system"; fi
