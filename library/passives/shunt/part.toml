@@ -1,0 +1,19 @@
+# The outer pads carry the current, the inner ones are for measuring, as in the symbol R_Shunt of KiCad.
+name = "Shunts"
+description = "Current shunts with four pads, by symbol or reference letter R"
+status = "assumed"
+generic = true
+rank = 81
+leaves_out = "tolerance, power rating. Less than 10 mOhm count as 10"
+model = "Resistor"
+kind = "passive"
+value = "ohms"
+by_pad = true
+pads = { 1 = "1", 2 = "1", 3 = "2", 4 = "2" }
+
+[[package]]
+footprint = ["*"]
+pads = { 1 = "1", 2 = "1", 3 = "2", 4 = "2" }
+
+[[match]]
+when = [{ symbol = ["*:R_Shunt*"], pins = 4 }, { refs = ["R", "RS", "RSH"], pins = 4 }]

@@ -1,0 +1,18 @@
+name = "Resistor arrays"
+description = "Several equal resistors in one package, by symbol or reference letters. The units or pin names of the symbol say which pads belong together"
+status = "assumed"
+generic = true
+rank = 79
+leaves_out = "tolerance, power rating"
+model = "ResistorPack"
+kind = "passive"
+value = "ohms"
+
+[[match]]
+when = [
+  { symbol = ["*:R_Pack*", "*:*R_Array*", "*:R_Network*"] },
+  { refs = ["RN", "RA", "RP"] },
+  { refs = ["R"], pins = 4 },
+  { refs = ["R"], pins = 8 },
+  { refs = ["R"], pins = 16 },
+]

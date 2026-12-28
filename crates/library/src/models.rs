@@ -48,6 +48,16 @@ pub const MODELS: &[Model] = &[
         needs: &["vref", "vin_min", "vin_max"],
         ..CHIP
     },
+    Model {
+        // the ends of the first resistor are 1.1 and 1.2; an array with one common pad has 1.1, 2.1 and COM
+        name: "ResistorPack",
+        roles: &[
+            "COM", "1.1", "1.2", "2.1", "2.2", "3.1", "3.2", "4.1", "4.2", "5.1", "5.2", "6.1", "6.2", "7.1", "7.2", "8.1",
+            "8.2", "9.1", "9.2",
+        ],
+        required: &["1.1", "2.1"],
+        ..CHIP
+    },
     Model { name: "Resistor", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
     Model { name: "Capacitor", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
     Model { name: "Ferrite", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
@@ -59,7 +69,7 @@ pub const MODELS: &[Model] = &[
     Model { name: "Crystal", roles: &["OSC1", "OSC2", "GND"], required: &["OSC1", "OSC2"], ..CHIP },
     Model {
         name: "UsbConnector",
-        roles: &["VBUS", "DP", "DM", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
+        roles: &["VBUS", "DP", "DM", "ID", "CC1", "CC2", "GND", "SBU1", "SBU2", "SHIELD"],
         required: &["VBUS", "DP", "DM", "GND"],
         ..CHIP
     },
@@ -104,6 +114,13 @@ pub const MODELS: &[Model] = &[
         required: &["VDD", "GND", "RESET"],
         supplies: &[("VDD", "GND")],
         needs: &["volts", "delay_ms"],
+        ..CHIP
+    },
+    Model {
+        name: "Oscillator",
+        roles: &["VDD", "GND", "OUT", "OE", "NC"],
+        required: &["VDD", "GND", "OUT"],
+        supplies: &[("VDD", "GND")],
         ..CHIP
     },
     Model {

@@ -9,6 +9,11 @@ kind = "passive"
 pads = { 1 = "1", 2 = "2" }
 
 [[match]]
+when = [{ bridged = ["1", "2"], pins = 2 }]
+note = "joined by copper"
+params = { closed = true, latching = true }
+
+[[match]]
 when = [
   { symbol = ["*:SolderJumper_2_Bridged*", "*:Jumper_2_Bridged*", "*:NetTie_2*"], pins = 2 },
   { id = ["SolderJumper_2_Bridged*", "NetTie_2*"], pins = 2 },
@@ -27,6 +32,7 @@ params = { closed = false, latching = true }
 [[match]]
 when = [
   { symbol = ["*:SW_Push", "*:SW_Push_*"], pins = 2 },
+  { symbol = ["*:TACT*"], pins = 2 },
   { refs = ["SW", "S", "KEY", "BTN", "BOOT", "RST", "RESET"], pins = 2 },
 ]
 params = { closed = false }

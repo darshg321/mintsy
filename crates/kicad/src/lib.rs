@@ -1,6 +1,7 @@
 //! `KiCad` project in, `BoardSpec` out: netlist import, part identification, copper check, harness and faults.
 //! See DESIGN.md.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod bridges;
 mod checks;
 mod copper;
 mod drawing;
@@ -13,6 +14,7 @@ mod harness;
 mod identify;
 pub mod layout;
 mod netlist;
+mod pairs;
 mod pcb;
 mod saved;
 mod sch;
@@ -136,7 +138,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
     });
     let (netlist, library) = drawn?;
     let mut board = board.map_err(|_| anyhow::anyhow!("the board file could not be read: this is a mistake in BoardSim"))??;
-    let netlist = match (netlist, &board) {
+    let mut netlist = match (netlist, &board) {
         (Some(netlist), _) => netlist,
         (None, Some((pcb, _))) => pcb.netlist(),
         (None, None) => bail!("{} does not exist", harness.schematic.display()),
@@ -145,6 +147,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
     notes.extend(library.problems().map(|problem| format!("an entry of the parts library cannot be used: {problem}")));
 
     let (copper, routed) = if let Some((pcb, islands)) = &mut board {
+        bridges::settle(&library, &mut netlist, pcb, islands);
         let report = copper::compare(&netlist, pcb, islands);
         let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, pcb, islands));
         (report, routed)
@@ -265,6 +268,7 @@ fn build(
             }
         }
     }
+    wiring.join_bridged(library);
     for text in faults {
         let fault = faults::Fault::parse(text)?;
         wiring.apply(&fault).with_context(|| format!("fault '{text}'"))?;

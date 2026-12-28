@@ -249,7 +249,8 @@ impl Ctx<'_> {
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
         self.core.capacitance_to_ground(pin)
     }
-    /// Frequency of the crystal between this pin and another pin of this part, `None` if there is none.
+    /// Frequency of the crystal between this pin and another pin of this part, or of the clock that another part sends to this pin.
+    /// `None` if there is neither. A clock module needs some milliseconds to start; `on_clock` tells when it does.
     pub fn crystal_hz(&self, pin: PinId) -> Option<f64> {
         self.core.crystal_hz(pin)
     }

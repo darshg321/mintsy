@@ -33,6 +33,7 @@ mod spec;
 mod state;
 mod trace;
 mod trouble;
+mod unknown;
 mod unrest;
 mod usb;
 
@@ -51,7 +52,7 @@ pub use part::{Branch, Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTar
 pub use probe::VoltSample;
 pub use processor::{Ahead, Control, Line, Processor, SerialPort, UsbFunction};
 pub use setting::{Setting, SettingKind};
-pub use spec::{BoardSpec, PartSpec, PinSpec, Program};
+pub use spec::{BoardSpec, Gives, PartSpec, PinSpec, Program};
 pub use trace::{I2cKind, TraceEvent};
 pub use usb::{UsbDevice, UsbPacket, UsbReply, UsbToken};
 

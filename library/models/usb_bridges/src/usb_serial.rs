@@ -7,7 +7,7 @@
 mod protocol;
 
 use crate::usb_front::{UsbFront, wired};
-use board::{Control, Ctx, Figures, Level, Line, Ns, Part, PartSpec, PinId, SerialByte, SerialPort, UsbFunction};
+use board::{Clock, Control, Ctx, Figures, Level, Line, Ns, Part, PartSpec, PinId, SerialByte, SerialPort, UsbFunction};
 use kit::uart::Transmitter;
 use protocol::{Order, Protocol};
 use serde_json::{Map, Value, json};
@@ -279,7 +279,17 @@ impl Part for UsbSerial {
         }
     }
 
+    fn on_clock(&mut self, ctx: &mut Ctx, pin: PinId, _clock: Option<&Clock>) {
+        if self.front.is_clock(pin) {
+            self.front.update(ctx);
+            self.follow_host(ctx);
+        }
+    }
+
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {
+        if self.front.on_timer(ctx, token) {
+            return;
+        }
         if token == ENUMERATED {
             let ready = self.front.sees_host(ctx);
             self.set_ready(ctx, ready);

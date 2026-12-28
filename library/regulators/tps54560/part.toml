@@ -1,0 +1,41 @@
+# SW is held at its average voltage; the inductor passes it on and the loop closes through FB.
+name = "TPS54560"
+description = "5 A buck converter, 60 V, HSOP-8"
+manufacturer = "Texas Instruments"
+parts = ["TPS54560BDDA", "TPS54560DDAR"]
+lcsc = ["C31966"]
+status = "tested"
+leaves_out = "ripple, switching noise, soft start, losses beyond a fixed efficiency"
+model = "BuckSw"
+
+[[datasheet]]
+title = "SLVSDP8"
+url = "https://www.ti.com/lit/ds/symlink/tps54560b-q1.pdf"
+sha256 = "c76fa85971b8fcaf663466243611c77284bef4c2671d6eb6e78b6ffeb3529955"
+
+[[datasheet]]
+title = "SLVSBN0"
+revision = "C"
+url = "https://www.ti.com/lit/ds/symlink/tps54560.pdf"
+sha256 = "b415db3f04e3f68133fcba4ea14b03fb2b2c37d2829babbd01b0563c223f87b3"
+
+[functions]
+SW = ["PH", "LX", "SWITCH"]
+FB = ["VFB", "VSENSE", "FEEDBACK"]
+EN = ["ENA"]
+VIN = ["IN", "PVIN"]
+GND = ["PGND", "AGND", "GNDPAD", "EP", "PAD"]
+NC = ["BOOT", "COMP", "RT/CLK", "RT", "CLK"]
+
+[rules]
+vref = { value = 0.8, source = "section 6.5, voltage reference" }
+vin_min = { value = 4.3, source = "section 6.5, internal undervoltage lockout, rising" }
+vin_max = { value = 60.0, source = "section 6.3, supply input voltage" }
+amps_max = { value = 7.9, source = "section 6.5, current limit threshold" }
+
+[[package]]
+footprint = ["", "*SO*8*", "*PDSO*8*", "*SOIC-8*"]
+pads = { 1 = "NC", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
+
+[[match]]
+when = [{ id = ["TPS54560*"] }]

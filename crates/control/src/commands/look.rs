@@ -30,7 +30,9 @@ pub fn check(args: &Args) -> Result<Value> {
     }
     // the processors have no programs on purpose here
     let processors = world.loaded.spec.processors.clone();
-    let on_purpose = |f: &Finding| f.kind == Kind::Program && f.parts.iter().any(|part| processors.contains(part));
+    // an FPGA without its design looks for one again and again, on wires that others drive meanwhile
+    let is_theirs = |f: &Finding| matches!(f.kind, Kind::Program | Kind::Conflict);
+    let on_purpose = |f: &Finding| is_theirs(f) && f.parts.iter().any(|part| processors.contains(part));
     let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
     let copper = &world.loaded.copper;
     let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
