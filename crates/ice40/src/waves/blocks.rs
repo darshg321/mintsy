@@ -179,6 +179,7 @@ impl Waves {
         if met || block.log.meets() {
             let rank = block.ranks[0];
             self.mark(rank);
+            self.goes_back = true;
         }
     }
 

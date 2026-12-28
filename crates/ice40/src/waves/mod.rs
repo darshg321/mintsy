@@ -182,6 +182,8 @@ pub struct Waves {
     /// places in loops are marked.
     is_dense: bool,
     was_busy: bool,
+    /// Something was marked that may have been passed already.
+    goes_back: bool,
     /// Signals that got another wave in this block.
     stored: usize,
     units: Vec<Unit>,
@@ -542,8 +544,8 @@ impl Waves {
             }
             self.used_steps = self.used_steps - self.used_steps / 8 + here;
             self.blocks_done += 1;
-            // half of all signals moving is about where keeping track costs more than it saves
-            self.was_busy = here == STEPS && self.stored > self.gates.len() / 2;
+            // with a third of all signals moving, keeping track costs more than it saves
+            self.was_busy = here == STEPS && self.stored * 3 > self.gates.len();
         }
         self.stored = 0;
         while let Some(index) = self.touched_units.pop() {
@@ -679,9 +681,16 @@ impl Waves {
     /// Computes until all waves fit each other. It always goes on with the first place that has to look again, but a loop is
     /// gone through to its end before it starts over: otherwise every flip-flop in it would send it back to the beginning.
     fn propagate(&mut self) {
-        while let Some(rank) = self.first_dirty(0) {
-            let start = self.loop_start[rank] as usize;
-            self.settle_loop(start, self.loop_end[rank] as usize);
+        let mut from = 0;
+        while let Some(rank) = self.first_dirty(from) {
+            if self.in_loop[rank >> 6] >> (rank & 63) & 1 == 1 {
+                self.settle_loop(self.loop_start[rank] as usize, self.loop_end[rank] as usize);
+            } else {
+                self.clean(rank);
+                self.evaluate(rank);
+            }
+            // everything comes after what it depends on, except that a memory may have to be read again
+            from = if std::mem::take(&mut self.goes_back) { 0 } else { rank };
         }
     }
     /// The same for a loop, or for a single place.
@@ -706,13 +715,17 @@ impl Waves {
                     continue;
                 }
             };
-            let word = rank >> 6;
-            self.dirty[word] &= !(1 << (rank & 63));
-            if self.dirty[word] == 0 {
-                self.summary[word >> 6] &= !(1 << (word & 63));
-            }
+            self.clean(rank);
             self.evaluate(rank);
             next = rank + 1;
+        }
+    }
+    #[inline]
+    fn clean(&mut self, rank: usize) {
+        let word = rank >> 6;
+        self.dirty[word] &= !(1 << (rank & 63));
+        if self.dirty[word] == 0 {
+            self.summary[word >> 6] &= !(1 << (word & 63));
         }
     }
     /// The first place from this one on that has to look again.

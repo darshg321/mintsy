@@ -206,6 +206,7 @@ pub fn compile(circuit: &Circuit, inputs: &[Signal], watched: &[Signal]) -> Opti
         in_loop,
         is_dense: false,
         was_busy: false,
+        goes_back: false,
         stored: 0,
         all_active: false,
     };
