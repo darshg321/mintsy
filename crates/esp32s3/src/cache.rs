@@ -7,7 +7,7 @@
 use crate::interrupt::source;
 use crate::memory::{CODE_WINDOW, DATA_WINDOW, Memory, PAGE, PAGES, WINDOW};
 use crate::soc::Soc;
-use board::Severity;
+use board::{Kind, Severity};
 use xtensa::Access;
 
 /// Bits of an MMU entry (`soc/ext_mem_defs.h`).
@@ -220,7 +220,7 @@ impl Soc {
         };
         let verb = if write { "writes to" } else { "reads" };
         let name = self.name.clone();
-        self.fabric.report(Severity::Error, "mcu-cache-error", &[&name], || {
+        self.fabric.report(Severity::Error, Kind::Program, &[&name], || {
             format!("the firmware of {name} {verb} 0x{address:08X} on core {core}, {what}; it will crash")
         });
         self.cache_interrupts();
@@ -277,7 +277,7 @@ mod tests {
         soc.core = 1;
         soc.cache_fault(0x3C05_0000, false);
         assert!(soc.matrix.level(source::CACHE_CORE + 1) && !soc.matrix.level(source::CACHE_CORE));
-        assert_eq!(soc.fabric.findings()[0].code, "mcu-cache-error");
+        assert_eq!(soc.fabric.findings()[0].code, "program");
         soc.write_word(&mut mem, EXTMEM + 0xF8, 0x1F).unwrap();
         assert!(!soc.matrix.level(source::CACHE_CORE + 1));
     }

@@ -3,7 +3,7 @@ use super::receiver::Receiver;
 use super::stretch::Done;
 use super::{Inputs, declare_supplies};
 use crate::electrical::{rounded, wired};
-use board::{Clock, Ctx, I2sFrame, I2sPins, I2sTarget, Level, Part, PartSpec, PinId, Severity, Sound};
+use board::{Clock, Ctx, I2sFrame, I2sPins, I2sTarget, Kind, Level, Part, PartSpec, PinId, Severity, Sound};
 use library::Figures;
 use serde_json::{Value, json};
 use std::f64::consts::SQRT_2;
@@ -91,7 +91,7 @@ fn has_clock(ctx: &mut Ctx, sheet: &Sheet, pin: Option<PinId>, frame: &I2sFrame)
         // "with +-4% tolerance", 9.3.5.2
         let good = sheet.multiples.iter().any(|multiple| (ratio - multiple).abs() <= multiple * 0.04);
         if !good {
-            ctx.report(Severity::Error, "i2s-clock", &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
                 format!(
                     "{label} gets {:.3} MHz, {ratio:.1} times the sample rate, which {name} cannot use as its system clock: no sound",
                     hertz / 1e6
@@ -114,7 +114,7 @@ fn has_clock(ctx: &mut Ctx, sheet: &Sheet, pin: Option<PinId>, frame: &I2sFrame)
         ),
         Level::Low => return true,
     };
-    ctx.report(Severity::Error, "i2s-clock", &[&name], || format!("{why}: no sound"));
+    ctx.report(Severity::Error, Kind::Silent, &[&name], || format!("{why}: no sound"));
     false
 }
 
@@ -197,7 +197,7 @@ impl I2sTarget for I2sDac {
         let muted = self.is_muted(ctx);
         if let Some(pin) = self.mute.filter(|pin| muted && ctx.level(*pin) == Level::Floating) {
             let (name, label) = (ctx.reference(), ctx.pin_label(pin));
-            ctx.report(Severity::Error, "dac-muted", &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
                 format!("{label} floats, and {name} is silent while it is not high: tie it to the supply")
             });
         }

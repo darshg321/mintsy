@@ -1,7 +1,7 @@
 //! Serial characters made of edges: receivers that hear a pin which somebody moves bit by bit.
 use crate::solver::NONE;
 use crate::state::{Core, Pin};
-use crate::{Fabric, Level, Ns, PartId, PinEvent, PinId, SerialByte, Severity};
+use crate::{Fabric, Level, Ns, PartId, PinEvent, PinId, SerialByte};
 
 /// Owner of the timers at which a character is complete; the token is the index of the ear.
 pub(crate) const EAR_TIMERS: PartId = PartId(u32::MAX - 2);
@@ -159,20 +159,5 @@ impl Fabric {
         } else if self.core.part_info[part.0 as usize].powered {
             self.call(part.0 as usize, |part, ctx| part.on_serial(ctx, pin, byte));
         }
-    }
-}
-
-impl Core {
-    #[cold]
-    fn edge_mismatch(&mut self, listener: PinId, baud: u32, shortest: u32) {
-        let pins = self.paths.signal_pins.of(self.signal(listener)).iter().map(|pin| PinId(*pin));
-        let strongest = |pin: &PinId| self.solver.drives[pin.0 as usize].siemens;
-        let sender = pins.filter(|pin| *pin != listener).max_by(|a, b| strongest(a).total_cmp(&strongest(b)));
-        let names = [sender.unwrap_or(listener), listener].map(|pin| self.reference(pin).to_string());
-        let labels = [sender.unwrap_or(listener), listener].map(|pin| self.label(pin));
-        let theirs = 1e9 / f64::from(shortest.max(1));
-        self.report(Severity::Warning, "uart-baud-mismatch", &[&names[0], &names[1]], || {
-            format!("{} sends at about {theirs:.0} baud but {} is set to {baud}: it reads garbage", labels[0], labels[1])
-        });
     }
 }

@@ -103,7 +103,7 @@ fn dma1_cannot_reach_gpio() {
     rig.advance(5000);
     assert_eq!(waves(&rig, "PC6").len(), 0);
     assert_eq!(rig.read(DMA1 + 4) >> 16 & 0x28, 0x08, "transfer error, not complete");
-    assert!(rig.found("mcu-dma-setup"));
+    assert!(rig.found("program"));
 }
 
 fn spi_rig() -> Rig {
@@ -140,12 +140,12 @@ fn streams_need_the_right_register_and_direction() {
     spi_dma(&mut rig, 4, 0x4001_3000 + 0x08, 0x4000_0000, 0, 1);
     rig.advance(1000);
     assert_eq!((rig.state("U2"), got(&rig, 4)), (json!([]), vec![0; 4]));
-    assert!(rig.found("mcu-dma-setup"));
+    assert!(rig.found("program"));
     let mut rig = spi_rig();
     spi_dma(&mut rig, 4, SPI1 + 0x0C, SPI1 + 0x0C, 1, 0);
     rig.advance(1000);
     assert_eq!((rig.state("U2"), got(&rig, 4)), (json!([]), vec![0; 4]));
-    assert!(rig.found("mcu-dma-setup"));
+    assert!(rig.found("program"));
 }
 
 #[test]
@@ -249,7 +249,7 @@ fn a_peripheral_held_in_reset_is_dead() {
     rig.write(USART1 + 4, 0x55);
     rig.advance(5000);
     assert_eq!(rig.state("T")["serial"], json!([]));
-    assert!(rig.found("mcu-reset-held"));
+    assert!(rig.found("program"));
 }
 
 #[test]
@@ -320,10 +320,10 @@ fn seven_data_bits_with_parity() {
 fn clock_limits_are_checked() {
     let mut rig = wire(&[]);
     rig.advance(1000);
-    assert!(rig.found("mcu-flash-latency") && !rig.found("mcu-bus-clock"));
+    assert!(rig.found("limits"));
     rig.write(RCC + 8, 2); // HPRE, PPRE1, PPRE2 = 1: APB1 at 168 MHz
     rig.advance(1000);
-    assert!(rig.found("mcu-bus-clock"));
+    assert!(rig.found("limits"));
 }
 
 #[test]
@@ -357,7 +357,7 @@ fn push_pull_i2c_gets_no_answer() {
     rig.write(i2c + 0x10, 0x76 << 1);
     rig.advance(3000);
     assert_eq!((sb & 1, rig.read(i2c + 0x14) & 0x402), (1, 0x400), "acknowledge failure");
-    assert!(rig.found("i2c-push-pull"));
+    assert!(rig.found("conflict"));
 }
 
 #[test]
@@ -406,7 +406,7 @@ fn stale_dma_flags_are_reported() {
         rig.write(at + 0x14, 7);
         rig.write(at, 2 << 6 | 1 << 9 | 1 << 10 | 1 << 4 | 1);
         rig.advance(1000);
-        assert_eq!(rig.found("mcu-dma-setup"), round == 1);
+        assert_eq!(rig.found("program"), round == 1);
     }
 }
 

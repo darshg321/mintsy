@@ -1,5 +1,5 @@
 //! Linear and buck regulators.
-use board::{Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use serde_json::{Value, json};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,7 +88,7 @@ impl Output {
     pub fn check(&self, ctx: &mut Ctx, target: f64, input: PinId) {
         if self.mode == Mode::Tripped && self.starts.1 > STARTS_MAX {
             let (name, input) = (ctx.reference(), ctx.net_name(input));
-            ctx.report(Severity::Error, "supply-too-weak", &[&name, &input], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &input], || {
                 format!(
                     "{name} starts, pulls its own supply {input} down and stops again, over and over: {input} is fed too weakly"
                 )
@@ -102,7 +102,7 @@ impl Output {
         };
         let (name, net) = (ctx.reference(), ctx.net_name(self.pin));
         let (volts, cause) = (ctx.volts(self.pin).unwrap_or(0.0), ctx.where_current_goes(self.pin));
-        ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+        ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
             format!(
                 "{net} is shorted or overloaded: {name} {does} and only reaches {volts:.2} V instead of {target:.2} V{cause}. \
                  Everything on {net} is off"
@@ -212,7 +212,7 @@ impl Part for Ldo {
         let enable = pins.enable.and_then(|pin| ctx.volts(pin)).filter(|v| *v > DISABLE_VOLTS && *v < ENABLE_VOLTS);
         if let (Some(volts), Some(_)) = (enable, self.vin.filter(|v| *v >= self.vin_min)) {
             let name = ctx.reference();
-            ctx.report(Severity::Warning, "enable-undefined", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                 format!(
                     "{name} has {volts:.2} V on its enable pin: it is only sure to be on above {ENABLE_VOLTS:.1} V and off below \
                      {DISABLE_VOLTS:.1} V, so some boards will start and others not"
@@ -224,7 +224,7 @@ impl Part for Ldo {
             && output.mode == Mode::Holding
         {
             let (name, net, volts) = (ctx.reference(), ctx.net_name(pins.input), self.volts);
-            ctx.report(Severity::Warning, "ldo-dropout", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name], || {
                 format!("{name} cannot hold {volts:.2} V: its input {net} is only {vin:.2} V, so it delivers {target:.2} V")
             });
         }
@@ -383,7 +383,7 @@ impl Part for Buck {
         output.check(ctx, self.target.unwrap_or(0.0), pins.input);
         for pad in pins.keep_free.iter().copied().filter(|p| ctx.pins_connected(*p) > 0).collect::<Vec<_>>() {
             let (label, net) = (ctx.pin_label(pad), ctx.net_name(pad));
-            ctx.report(Severity::Error, "do-not-connect", &[&name, &label], || {
+            ctx.report(Severity::Error, Kind::Conflict, &[&name, &label], || {
                 format!("{label} is connected to {net}, but it goes to internal circuitry and must be left on a pad of its own")
             });
         }
@@ -392,14 +392,14 @@ impl Part for Buck {
             && (volts < min - 0.01 || volts > max + 0.01)
         {
             let net = ctx.net_name(output.pin);
-            ctx.report(Severity::Error, "buck-range", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
                 format!("the divider sets {name} to {volts:.2} V on {net}, but it is made for {min:.1} to {max:.1} V")
             });
         }
         let rated = self.vin_rated.max(self.ratio_min * self.target.unwrap_or(0.0));
         if let Some(vin) = self.vin.filter(|v| self.running && !straining && *v < rated - 0.01) {
             let (input, target) = (ctx.net_name(pins.input), self.target.unwrap_or(0.0));
-            ctx.report(Severity::Warning, "buck-low-input", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name], || {
                 format!(
                     "{name} needs {rated:.1} V in to hold {target:.2} V under load, but {input} is {vin:.2} V: the output may sag"
                 )
@@ -410,22 +410,21 @@ impl Part for Buck {
         match self.vin {
             Some(vin) if !self.running && vin > 0.5 && vin < self.vin_min => {
                 let needed = self.vin_min;
-                ctx.report(Severity::Error, "undervoltage-lockout", &[&name], || {
-                    format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V. The battery is too small or too empty")
+                ctx.report(Severity::Error, Kind::Power, &[&name], || {
+                    format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")
                 });
             }
             Some(vin) if straining && output.mode == Mode::Holding => {
                 let net = ctx.net_name(output.pin);
                 let volts = ctx.volts(output.pin).unwrap_or(0.0);
                 if sensed.is_some_and(|v| v > self.vref * 0.3) {
-                    ctx.report(Severity::Warning, "buck-dropout", &[&name], || {
+                    ctx.report(Severity::Warning, Kind::Power, &[&name], || {
                         format!("{name} cannot reach its set voltage from {vin:.2} V in: {net} only gets {volts:.2} V")
                     });
                 } else {
-                    ctx.report(Severity::Error, "buck-feedback", &[&name, &net], || {
+                    ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
                         format!(
-                            "{name} gets no feedback from {net} (upper divider resistor missing, or FB shorted to ground), so \
-                             it runs up to {volts:.1} V and takes everything on {net} with it"
+                            "{name} gets no feedback from {net}, so it runs up to {volts:.1} V and takes everything on {net} with it"
                         )
                     });
                 }

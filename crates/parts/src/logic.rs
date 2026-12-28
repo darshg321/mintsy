@@ -430,12 +430,12 @@ impl Logic {
             let [low, high] = self.thresholds(node.side);
             match ctx.volts(pin) {
                 None if self.family.open_input != OpenInput::Undefined => {}
-                None => ctx.report(Severity::Warning, "logic-input-floating", &[&name, &label], || {
-                    format!("{label} of the {title} floats ({net}): the output it decides changes at random. Tie it high or low")
+                None => ctx.report(Severity::Warning, Kind::Level, &[&name, &label], || {
+                    format!("{label} of the {title} floats ({net}): the output it decides changes at random")
                 }),
                 // between the thresholds of a Schmitt trigger the last level counts
                 Some(_) if self.schmitt => {}
-                Some(volts) => ctx.report(Severity::Warning, "logic-level", &[&name, &label], || {
+                Some(volts) => ctx.report(Severity::Warning, Kind::Level, &[&name, &label], || {
                     format!(
                         "{net} sits at {volts:.2} V, but {name} ({title}, supply {supply:.1} V) takes only {high:.2} V and more as \
                          high and {low:.2} V and less as low: {label} reads it at random"
@@ -450,7 +450,7 @@ impl Part for Logic {
     fn start(&mut self, ctx: &mut Ctx) {
         let name = ctx.reference();
         if let Err(why) = self.build(ctx) {
-            ctx.report(Severity::Error, "part-data", &[&name], || format!("the library entry of {name} is wrong: {why}"));
+            ctx.report(Severity::Error, Kind::Library, &[&name], || format!("the library entry of {name} is wrong: {why}"));
             self.cells.clear();
             return;
         }
@@ -480,7 +480,7 @@ impl Part for Logic {
             }
         }
         if self.supplies.len() < wanted.len() {
-            ctx.report(Severity::Error, "part-pins-missing", &[&name], || format!("{name}: supply pins are not identified"));
+            ctx.report(Severity::Error, Kind::Library, &[&name], || format!("{name}: supply pins are not identified"));
             self.cells.clear();
         }
     }

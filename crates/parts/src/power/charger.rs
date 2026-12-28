@@ -3,7 +3,7 @@
 use super::cycle::{self, Cycle, Phase, Settings};
 use crate::electrical::{Consumer, MS, OpenDrain, PATIENCE, probe, rounded, wired};
 use crate::passive::join_pads;
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -458,7 +458,7 @@ impl PowerPathCharger {
             self.tripped = true;
             ctx.after(RETRY_NS, RETRY);
             let (name, net, cause) = (ctx.reference(), ctx.net_name(pins.out), ctx.where_current_goes(pins.out));
-            ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
                 format!(
                     "{net} is shorted or overloaded: {name} disconnects the battery from it, tries again and fails again{cause}"
                 )
@@ -631,11 +631,8 @@ impl Part for PowerPathCharger {
         let Some(pins) = &self.pins else { return };
         if self.collapses > COLLAPSES_MAX {
             let (name, net) = (ctx.reference(), ctx.net_name(pins.input));
-            ctx.report(Severity::Error, "supply-too-weak", &[&name, &net], || {
-                format!(
-                    "{net} breaks down as soon as {name} takes its set input current, over and over. A weaker supply needs a lower \
-                     limit at ILIM, or the USB modes, which give way by themselves"
-                )
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+                format!("{net} breaks down as soon as {name} takes its set input current, over and over")
             });
         }
         if self.input != Input::Good {
@@ -652,11 +649,8 @@ impl Part for PowerPathCharger {
                 _ => continue,
             };
             let label = pin.map_or_else(|| format!("{name} pin {role}"), |pin| ctx.pin_label(pin));
-            ctx.report(Severity::Error, "charger-resistor", &[&name, role], || {
-                format!(
-                    "{label} {fault}: {name} never charges the battery. Its data sheet asks for {range} there, also when EN1 and \
-                     EN2 set the input current"
-                )
+            ctx.report(Severity::Error, Kind::Power, &[&name, role], || {
+                format!("{label} {fault}, but {name} needs {range} there: it never charges the battery")
             });
         }
         if self.too_hot_or_cold {
@@ -666,11 +660,11 @@ impl Part for PowerPathCharger {
                 Some(volts) if volts < TS_HOT[1] => format!("its TS pin is at {volts:.2} V, which means a hot battery"),
                 Some(volts) => format!("its TS pin is at {volts:.2} V, which means a freezing battery"),
             };
-            ctx.report(Severity::Warning, "charger-temperature", &[&name], || format!("{name} does not charge: {why}"));
+            ctx.report(Severity::Warning, Kind::Power, &[&name], || format!("{name} does not charge: {why}"));
         }
         if self.path != Path::Battery && !self.switch_closed && ctx.volts(pins.out).unwrap_or(0.0) < 0.9 {
             let (net, limit, cause) = (ctx.net_name(pins.out), self.limit, ctx.where_current_goes(pins.out));
-            ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
                 format!("{net} is shorted or overloaded: {name} may only take {limit:.2} A from its input{cause}")
             });
         }

@@ -51,9 +51,11 @@ pub fn powered(fabric: &Fabric, reference: &str) -> bool {
 pub fn codes(fabric: &Fabric) -> Vec<&'static str> {
     fabric.findings().iter().map(|f| f.code).collect()
 }
-pub fn message(fabric: &Fabric, code: &str) -> String {
-    let found = fabric.findings().iter().find(|f| f.code == code);
-    found.unwrap_or_else(|| panic!("no {code} in {:#?}", fabric.findings())).message.clone()
+pub fn message(fabric: &Fabric, kind: &str) -> String {
+    let all: Vec<String> =
+        fabric.findings().iter().filter(|f| f.kind.name() == kind).map(|f| format!("{}: {}", f.brief(), f.text())).collect();
+    assert!(!all.is_empty(), "no {kind} in {:#?}", fabric.findings());
+    all.join("\n")
 }
 pub fn close(value: Option<f64>, expected: f64, tolerance: f64) -> bool {
     value.is_some_and(|v| (v - expected).abs() <= tolerance)
@@ -91,4 +93,8 @@ impl Uart {
         });
         heard.collect()
     }
+}
+/// The supplies keep switching each other on and off.
+pub fn unsettled(fabric: &Fabric) -> bool {
+    fabric.findings().iter().any(|f| f.kind == board::Kind::Power && f.message.contains("do not settle"))
 }

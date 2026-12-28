@@ -223,7 +223,7 @@ fn scrolling() {
     let x = rows[y].find('#').unwrap();
     assert!(y < 30 && x < 20 && 30 - y == 20 - x, "up and to the left: {x} {y}");
     oled.data(&[0]);
-    assert!(oled.bench.found("display-written-while-scrolling"));
+    assert!(oled.bench.found("signal"));
 }
 
 #[test]
@@ -232,7 +232,7 @@ fn mistakes() {
     let mut oled = Oled { bench: i2c("OLED-128x64", &MODULE), link: Link::I2c(0x3C) };
     oled.commands(&[0xAF]);
     oled.bench.wait(20 * MS);
-    assert!(oled.bench.found("display-no-panel-voltage"));
+    assert!(oled.bench.found("power"));
     assert_eq!(oled.bench.state("U1")["lit_pixels"], json!(0));
     // a display that was never cleared shows noise
     oled.commands(&[0xAE, 0x8D, 0x14, 0xAF]);

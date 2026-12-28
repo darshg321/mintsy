@@ -1,5 +1,5 @@
 //! Small things that many electrical models need.
-use board::{Ctx, Ns, PinId, Severity};
+use board::{Ctx, Kind, Ns, PinId, Severity};
 use serde_json::Value;
 
 pub(crate) const MS: Ns = 1_000_000;
@@ -88,11 +88,8 @@ impl OpenDrain {
         };
         if idle {
             let (label, net) = (ctx.pin_label(pin), ctx.net_name(pin));
-            ctx.report(Severity::Warning, "open-drain-no-pull-up", &[&label], || {
-                format!(
-                    "{label} can only pull {net} down, and nothing pulls it up: whatever hangs on it never sees it change. An LED \
-                     goes from the supply through its resistor to this pin, not from this pin to ground"
-                )
+            ctx.report(Severity::Warning, Kind::Level, &[&label], || {
+                format!("{label} can only pull {net} down, and nothing pulls it up, so it never goes high")
             });
         }
     }

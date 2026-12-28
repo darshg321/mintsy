@@ -61,7 +61,7 @@ impl Fabric {
                 continue;
             }
             if !self.core.part_info[link.part as usize].powered {
-                self.core.spi_unpowered(part);
+                self.core.unpowered(part, Severity::Error);
                 continue;
             }
             let Some(target) = self.parts[link.part as usize].as_mut().and_then(|p| p.i2s()) else { continue };
@@ -99,7 +99,7 @@ impl Fabric {
                 continue;
             }
             if !self.core.part_info[link.part as usize].powered {
-                self.core.spi_unpowered(part);
+                self.core.unpowered(part, Severity::Error);
                 continue;
             }
             let Some(target) = self.parts[link.part as usize].as_mut().and_then(|p| p.pdm()) else { continue };
@@ -171,52 +171,30 @@ impl Core {
 
     #[cold]
     fn sound_contention(&mut self, first: PartId, second: PartId, place: &str) {
-        let names = [self.part_name(first), self.part_name(second)];
-        self.report(Severity::Error, "sound-contention", &[&names[0], &names[1]], || {
-            format!(
-                "{} and {} both talk on the {place}: tie the channel select pin of one of them high, of the other one low",
-                names[0], names[1]
-            )
-        });
+        self.both_answer(first, second, format!("on the {place}"));
     }
-    /// Says what is wrong if some of the wires of the bus reach the chip. False when it has nothing to do with this bus.
+    /// Reports a chip that only some of the wires of the bus reach. False when it has nothing to do with this bus.
     #[cold]
     fn i2s_miswired(&mut self, link: &I2sLink, master: [Option<PinId>; 3], from: Option<PinId>, signals: [u32; 4]) -> bool {
-        let [clock, select, out, input] = signals;
-        let [own_clock, own_select, own_data] = link.signals;
-        let name = self.part_name(PartId(link.part));
-        let label = |pin: Option<PinId>| pin.map_or_else(|| "nothing".into(), |pin| self.label(pin));
-        let (needed, other) = if link.pins.sends { (from, out) } else { (master[2], input) };
-        let problem = match (joined(clock, own_clock), joined(select, own_select)) {
-            (false, false) if joined(clock, own_select) && joined(select, own_clock) => {
-                format!("the bit clock and the word select of {name} are swapped")
-            }
-            (false, false) => return false,
-            (true, false) => format!("{} does not get the word select from {}", self.label(link.pins.select), label(master[1])),
-            (false, true) => format!("{} does not get the bit clock from {}", self.label(link.pins.clock), label(master[0])),
-            (true, true) if needed.is_none() => return false, // the firmware uses the other direction only
-            (true, true) if joined(own_data, other) => {
-                format!("{} is on the data line for the other direction: data in and out are swapped", self.label(link.pins.data))
-            }
-            (true, true) => format!("{} is not connected to {}", self.label(link.pins.data), label(needed)),
-        };
-        self.report(Severity::Warning, "i2s-miswired", &[&name], || format!("{problem}. {name} takes no part in the sound"));
+        let ([clock, select, ..], [own_clock, own_select, _], pins) = (signals, link.signals, link.pins);
+        let near = |own: u32| joined(own, clock) || joined(own, select);
+        let needed = if pins.sends { from } else { master[2] };
+        let only_data = joined(clock, own_clock) && joined(select, own_select);
+        if !(near(own_clock) || near(own_select)) || only_data && needed.is_none() {
+            return false; // another bus, or the program uses the other direction only
+        }
+        let [clock, select, _] = master;
+        self.unreachable(PartId(link.part), "I2S", &[pins.clock, pins.select, pins.data], &[clock, select, needed]);
         true
     }
     #[cold]
     fn pdm_miswired(&mut self, link: &PdmLink, master: [Option<PinId>; 2], [clock, data]: [u32; 2]) -> bool {
         let [own_clock, own_data] = link.signals;
-        let name = self.part_name(PartId(link.part));
-        let label = |pin: Option<PinId>| pin.map_or_else(|| "nothing".into(), |pin| self.label(pin));
-        let problem = match (joined(clock, own_clock), joined(data, own_data)) {
-            (false, false) if joined(clock, own_data) && joined(data, own_clock) => {
-                format!("clock and data of {name} are swapped")
-            }
-            (false, true) => format!("{} does not get the clock from {}", self.label(link.pins[0]), label(master[0])),
-            (true, false) => format!("{} is not connected to {}", self.label(link.pins[1]), label(master[1])),
-            _ => return false,
-        };
-        self.report(Severity::Warning, "pdm-miswired", &[&name], || format!("{problem}: nothing is heard from {name}"));
-        true
+        let swapped = joined(clock, own_data) && joined(data, own_clock);
+        let near = joined(clock, own_clock) || joined(data, own_data) || swapped;
+        if near {
+            self.unreachable(PartId(link.part), "PDM", &link.pins, &master);
+        }
+        near
     }
 }

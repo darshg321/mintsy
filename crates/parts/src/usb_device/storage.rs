@@ -4,7 +4,7 @@ use super::Plug;
 use super::engine::{Engine, Function, Setup, configuration_descriptor, device_descriptor};
 use crate::card::{Store, fill_from_folder, home};
 use crate::electrical::flag;
-use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, Severity, UsbDevice, UsbPacket, UsbReply};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity, UsbDevice, UsbPacket, UsbReply};
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -244,7 +244,7 @@ impl Part for Stick {
         self.plug.start(ctx);
         if let Some(why) = &self.trouble {
             let name = ctx.reference();
-            ctx.report(Severity::Error, "card-contents", &[&name], || format!("{name} is blank: {why}"));
+            ctx.report(Severity::Error, Kind::Program, &[&name], || format!("{name} is blank: {why}"));
         }
     }
     fn on_power(&mut self, ctx: &mut Ctx, on: bool) {

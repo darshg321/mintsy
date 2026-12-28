@@ -114,7 +114,7 @@ fn main() -> Result<(), String> {
         println!("{part}: {:#}", machine.board().describe()["parts"][part]);
     }
     for finding in machine.board().findings() {
-        println!("{:?} {}: {}", finding.severity, finding.code, finding.message);
+        println!("{:?} {}: {}", finding.severity, finding.brief(), finding.text());
     }
     Ok(())
 }

@@ -128,8 +128,8 @@ fn exchange(fabric: &mut Fabric) -> [[i32; 2]; 4] {
     fabric.i2s_frames(pins, pin(fabric, "DIN"), &frames, &mut answers);
     answers
 }
-fn message(fabric: &Fabric, code: &str) -> Option<String> {
-    fabric.findings().iter().find(|f| f.code == code).map(|f| f.message.clone())
+fn found(fabric: &Fabric) -> Vec<String> {
+    fabric.findings().iter().map(board::Finding::brief).collect()
 }
 
 #[test]
@@ -146,28 +146,27 @@ fn frames_go_out_and_two_microphones_share_the_way_back() {
 }
 
 #[test]
-fn wiring_mistakes_are_named() {
+fn a_chip_that_is_not_on_all_wires_is_silent() {
     let sends = json!({ "sends": 1, "value": 100 });
-    for (part, code, words) in [
-        (chip("U2", &json!({}), ["LRCK", "BCK", "DOUT"], "VCC"), "i2s-miswired", "swapped"),
-        (chip("U2", &json!({}), ["BCK", "X", "DOUT"], "VCC"), "i2s-miswired", "word select"),
-        (chip("U2", &json!({}), ["X", "LRCK", "DOUT"], "VCC"), "i2s-miswired", "bit clock"),
-        (chip("U2", &json!({}), ["BCK", "LRCK", "DIN"], "VCC"), "i2s-miswired", "other direction"),
-        (chip("U2", &sends, ["BCK", "LRCK", "X"], "VCC"), "i2s-miswired", "not connected"),
-        (chip("U2", &sends, ["BCK", "LRCK", "DIN"], "OFF"), "chip-unpowered", "U2"),
+    for part in [
+        chip("U2", &json!({}), ["LRCK", "BCK", "DOUT"], "VCC"),
+        chip("U2", &json!({}), ["BCK", "X", "DOUT"], "VCC"),
+        chip("U2", &json!({}), ["X", "LRCK", "DOUT"], "VCC"),
+        chip("U2", &json!({}), ["BCK", "LRCK", "DIN"], "VCC"),
+        chip("U2", &sends, ["BCK", "LRCK", "X"], "VCC"),
+        chip("U2", &sends, ["BCK", "LRCK", "DIN"], "OFF"),
     ] {
         let mut fabric = bench(vec![part]);
         assert_eq!(exchange(&mut fabric), [[0; 2]; 4]);
         exchange(&mut fabric);
         assert_eq!(state(&fabric, "U2", "heard"), json!([]));
-        let message = message(&fabric, code).expect(words);
-        assert!(message.contains(words), "{message}");
+        assert_eq!(found(&fabric), ["silent U2"]);
     }
     // the same half of the frame twice, and a bus that has nothing to do with the chip
     let both = ["U2", "U3"].map(|name| chip(name, &sends, ["BCK", "LRCK", "DIN"], "VCC"));
     let mut fabric = bench(both.to_vec());
     exchange(&mut fabric);
-    assert!(message(&fabric, "sound-contention").is_some());
+    assert_eq!(found(&fabric), ["conflict U2 U3"]);
     let mut fabric = bench(vec![chip("U2", &json!({}), ["X", "Y", "Z"], "VCC")]);
     exchange(&mut fabric);
     assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
@@ -191,10 +190,10 @@ fn a_microphone_alone_is_read_at_both_clock_edges() {
     assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
     let mut fabric = bench(vec![microphone("U2", 0, 10), microphone("U3", 0, 20)]);
     bits(&mut fabric, true);
-    assert!(message(&fabric, "sound-contention").is_some());
+    assert_eq!(found(&fabric), ["conflict U2 U3"]);
     let mut fabric = bench(vec![chip("U2", &json!({}), ["DIN", "", "BCK"], "VCC")]);
     assert_eq!(bits(&mut fabric, true), [0xFF; 3]);
-    assert!(message(&fabric, "pdm-miswired").is_some_and(|text| text.contains("swapped")));
+    assert_eq!(found(&fabric), ["silent U2"]);
 }
 
 #[test]

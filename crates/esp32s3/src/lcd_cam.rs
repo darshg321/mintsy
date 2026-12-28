@@ -183,6 +183,6 @@ mod tests {
         assert!(soc.matrix.level(source::LCD_CAM));
         soc.write_word(&mut mem, LCD + 0x70, TRANS_DONE).unwrap();
         assert!(!soc.matrix.level(source::LCD_CAM));
-        assert!(soc.fabric.findings().iter().any(|f| f.code == "mcu-unmodelled" && f.message.contains("display")));
+        assert!(soc.fabric.findings().iter().any(|f| f.code == "library" && f.message.contains("display")));
     }
 }
