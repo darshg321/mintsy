@@ -1,0 +1,27 @@
+# Bitaxe Gamma 601. SOURCE.md says whose it is and how to fetch it.
+
+[board]
+name = "bitaxe-gamma"
+schematic = "../../.ref/boards/bitaxe-gamma/bitaxeGamma.kicad_sch"
+
+[program.U4]
+file = "../../.ref/firmware/bitaxe-gamma/esp-miner-factory-601-v2.15.4.bin"
+build = "tools/fetch-bitaxe.sh"
+
+# Fed at its jack. VBUS of the USB socket leads nowhere: USB is for data only.
+[plugs.PSU]
+model = "Battery"
+value = "5 V supply"
+params = { volts = 5.0, ohms = 0.02 }
+wires = { POS = "J1.1", NEG = "J1.2" }
+
+[plugs.OLED1]
+model = "SSD1306"
+value = "OLED display, 128 x 32"
+params = { height = 32, pull_up_ohms = 4700 }
+wires = { GND = ["J3.1"], DC = "J3.1", BS0 = "J3.1", BS2 = "J3.1", CS = "J3.1", BS1 = "J3.2", RES = "J3.2", VDD = "J3.2", VBAT = "J3.2", SCL = "J3.3", SDA = "J3.4" }
+
+[plugs.USB1]
+model = "UsbHost"
+value = "USB-C cable to a computer"
+wires = { VBUS = "J5.A4", GND = "J5.B1", DP = "J5.A6", DM = "J5.A7" }

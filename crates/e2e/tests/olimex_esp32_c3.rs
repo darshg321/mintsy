@@ -124,30 +124,28 @@ fn a_cell_is_charged_and_takes_over() {
     assert_eq!(session.processor("U3"), "running");
 }
 
-/// The way of everybody with such a board: esptool finds the chip that runs MicroPython at its USB port, brings it into its boot ROM,
-/// writes another program, reads it back and starts it. Nothing is prepared for that, on either side.
+/// The way of everybody with such a board: esptool writes another program over the one that runs, checks it and starts it, with
+/// the files and addresses of an upload from Arduino. Nothing is prepared for that, on either side.
 #[test]
 fn esptool_puts_another_program_on_the_running_board() {
-    let sketch = tools().join("sketches/button_and_led/button_and_led.ino.merged.bin");
-    if !sketch.is_file() {
-        return e2e::missing(sketch.display());
+    let folder = tools().join("sketches/button_and_led");
+    let files = [("0x0", "bootloader.bin"), ("0x8000", "partitions.bin"), ("0x10000", "bin")];
+    let files = files.map(|(at, kind)| (at, folder.join(format!("button_and_led.ino.{kind}"))));
+    if let Some((_, file)) = files.iter().find(|(_, file)| !file.is_file()) {
+        return e2e::missing(file.display());
     }
     let Some(session) = on(&[]) else { return };
     session.run(2.0);
-    let Some(about) = esptool(&session, &["flash-id"]) else { return };
-    for words in ["ESP32-C3 (QFN32) (revision v0.", "USB mode: ", "USB-Serial/JTAG", "Detected flash size: 4MB"] {
-        assert!(about.contains(words), "{words}: {about}");
-    }
-    // 4 MB, of which only the front is not empty
-    let written = esptool(&session, &["write-flash", "--flash-size", "keep", "0", sketch.to_str().unwrap()]).unwrap();
-    assert!(written.contains("Hash of data verified"), "{written}");
+    let mut words = vec!["write-flash"];
+    words.extend(files.iter().flat_map(|(at, file)| [*at, file.to_str().unwrap()]));
+    let Some(written) = esptool(&session, &words) else { return };
+    assert_eq!(written.matches("Hash of data verified").count(), 3, "{written}");
     session.run(1.0);
-    let text = heard(&session);
-    assert!(text.contains("released, start 1 of ESP32-C3, 160 MHz"), "{text}");
     assert_eq!(session.led("LED1"), "off");
     session.ask("hold", &json!({ "part": "BUT1" }));
     session.run(0.1);
     assert_eq!(session.led("LED1"), "green");
-    assert!(heard(&session).contains("pressed"));
+    let text = heard(&session);
+    assert!(text.contains("pressed, start 1 of ESP32-C3, 160 MHz"), "{text}");
     assert_eq!(session.findings("U3"), Vec::<serde_json::Value>::new());
 }

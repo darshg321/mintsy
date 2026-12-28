@@ -155,8 +155,8 @@ impl Soc {
     /// When the command that is under way is over. Nothing is to be done then, so it is no event, but whoever waits looks again.
     #[inline]
     pub(crate) fn flash_done(&self) -> Ticks {
-        let [a, b] = [0, 1].map(|n| Some(self.flash_spi[n].done_at).filter(|at| *at > self.now).unwrap_or(NEVER));
-        a.min(b)
+        let after = |at: Ticks| if at > self.now { at } else { NEVER };
+        after(self.flash_spi[0].done_at).min(after(self.flash_spi[1].done_at))
     }
 
     /// See `Bus::again`: code that waits for the flash asks for its state again and again, some microseconds each time, while an
