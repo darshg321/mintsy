@@ -88,7 +88,7 @@ impl Inks {
     /// `own` looks up what the theme says itself. The other colours are those of the window.
     pub fn new(
         own: &dyn Fn(&str) -> Result<Option<Color32>, String>,
-        [ground, panel, dim, warning]: [Color32; 4],
+        [ground, panel, ink, dim, warning]: [Color32; 5],
     ) -> Result<Self, String> {
         let paper = own("paper")?.unwrap_or(ground);
         let dark = light(paper) < 0.18;
@@ -103,25 +103,25 @@ impl Inks {
         let fill = hue("fill")?;
         let fill = if contrast(fill, paper) > 1.35 { mix(paper, fill, 0.35) } else { fill };
         let grounds = [paper, fill];
-        let ink = |name: &str, least: f32| hue(name).map(|colour| against(colour, &grounds, least));
+        let find = |name: &str, least: f32| hue(name).map(|colour| against(colour, &grounds, least));
         Ok(Self {
             desk: if dark { mix(paper, Color32::BLACK, 0.25) } else { mix(paper, panel, 0.6) },
             paper,
-            wire: ink("wire", SEEN)?,
-            bus: ink("bus", READABLE)?,
-            symbol: ink("symbol", READABLE)?,
+            wire: find("wire", SEEN)?,
+            bus: find("bus", READABLE)?,
+            symbol: find("symbol", READABLE)?,
             fill,
-            name: ink("name", READABLE)?,
-            number: ink("number", READABLE)?,
-            label: ink("label", READABLE)?,
-            global: ink("global", READABLE)?,
-            sheet: ink("sheet", READABLE)?,
-            field: ink("field", READABLE)?,
-            note: ink("note", READABLE)?,
-            not_fitted: ink("not_fitted", SEEN)?,
-            pick: ink("pick", READABLE)?,
+            name: find("name", READABLE)?,
+            number: find("number", READABLE)?,
+            label: find("label", READABLE)?,
+            global: find("global", READABLE)?,
+            sheet: find("sheet", READABLE)?,
+            field: find("field", READABLE)?,
+            note: find("note", READABLE)?,
+            not_fitted: find("not_fitted", SEEN)?,
+            pick: find("pick", READABLE)?,
             frame: mix(paper, dim, 0.6),
-            value: against(dim, &grounds, READABLE),
+            value: against(mix(dim, ink, 0.5), &grounds, READABLE),
             wrong: against(warning, &grounds, READABLE),
         })
     }

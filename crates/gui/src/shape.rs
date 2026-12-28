@@ -196,6 +196,16 @@ impl Patch {
         patch
     }
 
+    /// Thin lines with square ends and pointed corners: letters, wires. They take a third of the corners of round ones, and nobody
+    /// sees the difference.
+    pub fn thin_lines(lines: &[Loop], width: f32) -> Self {
+        let mut patch = Self { half: width / 2.0, bounds: NOWHERE, ..Self::default() };
+        for line in lines {
+            patch.strip(line);
+        }
+        patch
+    }
+
     /// How much of the area its triangles cover, and how large it is: they are the same unless something is wrong.
     pub fn covered(loops: &[&Loop]) -> (f32, f32) {
         let patch = Self::with_holes(loops);
@@ -281,6 +291,49 @@ impl Patch {
             // the round end of the last piece fills the corner to this one
             self.capsule(pair[0], pair[1], is_first);
             is_first = false;
+        }
+    }
+    /// Two edges along a line, joined over its ends.
+    fn strip(&mut self, points: &[Point]) {
+        let mut line = points.to_vec();
+        line.dedup();
+        let Some(first) = line.first().copied() else { return };
+        if line.len() == 1 {
+            return self.capsule(first, first, true);
+        }
+        let bounds = around(line.iter().copied());
+        let half = self.half;
+        self.bounds = joined(self.bounds, [bounds[0] - half, bounds[1] - half, bounds[2] + half, bounds[3] + half]);
+        let along = |a: Point, b: Point| {
+            let length = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
+        };
+        let base = self.corners.len() as u32;
+        let last = line.len() - 1;
+        for (index, at) in line.iter().enumerate() {
+            let before = (index > 0).then(|| along(line[index - 1], *at));
+            let after = (index < last).then(|| along(*at, line[index + 1]));
+            let left = |way: Point| [way[1], -way[0]];
+            // at an end both corners go on by half the width
+            let (out, on) = match (before, after) {
+                (Some(before), Some(after)) => (between(left(before), left(after)), [0.0, 0.0]),
+                (Some(before), None) => (left(before), before),
+                (None, Some(after)) => (left(after), [-after[0], -after[1]]),
+                (None, None) => return,
+            };
+            for side in [1.0, -1.0] {
+                self.corners.extend([Corner { at: *at, out: [out[0] * side + on[0], out[1] * side + on[1]] }; 2]);
+            }
+        }
+        // of each point: left inside, left outside, right inside, right outside
+        for index in 0..last as u32 {
+            let (a, b) = (base + 4 * index, base + 4 * (index + 1));
+            self.triangles.extend([a, b, a + 2, a + 2, b, b + 2]);
+            self.triangles.extend([a, a + 1, b, b, a + 1, b + 1]);
+            self.triangles.extend([a + 2, a + 3, b + 2, b + 2, a + 3, b + 3]);
+        }
+        for a in [base, base + 4 * last as u32] {
+            self.triangles.extend([a, a + 1, a + 2, a + 2, a + 1, a + 3]);
         }
     }
     /// A straight line with a round end, and a round start if wanted.
