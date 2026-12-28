@@ -37,12 +37,12 @@ fn pitch(pads: &[Pad]) -> Option<f64> {
     }
     let mut least = f64::INFINITY;
     for (index, one) in soldered.iter().enumerate() {
-        for other in soldered[index + 1..].iter().filter(|other| other.number != one.number) {
-            let pitch = one.at.distance(other.at);
-            // two pins on one place are one pad with two names
-            if pitch > 0.1 {
-                least = least.min(pitch);
-            }
+        // pads that touch are one pad with several names
+        let is_apart = |other: &&&Pad| {
+            other.number != one.number && !other.shapes.iter().any(|a| one.shapes.iter().any(|b| a.touches(b, 0.02)))
+        };
+        for other in soldered[index + 1..].iter().filter(is_apart) {
+            least = least.min(one.at.distance(other.at));
         }
     }
     least.is_finite().then(|| round(least))

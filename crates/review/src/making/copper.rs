@@ -44,7 +44,7 @@ fn tracks(check: &Check) -> Vec<Sample> {
         Place { layer: board.layer_name(track.layer), nets, ..Place::at(track.mid.unwrap_or(middle)) }
     };
     let tracks = board.tracks().iter().enumerate();
-    tracks.map(|(index, track)| Sample { value: track.width, place: place(index), case: check.case(track.layer) }).collect()
+    tracks.map(|(index, track)| Sample::new(track.width, place(index), check.case(track.layer))).collect()
 }
 
 /// What a piece of copper belongs to, for a person.
@@ -97,9 +97,9 @@ fn gaps(check: &Check) -> (Vec<Sample>, Vec<Sample>, Vec<Place>) {
                     continue;
                 }
                 if are_pads {
-                    pads.push(Sample { value: gap, place: place.clone(), case });
+                    pads.push(Sample::new(gap, place.clone(), case));
                 }
-                gaps.push(Sample { value: gap, place, case });
+                gaps.push(Sample::new(gap, place, case));
             }
         }
     }
@@ -128,7 +128,10 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
                     || board.circuit.role(piece.net) == Some(Role::Ground)
                     || piece.net.is_none() && matches!(piece.what, What::Drawing(_));
                 if !is_harmless {
-                    samples.push(Sample { value: gap, place, case });
+                    // a socket that is let into the edge has its pads there
+                    let is_given =
+                        matches!(piece.what, What::Pad(pad) if sits_at_edge(check, board.layout.pads[pad].part, &edge));
+                    samples.push(Sample { is_given, ..Sample::new(gap, place, case) });
                 } else if check.limit(Of::Edge, &case).is_some_and(|limit| limit.judge(gap).0 >= Standing::Risky) {
                     areas.push((gap, Place { value: Some(super::round(gap)), ..place }));
                 }
@@ -142,4 +145,13 @@ fn edge(check: &Check) -> (Vec<Sample>, Vec<(f64, Place)>) {
 fn is_at_edge(check: &Check, pad: usize, edge: &Shape) -> bool {
     let pad = &check.board.layout.pads[pad];
     pad.is_castellated || pad.shapes.iter().any(|shape| shape.touches(edge, 0.0))
+}
+
+/// Whether the edge runs through the part.
+fn sits_at_edge(check: &Check, part: usize, edge: &Shape) -> bool {
+    let layout = &check.board.layout;
+    let boxes = layout.pads_of(part).iter().filter_map(kicad::layout::Pad::bounds);
+    let Some(bounds) = boxes.reduce(kicad::layout::Bounds::joined) else { return false };
+    let (a, b) = (bounds.min, bounds.max);
+    Shape::polygon(vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)], 0.0).touches(edge, 0.0)
 }

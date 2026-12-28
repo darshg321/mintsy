@@ -35,6 +35,15 @@ struct Sample {
     value: f64,
     place: Place,
     case: Case,
+    /// Both sides belong to one part, or the part is made to sit there: its maker has chosen the distance, and boards with it are
+    /// made. Then nothing worse than a risk is said about it.
+    is_given: bool,
+}
+
+impl Sample {
+    fn new(value: f64, place: Place, case: Case) -> Self {
+        Self { value, place, case, is_given: false }
+    }
 }
 
 /// How to speak of what a maker limits.
@@ -183,6 +192,7 @@ impl Check<'_> {
         for sample in samples {
             if let Some(limit) = self.maker.limit(of, &sample.case) {
                 let (standing, number) = limit.judge(sample.value);
+                let standing = if sample.is_given { standing.min(Standing::Risky) } else { standing };
                 judged.push((standing, number, sample, limit));
             }
         }

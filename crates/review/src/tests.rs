@@ -3,6 +3,8 @@ use crate::{Area, Board, Decision, Maker, Review, Verdict, Wish, review};
 use kicad::layout::Layout;
 use std::path::{Path, PathBuf};
 
+mod areas;
+
 fn makers() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library/makers")
 }
@@ -100,12 +102,12 @@ fn a_plain_board_can_be_ordered() {
 
 #[test]
 fn widths_and_gaps_that_cannot_be_made() {
-    // 0.08 mm wide, and 0.08 mm of air to the next one
-    let items = track(5.0, 0.08, 2) + &track(5.2, 0.2, 3) + &track(9.0, 0.2, 1);
+    // 0.07 mm wide, and 0.065 mm of air to the next one
+    let items = track(5.0, 0.07, 2) + &track(5.2, 0.2, 3) + &track(9.0, 0.2, 1);
     let review = judged(&items, "jlcpcb");
-    assert_eq!(of(&review, "track-width"), Some((Verdict::Serious, Some(Standing::Refused), 0.08, 1)));
+    assert_eq!(of(&review, "track-width"), Some((Verdict::Serious, Some(Standing::Refused), 0.07, 1)));
     let (verdict, _, gap, count) = of(&review, "copper-gap").unwrap();
-    assert!(verdict == Verdict::Serious && (gap - 0.06).abs() < 1e-6 && count == 1, "{gap} {count}");
+    assert!(verdict == Verdict::Serious && (gap - 0.065).abs() < 1e-6 && count == 1, "{gap} {count}");
     assert_eq!(review.decision, Decision::DoNotOrder);
     let little = judged(&track(5.0, 0.09, 2), "jlcpcb");
     assert_eq!(of(&little, "track-width").unwrap().1, Some(Standing::Risky), "a tenth below what is stated");
@@ -149,7 +151,8 @@ fn rings_of_pads_with_moved_holes() {
     assert!((ring("1") - 0.3).abs() < 0.001, "the narrower side counts, turned or not");
     assert!((ring("1 (offset 0.2 0)") - 0.1).abs() < 0.005);
     assert!((ring("oval 0.8 1.5") - 0.25).abs() < 0.005, "a slot reaches further along");
-    assert_eq!(of(&judged(&pad("1 (offset 0.2 0)"), "jlcpcb"), "pad-ring").unwrap().0, Verdict::Serious);
+    let verdict = |drill: &str| of(&judged(&pad(drill), "jlcpcb"), "pad-ring").unwrap().0;
+    assert_eq!([verdict("1 (offset 0.2 0)"), verdict("1 (offset 0.27 0)")], [Verdict::Worth, Verdict::Serious]);
 }
 
 /// Two pads on two nets with this gap between their copper and this margin of the mask.
@@ -168,14 +171,18 @@ fn mask_between_pads() {
     let web = |gap, margin| of(&judged(&two_pads(gap, margin), "jlcpcb"), "mask-web");
     assert_eq!(web(0.3, 0.0), None, "wide enough not to be measured");
     let (verdict, standing, width, _) = web(0.2, 0.07).unwrap();
-    assert!(verdict == Verdict::Worth && standing == Some(Standing::Poor) && (width - 0.06).abs() < 1e-6);
+    assert!(verdict == Verdict::Minor && standing == Some(Standing::Poor) && (width - 0.06).abs() < 1e-6);
 }
 
 #[test]
 fn copper_at_the_edge_but_not_half_holes() {
-    let near = r#"(segment (start 0.3 5) (end 0.3 20) (width 0.3) (layer "F.Cu") (net 2))"#;
-    let (verdict, _, gap, _) = of(&judged(near, "jlcpcb"), "copper-edge").unwrap();
-    assert!(verdict == Verdict::Serious && (gap - 0.15).abs() < 1e-6);
+    let near = |x: f64, net: u32| {
+        let track = format!(r#"(segment (start {x} 5) (end {x} 20) (width 0.3) (layer "F.Cu") (net {net}))"#);
+        of(&judged(&track, "jlcpcb"), "copper-edge").map(|(verdict, _, gap, _)| (verdict, (gap * 1e3).round()))
+    };
+    assert_eq!(near(0.3, 2), Some((Verdict::Worth, 150.0)), "the mill misses it if it holds its tolerance");
+    assert_eq!(near(0.2, 2), Some((Verdict::Serious, 50.0)));
+    assert_eq!(near(0.2, 1), None, "ground at the edge joins nothing");
     let half = r#"(footprint "L:M" (layer "F.Cu") (at 0 15) (attr through_hole)
         (pad "1" thru_hole circle (at 0 0) (size 1 1) (drill 0.6) (layers "*.Cu" "*.Mask") (net 1 "GND")))"#;
     let review = judged(half, "jlcpcb");
@@ -228,7 +235,7 @@ fn only_the_areas_that_are_asked_for() {
 
 #[test]
 fn the_reports_hold_every_remark() {
-    let mut own = judged(&(track(5.0, 0.08, 2) + &two_pads(0.2, 0.07)), "jlcpcb");
+    let mut own = judged(&(track(5.0, 0.07, 2) + &two_pads(0.2, 0.07)), "jlcpcb");
     own.board = "a <b> & \"c\"".into();
     let (page, text) = (crate::html(&own), crate::markdown(&own));
     assert!(page.contains("a &lt;b&gt; &amp;") && !page.contains("<b> &") && !page.contains("http-equiv"));

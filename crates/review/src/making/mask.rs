@@ -68,7 +68,7 @@ fn webs(check: &mut Check, sides: &[Vec<Opening>; 2]) {
                 let nets = [one, other].into_iter().filter_map(|own| check.board.net(own.net));
                 let place =
                     Place { layer: check.board.layer_name(layer), parts: names.collect(), nets: nets.collect(), ..Place::at(at) };
-                samples.push(Sample { value: web, place, case });
+                samples.push(Sample::new(web, place, case));
             }
         }
     }
@@ -103,7 +103,7 @@ fn next_to_copper(check: &mut Check, sides: &[Vec<Opening>; 2]) {
                 if gap - opening.margin < -0.005 {
                     bared.push(place);
                 } else {
-                    samples.push(Sample { value: (gap - opening.margin).max(0.0), place, case });
+                    samples.push(Sample::new((gap - opening.margin).max(0.0), place, case));
                 }
             }
         }
@@ -127,18 +127,14 @@ fn print(check: &mut Check, sides: &[Vec<Opening>; 2]) {
         let case = check.case(board.side_layer(side));
         let place = |at, part| Place { layer: layer.clone(), parts: name(part), ..Place::at(at) };
         for text in board.layout.texts.iter().filter(|text| text.on == on && !text.text.trim().is_empty()) {
-            heights.push(Sample { value: text.height, place: place(text.at, text.part), case });
+            heights.push(Sample::new(text.height, place(text.at, text.part), case));
             if !text.is_outline_font {
-                lines.push(Sample { value: text.thickness, place: place(text.at, text.part), case });
+                lines.push(Sample::new(text.thickness, place(text.at, text.part), case));
             }
         }
         // the makers' limit is about letters; thin lines of an outline are printed, only paler
         let drawn = board.drawn_on(on).filter(|(_, drawn)| !drawn.shape.is_filled() && drawn.width > 0.0 && drawn.width < PALE);
-        lines.extend(drawn.map(|(_, drawn)| Sample {
-            value: drawn.width,
-            place: place(drawn.shape.points()[0], drawn.part),
-            case,
-        }));
+        lines.extend(drawn.map(|(_, drawn)| Sample::new(drawn.width, place(drawn.shape.points()[0], drawn.part), case)));
         let Some(reach) = check.reach(Of::SilkPad, &case) else { continue };
         // only what is soldered: print over a covered via is normal
         let soldered: Vec<&Opening> = openings.iter().filter(|opening| opening.pad.is_some()).collect();
@@ -162,7 +158,7 @@ fn print(check: &mut Check, sides: &[Vec<Opening>; 2]) {
                 }
             }
             if let Some((value, place)) = nearest {
-                near.push(Sample { value, place, case });
+                near.push(Sample::new(value, place, case));
             }
         }
     }

@@ -84,7 +84,7 @@ fn case(check: &Check, drill: f64) -> Case {
 }
 
 fn sizes(check: &mut Check, holes: &[Drilled]) {
-    let sample = |hole: &Drilled, value: f64| Sample { value, place: hole.place.clone(), case: case(check, hole.hole.width()) };
+    let sample = |hole: &Drilled, value: f64| Sample::new(value, hole.place.clone(), case(check, hole.hole.width()));
     let some = |wanted: fn(&Hole) -> bool, value: fn(&Hole) -> f64| -> Vec<Sample> {
         holes.iter().filter(|hole| wanted(&hole.hole)).map(|hole| sample(hole, value(&hole.hole))).collect()
     };
@@ -96,10 +96,12 @@ fn sizes(check: &mut Check, holes: &[Drilled]) {
     let depth = check.board.thickness();
     let deep: Vec<Sample> =
         holes.iter().filter(|hole| hole.hole.plated).map(|hole| sample(hole, depth / hole.hole.width())).collect();
-    let vias = check.board.vias().iter().map(|via| Sample {
-        value: via.size,
-        place: Place { nets: check.board.net(via.net).into_iter().collect(), ..Place::at(via.at) },
-        case: case(check, via.drill),
+    let vias = check.board.vias().iter().map(|via| {
+        Sample::new(
+            via.size,
+            Place { nets: check.board.net(via.net).into_iter().collect(), ..Place::at(via.at) },
+            case(check, via.drill),
+        )
     });
     let vias: Vec<Sample> = vias.collect();
     check.judge(Of::Drill, drills);
@@ -127,10 +129,12 @@ pub(super) fn ring(pad: &Pad, hole: &Hole) -> f64 {
 
 fn rings(check: &mut Check) {
     let board = check.board;
-    let vias = board.vias().iter().filter(|via| via.drill > 0.0).map(|via| Sample {
-        value: via.ring(),
-        place: Place { nets: board.net(via.net).into_iter().collect(), ..Place::at(via.at) },
-        case: Case { drill: via.drill, ..check.case(via.from) },
+    let vias = board.vias().iter().filter(|via| via.drill > 0.0).map(|via| {
+        Sample::new(
+            via.ring(),
+            Place { nets: board.net(via.net).into_iter().collect(), ..Place::at(via.at) },
+            Case { drill: via.drill, ..check.case(via.from) },
+        )
     });
     let vias: Vec<Sample> = vias.collect();
     let (mut plated, mut bare, mut careless) = (Vec::new(), Vec::new(), Vec::new());
@@ -144,7 +148,7 @@ fn rings(check: &mut Check) {
             continue;
         }
         // a small negative number is rounding: the hole is as large as the pad
-        let sample = Sample { value: ring.max(0.0), place, case: case(check, hole.width()) };
+        let sample = Sample::new(ring.max(0.0), place, case(check, hole.width()));
         if hole.plated && larger_pad(board, index).is_some() {
             continue;
         }
@@ -195,7 +199,7 @@ fn next_to_each_other(check: &mut Check, holes: &[Drilled]) {
             // the wider wall is asked for where pins are soldered in
             let are_pins = [one, other].iter().all(|own| own.hole.plated && !own.is_via);
             let list = if are_pins { &mut pads } else { &mut vias };
-            list.push(Sample { value: gap, place, case: general });
+            list.push(Sample::new(gap, place, general));
         }
     }
     check.judge(Of::HolesVia, vias);
@@ -230,6 +234,7 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
             let case = check.case(layer);
             let Some(reach) = check.reach(of, &case) else { continue };
             let mut nearest: Option<(f64, Point, &Piece)> = None;
+            let mut is_given = false;
             let own_part = hole.pad.map(|pad| check.board.layout.pads[pad].part);
             for piece in pieces.near(layer, &hole.shape.bounds, reach).map(|index| &pieces.all[index]) {
                 let is_own = match piece.what {
@@ -247,6 +252,10 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                 let within = nearest.map_or(reach, |(gap, ..)| gap);
                 let Some((gap, at)) = hole.shape.gap(&piece.shape, within) else { continue };
                 // a maker keeps the areas off his bare holes himself, and only them
+                // a via that has lost its net is on the net of what it stands in
+                if hole.net.is_none() && hole.hole.plated && gap <= 0.0 {
+                    continue;
+                }
                 if !hole.hole.plated && matches!(piece.what, What::Zone(_)) {
                     in_areas.push(hole.place.clone());
                     continue;
@@ -257,6 +266,7 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                     continue;
                 }
                 nearest = Some((gap, at, piece));
+                is_given = is_one_part;
             }
             if let Some((gap, at, piece)) = nearest {
                 let place = copper::between(check, piece, piece, at);
@@ -264,7 +274,10 @@ fn next_to_copper(check: &mut Check, holes: &[Drilled]) {
                 nets.extend(place.nets.into_iter().take(1));
                 let mut parts = hole.place.parts.clone();
                 parts.extend(place.parts.into_iter().take(1));
-                list.push(Sample { value: gap, place: Place { layer: place.layer, parts, nets, ..Place::at(at) }, case });
+                list.push(Sample {
+                    is_given,
+                    ..Sample::new(gap, Place { layer: place.layer, parts, nets, ..Place::at(at) }, case)
+                });
             }
         }
     }
@@ -300,7 +313,7 @@ fn half_holes(check: &mut Check) {
     let holes = half(check.board);
     let general = case(check, 0.0);
     let place = |pad: &Pad, hole: &Hole| Place { parts: vec![check.board.pad_name(pad)], ..Place::at(hole.at) };
-    let sizes = holes.iter().map(|(pad, hole)| Sample { value: hole.width(), place: place(pad, hole), case: general });
+    let sizes = holes.iter().map(|(pad, hole)| Sample::new(hole.width(), place(pad, hole), general));
     let sizes: Vec<Sample> = sizes.collect();
     let bounds: Vec<Bounds> = holes.iter().map(|(_, hole)| hole.shape().bounds).collect();
     let grid = Grid::new(bounds.clone());
@@ -308,7 +321,7 @@ fn half_holes(check: &mut Check) {
     for (index, (pad, hole)) in holes.iter().enumerate() {
         for other in grid.near(&bounds[index], 1.0).into_iter().filter(|other| *other > index) {
             if let Some((gap, _)) = hole.shape().gap(&holes[other].1.shape(), 1.0).filter(|(gap, _)| *gap > 0.0) {
-                gaps.push(Sample { value: gap, place: place(pad, hole), case: general });
+                gaps.push(Sample::new(gap, place(pad, hole), general));
             }
         }
     }
@@ -319,7 +332,7 @@ fn half_holes(check: &mut Check) {
 fn density(check: &mut Check, holes: usize) {
     let area: f64 = check.board.layout.outline.first().map_or(0.0, |line| Shape::polygon(line.clone(), 0.0).area());
     if area > 0.0 {
-        let sample = Sample { value: holes as f64 / area * 1e6, place: Place::default(), case: case(check, 0.0) };
+        let sample = Sample::new(holes as f64 / area * 1e6, Place::default(), case(check, 0.0));
         check.judge(Of::HolesPerM2, vec![sample]);
     }
 }

@@ -7,7 +7,7 @@ use kicad::layout::ViaKind;
 pub fn look(check: &mut Check) {
     let board = check.board;
     let case = check.case(0);
-    let one = |value: f64| vec![Sample { value, place: Place::default(), case }];
+    let one = |value: f64| vec![Sample::new(value, Place::default(), case)];
     check.judge(Of::Layers, one(board.layers() as f64));
     outline(check);
     small_gaps(check);
@@ -19,10 +19,8 @@ pub fn look(check: &mut Check) {
     check.judge(Of::ThicknessForLayers, one(board.thickness()));
     for of in [Of::CopperOuter, Of::CopperInner] {
         let layers = (0..board.layers()).filter(|layer| board.is_outer(*layer) == (of == Of::CopperOuter));
-        let sample = |layer| Sample {
-            value: board.ounces(layer),
-            place: Place { layer: board.layer_name(layer), ..Place::default() },
-            case: check.case(layer),
+        let sample = |layer| {
+            Sample::new(board.ounces(layer), Place { layer: board.layer_name(layer), ..Place::default() }, check.case(layer))
         };
         let weights = layers.map(sample).collect();
         check.judge(of, weights);
