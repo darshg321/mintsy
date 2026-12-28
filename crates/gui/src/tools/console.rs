@@ -222,10 +222,12 @@ pub fn show(app: &mut App, ui: &mut Ui, now: &Now) {
     let c = theme::of(ui);
     let printed = app.console.printed.get(index);
     let count = printed.map_or(0, |printed| printed.lines.len());
+    // whole lines only, or the first one is cut in half
+    let height = ui.fonts_mut(|fonts| fonts.row_height(&theme::mono())) + 2.0;
+    let room = (room / height).floor().max(1.0) * height;
     ui.scope(|ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         let area = ScrollArea::both().id_salt(("printed", index)).max_height(room).auto_shrink(false).stick_to_bottom(true);
-        let height = ui.fonts_mut(|fonts| fonts.row_height(&theme::mono())) + 2.0;
         area.show_rows(ui, height, count.max(1), |ui, range| {
             if count == 0 {
                 let text = dim(ui, "Nothing printed so far.");

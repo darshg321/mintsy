@@ -21,6 +21,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         larger(ui);
     }
     ui.horizontal_centered(|ui| {
+        crate::menus::main(app, ui);
         name(app, ui);
         if app.board.is_some() {
             time(app, ui);

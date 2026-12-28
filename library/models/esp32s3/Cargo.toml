@@ -4,6 +4,13 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[package.metadata.boardsim]
+models = ["ESP32S3"]
+lto = "fat"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
 [lints]
 workspace = true
 

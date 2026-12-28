@@ -275,6 +275,7 @@ fn every_command_is_found_and_has_a_form() {
                 "switch",
                 "screen",
                 "setup usb",
+                "settings",
             ];
             assert!(own.contains(&command.name), "{} is not found by its name", command.name);
             bench.app_mut().show_form(command.name);
@@ -385,16 +386,116 @@ fn the_window_is_as_it_was_left() {
     bench.key(CTRL, Key::B);
     bench.key(CTRL, Key::Plus);
     bench.key(CTRL_SHIFT, Key::W);
-    let (docks, size) = (bench.app().docks.clone(), bench.app().size);
-    assert!(docks.left && size > 1.0);
+    let size = |bench: &Bench| bench.app().settings.config.number("appearance.size");
+    let (docks, larger) = (bench.app().docks.clone(), size(&bench));
+    assert!(docks.left && larger > 1.0);
     bench.pass(30);
     drop(bench);
     let bench = Bench::empty(Shelf::at(&kept));
     let now = bench.app();
-    assert_eq!((now.docks.left, now.docks.tool, now.size), (docks.left, docks.tool, size));
+    assert_eq!((now.docks.left, now.docks.tool, size(&bench)), (docks.left, docks.tool, larger));
     // with a number if other boards of that name are running
     assert!(now.start.recent.first().is_some_and(|(name, _)| name.starts_with("demo")), "{:?}", now.start.recent);
     let _ = std::fs::remove_dir_all(kept);
+}
+
+#[test]
+fn settings_act_at_once_and_are_kept() {
+    let kept = folder();
+    let mut bench = Bench::empty(Shelf::at(&kept));
+    let is_dark = |bench: &Bench| bench.harness.ctx.global_style().visuals.dark_mode;
+    let was = is_dark(&bench);
+    bench.key(CTRL, Key::Comma);
+    assert!(bench.is_there("Size of the interface") && bench.is_there("Dark theme"));
+    // found by a word, in any group
+    bench.write("wheel");
+    assert!(bench.is_there("Speed of zooming") && !bench.is_there("Dark theme"));
+    bench.key(Modifiers::NONE, Key::Escape);
+    assert!(!bench.is_there("Speed of zooming"));
+    bench.app_mut().set("appearance.theme", Some(&(if was { "light" } else { "dark" }).into()));
+    bench.pass(30);
+    assert_ne!(is_dark(&bench), was);
+    let file = kept.join("settings.toml");
+    assert!(std::fs::read_to_string(&file).unwrap().contains("theme = "));
+
+    // `boardsim config` or an editor changes the file: the window follows, and so does a theme of one's own
+    std::fs::create_dir_all(kept.join("themes")).unwrap();
+    std::fs::write(kept.join("themes/mine.toml"), "name = \"Mine\"\ndark = true\n[colours]\npanel = \"#102030\"\n").unwrap();
+    std::fs::write(&file, "[appearance]\ntheme = \"dark\"\ndark = \"Mine\"\nsize = 1.25\n").unwrap();
+    let panel = egui::Color32::from_rgb(0x10, 0x20, 0x30);
+    let start = Instant::now();
+    while bench.harness.ctx.global_style().visuals.panel_fill != panel {
+        assert!(start.elapsed() < PATIENCE, "the file was not read again");
+        bench.pass(20);
+    }
+    bench.pass(20); // the size comes with the next picture
+    assert_eq!(bench.harness.ctx.zoom_factor(), 1.25);
+    // a mistake is told, and nothing breaks
+    std::fs::write(&file, "[appearance\n").unwrap();
+    bench.wait("a word about the mistake", |app| app.notice.is_some());
+    let _ = std::fs::remove_dir_all(kept);
+}
+
+#[test]
+fn a_key_can_be_changed() {
+    let mut bench = Bench::new();
+    bench.key(CTRL, Key::K);
+    bench.write("run or pause");
+    bench.click_on("Run or pause F5");
+    bench.key(Modifiers::NONE, Key::F7);
+    bench.key(Modifiers::NONE, Key::Escape);
+    bench.key(Modifiers::NONE, Key::F7);
+    bench.wait("it to stand still", |app| !app.now.running);
+}
+
+#[test]
+fn a_right_click_gives_what_fits() {
+    let mut bench = Bench::new();
+    let board = bench.app().board.clone().unwrap();
+    let part = &board.picture.parts[board.picture.find("SW1").unwrap()];
+    let at = bench.app().stage.on_screen(part.middle()).unwrap();
+    let right = |bench: &mut Bench, at: Pos2| {
+        bench.harness.event(Event::PointerMoved(at));
+        bench.harness.step();
+        for pressed in [true, false] {
+            bench.harness.event(Event::PointerButton {
+                pos: at,
+                button: PointerButton::Secondary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            });
+            bench.harness.step();
+        }
+        bench.harness.step();
+    };
+    right(&mut bench, at);
+    assert!(bench.is_there("Hold it down") && bench.is_there("Take it off the board"));
+    bench.click_on("Hold it down H");
+    bench.wait("SW1 to stay down", |app| app.now.is_closed("SW1"));
+    // on nothing it is the menu of the view
+    right(&mut bench, egui::pos2(300.0, 400.0));
+    assert!(bench.is_there("Show the whole board") && !bench.is_there("Take it off the board"));
+}
+
+#[test]
+fn the_menu_has_everything_in_its_place() {
+    let mut bench = Bench::new();
+    bench.key(Modifiers::NONE, Key::F1);
+    for (group, inside) in [
+        ("File", "Settings"),
+        ("View", "Turn the board over"),
+        ("Board", "Take all power away and back"),
+        ("Tools", "Record"),
+        ("Help", "About boardsim"),
+    ] {
+        // the bar at the bottom has a button for the tools as well
+        let mut entries = bench.harness.get_all_by_label(group).map(|node| node.rect().center());
+        let at = entries.find(|at| at.y < 300.0).unwrap();
+        drop(entries);
+        bench.click(at);
+        bench.pass(20);
+        assert!(bench.is_there(inside), "{group} has no {inside}");
+    }
 }
 
 #[test]

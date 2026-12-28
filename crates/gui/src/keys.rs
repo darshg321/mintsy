@@ -38,7 +38,12 @@ pub enum Action {
     Smaller,
     UsualSize,
     Theme,
+    Settings,
     Keys,
+    Menu,
+    Copy,
+    About,
+    Quit,
 }
 
 pub struct Deed {
@@ -83,19 +88,24 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Press, "Press the chosen button", "It is down for as long as the key is", &["B"]),
     deed(Action::Hold, "Hold the chosen button, or let it go", "It stays down while others are pressed", &["H"]),
     deed(Action::Record, "Record", "Takes the nets of the signals tool for a moment", &["Ctrl+R"]),
-    deed(Action::Whole, "Show the whole board", "As large as fits", &["0", "Home"]),
+    deed(Action::Whole, "Show the whole board", "As large as fits", &["Home", "0"]),
     deed(Action::Closer, "Closer", "Zooms in", &["+", "="]),
     deed(Action::Farther, "Farther", "Zooms out", &["-"]),
     deed(Action::GoLeft, "Look left", "Moves the view", &["Left"]),
     deed(Action::GoRight, "Look right", "Moves the view", &["Right"]),
     deed(Action::GoUp, "Look up", "Moves the view", &["Up"]),
     deed(Action::GoDown, "Look down", "Moves the view", &["Down"]),
-    deed(Action::TurnOver, "Turn the board over", "Front and back", &["T"]),
+    deed(Action::TurnOver, "Turn the board over", "Front and back", &["F"]),
     deed(Action::Larger, "Larger text", "Makes text, bars and signs larger", &["Ctrl++", "Ctrl+="]),
     deed(Action::Smaller, "Smaller text", "Makes text, bars and signs smaller", &["Ctrl+-"]),
     deed(Action::UsualSize, "Usual text size", "Text, bars and signs as they were at first", &["Ctrl+0"]),
     deed(Action::Theme, "Dark, light, or as the system", "Changes the colours", &[]),
+    deed(Action::Settings, "Settings", "Theme, sizes, mouse and keys", &["Ctrl+,"]),
     deed(Action::Keys, "Change the keys", "Shows every key, to give it another one", &["Ctrl+K"]),
+    deed(Action::Menu, "Menu", "Everything in its usual order", &["F1"]),
+    deed(Action::Copy, "Copy the name", "Of the part or net that is chosen", &["Ctrl+C"]),
+    deed(Action::About, "About boardsim", "Version, licences, and what it does not simulate", &[]),
+    deed(Action::Quit, "Quit", "Switches the board off and closes the window", &["Ctrl+Q"]),
 ];
 
 /// A key with what is held down meanwhile.
@@ -109,10 +119,17 @@ pub struct Press {
 
 /// Those that some keyboards only have together with shift.
 const fn is_sign(key: Key) -> bool {
-    matches!(key, Key::Plus | Key::Equals | Key::Minus | Key::Slash | Key::Questionmark | Key::Backtick | Key::Quote)
+    matches!(key, Key::Plus | Key::Equals | Key::Minus | Key::Slash | Key::Questionmark | Key::Backtick | Key::Quote | Key::Comma)
 }
-const SIGNS: [(&str, Key); 6] =
-    [("+", Key::Plus), ("=", Key::Equals), ("-", Key::Minus), ("/", Key::Slash), ("`", Key::Backtick), ("?", Key::Questionmark)];
+const SIGNS: [(&str, Key); 7] = [
+    ("+", Key::Plus),
+    ("=", Key::Equals),
+    ("-", Key::Minus),
+    ("/", Key::Slash),
+    ("`", Key::Backtick),
+    ("?", Key::Questionmark),
+    (",", Key::Comma),
+];
 
 impl Press {
     pub const fn new(key: Key, held: Modifiers) -> Self {

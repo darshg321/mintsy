@@ -10,8 +10,6 @@ workspace = true
 [dependencies]
 board.workspace = true
 loader.workspace = true
-esp32s3.workspace = true
-ice40.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]

@@ -1,0 +1,20 @@
+name = "Boardsim light"
+dark = false
+
+[colours]
+ground = "#e9ecec"
+panel = "#f7f8f8"
+field = "#ffffff"
+hover = "#e6eaea"
+chosen = "#d8dfe0"
+line = "#d5dadb"
+ink = "#1d2326"
+dim = "#5c676c"
+accent = "#0d6a85"
+error = "#bb2d22"
+warning = "#8a5a00"
+
+[board]
+mask = "#163129"
+silk = "#869e94"
+pad = "#b8b196"

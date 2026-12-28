@@ -3,6 +3,7 @@ use crate::glance::hand_name;
 use crate::hands::{Finger, Hands};
 use crate::icons;
 use crate::live::Grip;
+use crate::menus;
 use crate::paint::Place;
 use crate::stage::{Done, Scene, Thing};
 use crate::theme::{self, Coat};
@@ -71,8 +72,6 @@ fn button(
     let on_it = response.is_pointer_button_down_on();
     if on_it && begins && shift {
         hands.hold_by_click(scene.link, scene.now, part);
-    } else if response.secondary_clicked() {
-        hands.hold(scene.link, scene.now, part);
     } else {
         hands.finger(scene.link, scene.now, part, Finger::Pointer, on_it && !ui.input(|input| input.pointer.secondary_down()));
     }
@@ -124,12 +123,18 @@ fn button(
             icons::hint(ui, if keep { "Let it go" } else { "Keep it down while you press another one" }, "Shift+click");
         });
     }
+    menu(&response, scene, hands, part, done);
     if response.double_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
     }
     if !pressed {
         response.on_hover_ui(|ui| icons::hint(ui, &name, "Double-click to open"));
     }
+}
+
+fn menu(response: &Response, scene: &Scene, hands: &Hands, part: &str, done: &mut Vec<Done>) {
+    let thing = Thing::part(part);
+    response.context_menu(|ui| done.extend(menus::thing(ui, scene.board, scene.now, hands, scene.keys, Some(&thing))));
 }
 
 /// Where the word beside a button stands, and the way to it from the button, which has no gap. Below if there is nothing, and
@@ -214,7 +219,8 @@ fn switch(
         thick * 0.16,
         if at > 0 { coat.pick } else { coat.pad },
     );
-    if response.double_clicked() || response.secondary_clicked() {
+    menu(&response, scene, hands, part, done);
+    if response.double_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
     }
     response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {}", word(at)), ""));
@@ -256,6 +262,7 @@ fn knob(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Scene
     painter.circle_filled(at, size, coat.pad);
     let angle = (-135.0 + 270.0 * turned).to_radians();
     painter.line_segment([at, at + size * vec2(angle.sin(), -angle.cos())], Stroke::new((size * 0.16).max(1.5), coat.body));
+    menu(&response, scene, hands, part, done);
     if response.double_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
     }

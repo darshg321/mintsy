@@ -595,10 +595,11 @@ needs is loaded from the library when the board is loaded, nothing else.
 
 The owner, Dec 28: "each board should be a project and have its own dir with its files for the simulation and everything saved".
 
-Every board is a project: one folder that holds all that belongs to its simulation. The default place is `~/boardsim/<name>/`; it can be anywhere.
+Every board is a project: one folder that holds all that belongs to its simulation. Where it is, the user decides ("dont pick a home directory by default, when
+dragging in kicad files or opening them also prompt for a dir the user picks"). There is no default place and none is made up.
 
 ```
-~/boardsim/ultisense/
+<the folder the user chose>/
   board.toml        what it is: the KiCad project it comes from, programs, plugs, parts with other values. Made by the program, readable, may be edited
   programs/         firmware and bitstreams loaded into it, with where each came from and when
   library/          parts made for this board (they can be moved into the user's library later)
@@ -609,8 +610,13 @@ Every board is a project: one folder that holds all that belongs to its simulati
   view.toml         what was open in the app, chosen nets, zoom
 ```
 
-- Opening a KiCad folder or file for the first time makes the project; opening it again, from the app, the command line or MCP, finds the same one by the
-  path of the KiCad project. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
+- Opening or dropping a KiCad folder or file for the first time asks for the folder of the project, before anything is written. The dialog starts where the user
+  last chose one, the first time beside the KiCad project; it shows the exact path that will be made. An empty or new folder becomes the project; in a folder with other things
+  a new one named after the board is made in it, and that is said. Cancel leaves nothing behind.
+- The command line and MCP have nobody to ask in a window: `load` of a KiCad project without a project ends with what is missing and how to say it
+  (`--project DIR`); an agent then asks its user or uses what it was told. `--temporary` runs a board without saving anything, and says so. `check` needs no project.
+- Opening the same KiCad project again, from anywhere, finds its project: the program keeps a list of the known project folders in `~/.config/boardsim`, paths only. A
+  project that was moved is asked for once; opening a project folder itself always works. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
 - Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
   positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
 - The KiCad project itself is only read, never written, and stays where it is. It is read again when it changes. If it is gone, the project says so and
@@ -626,7 +632,7 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
 
 - **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
   other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
-  the projects in `~/boardsim`.
+  the projects, which the user has put where they are.
 - **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
 - **Virtual USB** is set up by the `.deb` (udev rule and module loading, the same text as `setup usb`); the archive prints it, as today. The installer says in one line what it allows.
@@ -724,6 +730,23 @@ board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn 
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
 
+**Zed's looks, KiCad's ways** (the owner, Dec 28: "kind of like zed combined with kicad ... the aesthetic and intuitiveness of zed with the similar functionality
+style of kicad; stuff like settings menu for the app etc should also exist where things like zoom and theme etc would be changable"). Who knows KiCad finds his way without learning:
+
+- The same habits: wheel zooms to the pointer, middle or right button drags, `Home` fits, `F` flips the board, a key highlights the whole net and dims the rest, `Ctrl+F`
+  finds, `M`-like tools only where they make sense here. KiCad's keys are the default where both programs have the function; all can be changed.
+- The same views: the board, and the schematic with its sheets, side by side or as tabs. What is chosen in one is chosen in the other (cross-probing), and both are
+  live: voltages at the nets, currents at the parts, dead supplies visible.
+- An appearance panel as in KiCad: layers and kinds of things (copper front and back, silkscreen, labels, cables, marks, LEDs) shown, dimmed or hidden; nets by name with a
+  colour; a choice of what a click selects.
+- Properties of the chosen thing at the right; the ruler; coordinates and distance under the pointer, zoom and units in the status bar (mm or mil).
+- Problems as in ERC and DRC: a list with severity, click to jump there, right click to ignore one for this project (kept in the project, always shown as ignored).
+- One menu button at the top left holds everything in the usual order (File, Edit, View, Board, Tools, Help) with its keys, beside the command palette; right click
+  gives what fits the thing under the pointer.
+- **Settings** (`Ctrl+,`, and in the menu): a window with a search field and few groups. Appearance: theme (system, dark, light), size of the interface, colours of the board (from KiCad
+  or ours), what labels show. Mouse and keys: zoom and drag as in KiCad or as on a touchpad, all keys. Simulation: speed, contact bounce, plugging USB into this computer
+  by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/boardsim/settings.toml` and can be reached by command (`config`).
+
 **The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
 How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
 it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
@@ -736,6 +759,30 @@ made from the table reach it.
 same app code runs there, with the library linked in. It cannot offer USB devices to other programs, `exec`, sessions or MCP, and it will be slower. To
 keep the way open: crates of the simulation core (`board`, `kicad`, `machine`, `library`, models, processors) and `gui` use the operating system only through a few
 replaceable places (reading files, time on the wall, threads), and need no `unsafe` or C code.
+
+## Fourth stage: any board, anywhere
+
+The owner, Dec 28: "go as far as you can ... i'd like it to fully work. as a last step add to the plan to also create the online version, multiple themes, and a site explaining
+this app (in the same style as zed's site, with graphics etc from the gui). and also add a few more boards like the icepi-zero and a 3d printer motherboard and a few more online, to
+see if it simulates those properly and if it cant add the functionality. test everything end to end finally from the site and the online version to install to a new board it hasnt seen yet to
+all the things to a differnet program that would detect that board plugged in". It holds for all of it: general parts and models, never a case for one board.
+
+1. **Boards of other people** (`boards/<name>/`, open hardware in KiCad, source and licence noted, files fetched and not committed). They are the test whether the simulator is general: Icepi Zero (ECP5 FPGA),
+   iCEBreaker (iCE40, FT2232H), a 3D printer motherboard with its real firmware (STM32F4, TMC drivers, heaters, thermistors), an RP2040 board, an AVR board. For each: loads without a
+   word from us, what the library lacks is added in the general way, real public firmware runs, its USB device is there for other programs, faults act as they should.
+2. **What they need**: processors ECP5, RP2040 and other Cortex-M chips (more STM32 families from one common base), AVR; HDMI/DVI pictures, SDRAM, stepper drivers with motors, heaters and
+   thermistors that belong together, SD over SDIO, common sensors and supplies.
+3. **Themes**: several, all from one table of colours that a user can copy and change (`~/.config/boardsim/themes/*.toml`): two of our own, dark and light, some known free palettes with
+   their licence, high contrast. The board follows its own colours or the theme's.
+4. **Installing** as described above.
+5. **Online version**: the app compiled to WebAssembly, the library linked in, everything computed in the visitor's browser, nothing sent anywhere. Drop a KiCad project or open an example; programs from a
+   file; projects live in the browser's storage and can be downloaded as a folder that the installed app opens. Left out and said so: USB for other programs, `exec`, MCP.
+6. **The site** (`site/`, static, small, no tracking, nothing from other servers): what it is, shown rather than told, in the manner of zed.dev, that is large calm type, much room, one idea at a time, real pictures and short
+   clips of the app instead of drawings of it; our own words, colours, type and pictures, nothing copied. Try it online, download, how it works, the boards that run, for AI agents, the honest list of what is not simulated, documentation. It is served locally for
+   the owner to look at; it goes on the internet only by his word.
+7. **End to end, last of all**, by somebody who has built none of it, on a clean system without our sources: from the site, by the online version and by the installer, with a board nobody here has seen; add what the library
+   lacks as a user or an agent would, run real firmware, press, plug, measure, record; then other programs that know nothing of boardsim (flasher, serial terminal, the maker's own tool) must find the
+   board as they find a real one; close, open again, everything is there; remove it without a trace. What fails is repaired and the whole run is repeated.
 
 ## Acceptance
 
