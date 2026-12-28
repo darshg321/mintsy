@@ -20,6 +20,7 @@ mod world;
 pub use args::{Arg, Args, Kind};
 pub use commands::{Answer, Command, Does, Wait};
 pub use desk::{Desk, Keep, Page};
+pub use line::{HOLD, hold};
 pub use serial::Terminal;
 pub use session::{Drawn, Live, Session};
 pub use wire::{Remote, keep_apart};

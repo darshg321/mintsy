@@ -22,6 +22,7 @@ pub struct Plan {
 
 /// Longest stretch between two looks at the outside world. Short enough for a responsive serial port.
 const SLICE: Ns = 5_000_000;
+const USB_SLICE: Ns = 1_000_000;
 /// How often the computer looks after its devices while no program uses one of them.
 const IDLE_LOOK: Ns = 1_000_000;
 /// The USB devices are taken for unused by this computer when nothing has happened for this long.
@@ -133,7 +134,8 @@ impl World {
     pub fn advance(&mut self, most: Ns) -> Ns {
         let start = self.now();
         self.had_supply = self.had_supply || self.has_supply();
-        let mut end = start + most.min(SLICE);
+        // a program on this computer waits for each answer, so with cables the slices are shorter
+        let mut end = start + most.min(if self.cables.is_some() { USB_SLICE } else { SLICE });
         end = self.due.iter().map(|(at, ..)| (*at).max(start + 1)).fold(end, Ns::min);
         end = self.probes.values().filter_map(|probe| probe.next_look(start)).fold(end, Ns::min);
         while self.now() < end {
@@ -162,6 +164,15 @@ impl World {
             }
         }
         now - start
+    }
+
+    /// While no time passes the devices still have to answer this computer: whoever opens or closes a port of a paused board
+    /// would otherwise wait in the kernel, where nothing can end it.
+    pub fn attend(&mut self) {
+        if let Some(cables) = &mut self.cables {
+            cables.poll(&mut self.machine);
+            self.collect();
+        }
     }
 
     /// Fetches what the serial ports got.
@@ -194,7 +205,9 @@ impl World {
         // a chip that is only simulated as a serial port stays with the simulated computer
         let others = all.iter().filter(|part| !taken.contains(part)).map(String::as_str);
         self.computer = Computer::new(&mut self.machine, others);
-        (self.cables, self.unconnected, self.terminals) = (Some(cables), None, Terminals::default());
+        let program = std::env::current_exe().map_err(|error| format!("this program: {error}"))?;
+        (self.cables, self.unconnected) = (Some(cables), None);
+        self.terminals = Terminals::with(program);
         Ok(())
     }
     /// The same, or a word about why not in `unconnected`.

@@ -43,6 +43,7 @@ version = "0.1.0"
 dependencies = [
  "control",
  "kicad",
+ "linux",
  "serde",
  "serde_json",
  "tungstenite",

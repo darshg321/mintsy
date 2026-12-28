@@ -1,87 +1,133 @@
-//! A serial port of this computer, used from a thread of its own. The driver of such a port asks the USB device and waits for
-//! its answer when the port is opened, closed or set. Here the device is the simulated board, so the thread of the board must
-//! never do any of that itself: it would wait for its own answer.
+//! A serial port of this computer, held by a small process of its own.
+//!
+//! The driver of such a port asks the USB device and waits for its answer when the port is opened, closed or set. Here the
+//! device is the simulated board, so the process of the board never opens the port, in no thread: if the board stopped
+//! answering meanwhile, the kernel could not end that process any more, because it would hold both ends itself. A process of
+//! its own is free again as soon as the device has left, and the device leaves at the latest when the board's process ends.
 use board::Line;
-use linux::SerialPort;
-use std::io::{self, ErrorKind};
-use std::path::PathBuf;
+use std::io::{self, ErrorKind, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::time::Duration;
 
-/// The thread looks for work this often. Data is not lost meanwhile: the kernel keeps it.
+/// The word on the command line of this program that starts `hold`.
+pub const HOLD: &str = "hold-port";
+/// How often the holder looks for work. Data is not lost meanwhile: the kernel keeps it.
 const LOOK: Duration = Duration::from_millis(3);
-
-enum Order {
-    Send(Vec<u8>),
-    Speed(u32),
-}
+/// The first byte from the holder says that the port is open.
+const OPEN: u8 = b'+';
 
 enum Heard {
-    Opened,
     Data(Vec<u8>),
-    /// It could not be opened, or the device has left.
-    Ended(io::Error),
+    /// Why it could not be opened, or is open no longer.
+    Ended(String),
 }
 
-/// An open port, or one that is being opened. Dropping it closes the port.
+/// An open port, or one that is being opened. Dropping it closes the port, without waiting for that.
 pub struct RealLine {
-    orders: Sender<Order>,
+    orders: Sender<Vec<u8>>,
     heard: Receiver<Heard>,
     pub baud: u32,
     pub is_open: bool,
 }
 
 impl RealLine {
-    pub fn open(path: PathBuf, settings: Line) -> io::Result<Self> {
-        let (orders, inbox) = mpsc::channel();
+    /// `program` is this program: `PROGRAM hold-port PATH BAUD DTR RTS`.
+    pub fn open(program: &Path, path: &str, line: Line) -> io::Result<Self> {
+        let flag = |on: bool| if on { "1" } else { "0" };
+        let mut holder = Command::new(program)
+            .args([HOLD, path, &line.baud.to_string(), flag(line.dtr), flag(line.rts)])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        let mut input = holder.stdin.take().ok_or(ErrorKind::BrokenPipe)?;
+        let (orders, inbox) = mpsc::channel::<Vec<u8>>();
         let (out, heard) = mpsc::channel();
-        std::thread::Builder::new().name("serial port".into()).spawn(move || {
-            if let Err(error) = work(&path, settings, &inbox, &out) {
-                let _ = out.send(Heard::Ended(error));
+        // Pipes, not the port: nothing here waits for the driver. The holder goes when its input closes, which happens when
+        // `orders` is dropped.
+        std::thread::Builder::new().name("to a serial port".into()).spawn(move || {
+            while let Ok(data) = inbox.recv() {
+                if input.write_all(&data).is_err() {
+                    return;
+                }
             }
         })?;
-        Ok(Self { orders, heard, baud: settings.baud, is_open: false })
+        std::thread::Builder::new().name("from a serial port".into()).spawn(move || listen(holder, &out))?;
+        Ok(Self { orders, heard, baud: line.baud, is_open: false })
     }
     pub fn send(&self, data: Vec<u8>) {
-        let _ = self.orders.send(Order::Send(data));
+        let _ = self.orders.send(data);
     }
-    pub fn set_baud(&mut self, baud: u32) {
-        self.baud = baud;
-        let _ = self.orders.send(Order::Speed(baud));
-    }
-    /// What has come since the last call. `Err` when the port is no longer open, or never was.
-    pub fn take(&mut self) -> io::Result<Vec<u8>> {
+    /// What has come since the last call. `Err` says why the port is no longer open, or never was.
+    pub fn take(&mut self) -> Result<Vec<u8>, String> {
         let mut data = Vec::new();
         loop {
             match self.heard.try_recv() {
-                Ok(Heard::Opened) => self.is_open = true,
-                Ok(Heard::Data(more)) => data.extend(more),
-                Ok(Heard::Ended(error)) if data.is_empty() => return Err(error),
-                Err(TryRecvError::Disconnected) if data.is_empty() => return Err(ErrorKind::UnexpectedEof.into()),
+                Ok(Heard::Data(mut more)) => {
+                    if !std::mem::replace(&mut self.is_open, true) && more.first() == Some(&OPEN) {
+                        more.remove(0);
+                    }
+                    data.extend(more);
+                }
+                Ok(Heard::Ended(why)) if data.is_empty() => return Err(why),
+                Err(TryRecvError::Disconnected) if data.is_empty() => return Err("the port was closed".into()),
                 Ok(Heard::Ended(_)) | Err(_) => return Ok(data),
             }
         }
     }
 }
 
-fn work(path: &std::path::Path, settings: Line, inbox: &Receiver<Order>, out: &Sender<Heard>) -> io::Result<()> {
-    let mut port = SerialPort::open(path, settings.baud)?;
+fn listen(mut holder: Child, out: &Sender<Heard>) {
+    let mut buffer = [0; 4096];
+    while let Some(Ok(count @ 1..)) = holder.stdout.as_mut().map(|output| output.read(&mut buffer)) {
+        if out.send(Heard::Data(buffer[..count].to_vec())).is_err() {
+            break;
+        }
+    }
+    let mut why = String::new();
+    let _ = holder.stderr.take().map(|mut errors| errors.read_to_string(&mut why));
+    let _ = holder.wait();
+    let why = if why.trim().is_empty() { "the port was closed" } else { why.trim() };
+    let _ = out.send(Heard::Ended(why.to_owned()));
+}
+
+/// The process of its own: carries bytes between a port and its input and output, until one of them ends.
+/// `words`: PATH BAUD DTR RTS.
+pub fn hold(words: &[String]) -> Result<(), String> {
+    let [path, baud, dtr, rts] = words else { return Err(format!("{HOLD} PATH BAUD DTR RTS")) };
+    let path = PathBuf::from(path);
+    let failed = |error: io::Error| format!("{}: {error}", path.display());
+    let baud = baud.parse().map_err(|_| format!("{baud} is no speed"))?;
+    let mut port = linux::SerialPort::open(&path, baud).map_err(failed)?;
     // not every port has these lines
-    let _ = port.set_lines(settings.dtr, settings.rts);
-    let _ = out.send(Heard::Opened);
+    let _ = port.set_lines(dtr == "1", rts == "1");
+    let mut output = io::stdout().lock();
+    let mut tell = |data: &[u8]| output.write_all(data).and_then(|()| output.flush()).is_ok();
+    if !tell(&[OPEN]) {
+        return Ok(());
+    }
+    let (orders, inbox) = mpsc::channel();
+    std::thread::spawn(move || {
+        let (mut input, mut buffer) = (io::stdin().lock(), [0; 4096]);
+        while let Ok(count @ 1..) = input.read(&mut buffer) {
+            if orders.send(buffer[..count].to_vec()).is_err() {
+                break;
+            }
+        }
+    });
     let mut unsent: Vec<u8> = Vec::new();
     loop {
-        let data = port.read()?;
+        let data = port.read().map_err(failed)?;
         let is_quiet = data.is_empty();
-        if !is_quiet && out.send(Heard::Data(data)).is_err() {
+        if !is_quiet && !tell(&data) {
             return Ok(());
         }
-        let sent = port.write(&unsent)?;
+        let sent = port.write(&unsent).map_err(failed)?;
         unsent.drain(..sent);
-        let wait = if is_quiet { LOOK } else { Duration::ZERO };
-        match inbox.recv_timeout(wait) {
-            Ok(Order::Send(data)) => unsent.extend(data),
-            Ok(Order::Speed(baud)) => port.set_baud(baud)?,
+        match inbox.recv_timeout(if is_quiet { LOOK } else { Duration::ZERO }) {
+            Ok(data) => unsent.extend(data),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
         }

@@ -14,6 +14,8 @@ use std::time::{Duration, Instant};
 const PUBLISH_EVERY: Duration = Duration::from_millis(33);
 /// Wait for orders while nothing runs.
 const IDLE: Duration = Duration::from_millis(250);
+/// The same while this computer has the USB devices of the board.
+const IDLE_WITH_CABLES: Duration = Duration::from_millis(20);
 /// When the simulation falls further behind its speed than this, the lost time is given up.
 const MOST_LAG: Duration = Duration::from_millis(100);
 const GONE: &str = "this session has ended";
@@ -187,6 +189,7 @@ impl Runner {
             // somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway
             let hurry = !self.running && !self.waiting.is_empty();
             let wait = match (self.running || hurry, self.speed) {
+                (false, _) if self.world.cables.is_some() => IDLE_WITH_CABLES,
                 (false, _) => IDLE,
                 (true, Some(speed)) if !hurry => self.pace.until_due(self.world.now(), speed),
                 (true, _) => Duration::ZERO,
@@ -211,6 +214,11 @@ impl Runner {
             if self.running || hurry {
                 self.pass_time();
                 if self.last_publish.elapsed() >= PUBLISH_EVERY || !self.answers.is_empty() {
+                    self.publish();
+                }
+            } else if self.world.cables.is_some() {
+                self.world.attend();
+                if self.last_publish.elapsed() >= IDLE {
                     self.publish();
                 }
             }
