@@ -34,7 +34,8 @@ pub struct Ice40 {
     powered: bool,
     figures: Figures,
     events: Vec<PinEvent>,
-    /// Events whose time has not come: another processor is ahead.
+    /// Events whose time has not come, in the order of their time: another processor is ahead, or bytes that somebody handed
+    /// over in one piece arrive bit by bit.
     later: VecDeque<PinEvent>,
     comment: String,
     failure: Option<String>,
@@ -71,6 +72,9 @@ impl Ice40 {
             comment: String::new(),
             failure: None,
         };
+        for pad in &chip.pins.pads {
+            board.want_edges(pad.pin, board.clock(pad.pin).is_none());
+        }
         chip.look_after_supplies(board);
         Ok(chip)
     }
@@ -321,8 +325,9 @@ impl Ice40 {
             let mut events = std::mem::take(&mut self.events);
             board.swap_events(self.part, &mut events);
             for event in &events {
-                if event.at() > self.now || !self.later.is_empty() {
-                    self.later.push_back(*event);
+                if event.at() > self.now {
+                    let place = self.later.partition_point(|other| other.at() <= event.at());
+                    self.later.insert(place, *event);
                 } else {
                     self.take(event, board);
                 }
@@ -350,6 +355,8 @@ impl Ice40 {
             }
             PinEvent::Clock { pin, clock, .. } => {
                 let Some(place) = self.pins.pad_at(pin) else { return };
+                // everything arrives edge by edge except a clock that runs by itself, which would be millions of them
+                board.want_edges(pin, clock.is_none());
                 if let Some(user) = &mut self.user {
                     user.clock(self.now, place, clock, self.pins.pads[place].level);
                     self.show(board);

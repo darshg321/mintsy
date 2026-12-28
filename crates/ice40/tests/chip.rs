@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 mod rig;
-use board::{Clock, Level};
+use board::{Clock, Level, SerialByte};
 use common::{build_file, run, scratch};
 use rig::{Rig, flash, part};
 use serde_json::json;
@@ -90,6 +90,39 @@ fn takes_its_bitstream_as_slave() {
     rig.run(1_000);
     assert_eq!((rig.level("CDONE"), rig.level("9")), (Level::Low, Level::High));
     assert_eq!(rig.findings(), Vec::<&str>::new());
+}
+
+/// A USB chip or microcontroller sends whole bytes and characters; the fabric makes edges of them.
+#[test]
+fn takes_whole_bytes_from_a_master() {
+    let Some(file) = board_design("bytes") else { return };
+    let mut rig = Rig::new(Vec::new(), &json!({}));
+    rig.drive("6", true);
+    rig.enter_slave();
+    rig.drive("15", false);
+    let [clock, data] = ["15", "17"].map(|pin| Some(rig.hand(pin)));
+    let send = |rig: &mut Rig, bytes: &[u8]| {
+        for byte in bytes {
+            rig.run(1_333);
+            rig.board.spi_transfer(clock, data, None, *byte, 6_000_000, 0);
+        }
+        rig.run(3_000);
+    };
+    send(&mut rig, &std::fs::read(&file).unwrap());
+    assert!(rig.is_done(), "{:?}", rig.findings());
+    rig.drive("16", true);
+    send(&mut rig, &[0; 7]);
+    assert_eq!(rig.level("9"), Level::Low, "Y = !A");
+    // B at 115200: a start bit, 0x42 from the lowest bit up, a stop bit, inverted by the design
+    rig.record(&["9"]);
+    let input = rig.hand("6");
+    let byte = SerialByte::new(0x42, 115_200);
+    rig.board.send_serial(input, byte);
+    rig.run(200_000);
+    let edges: Vec<Level> = rig.log.iter().skip(1).map(|edge| edge.2).collect();
+    use Level::{High, Low};
+    assert_eq!(edges, [High, Low, High, Low, High, Low], "{:?}", rig.log);
+    assert_eq!(rig.findings().iter().filter(|code| **code != "fpga-input-floats").count(), 0, "{:?}", rig.findings());
 }
 
 #[test]
