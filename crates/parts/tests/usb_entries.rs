@@ -112,7 +112,7 @@ impl Bench {
     }
     fn quiet(&self) {
         let found = self.fabric.findings();
-        assert!(found.iter().all(|f| f.code == "library"), "{}: {found:#?}", self.name);
+        assert!(found.iter().all(|f| f.kind.name() == "library"), "{}: {found:#?}", self.name);
     }
 }
 
@@ -203,7 +203,7 @@ fn converter(id: &str, rule: &Rule, mut bench: Bench) {
             let answer = bench.fabric.usb("U1", |chip| chip.bulk_in(0x7F + 2 * channel, 512)).flatten();
             assert_eq!(answer.map(|packet| packet[2..].to_vec()), Some(vec![0xFA, 0xAA]), "{name} {channel}");
         }
-        let refused = bench.fabric.findings().iter().any(|f| f.code == "library");
+        let refused = bench.fabric.findings().iter().any(|f| f.kind.name() == "library");
         assert_eq!(refused, u64::from(channel) > rule.params["mpsse_channels"].as_u64().unwrap_or(0), "{name} {channel}");
     }
 }

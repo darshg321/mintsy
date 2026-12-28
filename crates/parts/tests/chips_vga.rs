@@ -122,7 +122,7 @@ impl Bench {
         self.fabric.describe()["parts"]["MON1"]["state"].clone()
     }
     fn finding(&self, code: &str) -> Option<(Severity, String)> {
-        self.fabric.findings().iter().find(|f| f.code == code).map(|f| (f.severity, f.message.clone()))
+        self.fabric.findings().iter().find(|f| f.kind.name() == code).map(|f| (f.severity, f.message.clone()))
     }
 }
 
@@ -171,7 +171,7 @@ fn a_picture_arrives_pixel_by_pixel_with_its_timing() {
     assert_eq!((&state["signal"], &state["lines"]), (&json!("640x480 at 60 Hz"), &json!(525)));
     assert_eq!((&state["hsync"], &state["vsync"]), (&json!("negative"), &json!("negative")));
     close(&state["brightest_volts"][0], volts(DAC[0], 7));
-    assert!(bench.fabric.findings().iter().all(|f| !f.code.starts_with("monitor")), "{:?}", bench.fabric.findings());
+    assert!(bench.fabric.findings().iter().all(|f| !f.kind.name().starts_with("monitor")), "{:?}", bench.fabric.findings());
 }
 
 /// Icey's version for HDMI adapters: 804 clocks per line at 25.3125 MHz, the four more after the pulse. A monitor that took
@@ -286,6 +286,6 @@ fn outputs_without_resistors_are_reported() {
     let out = fabric.pin_of(fabric.part("U1").unwrap(), "OUT").unwrap();
     fabric.drive(out, 3.3, OUTPUT_OHMS);
     // 3.3 V behind 30 Ohm into 75 Ohm
-    let finding = fabric.findings().iter().find(|f| f.code == "limits").unwrap();
+    let finding = fabric.findings().iter().find(|f| f.kind.name() == "limits").unwrap();
     assert!(finding.message.contains("MON1.RED gets 2.4 V from /RED"), "{}", finding.message);
 }

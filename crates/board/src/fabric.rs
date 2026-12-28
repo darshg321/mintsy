@@ -11,7 +11,7 @@ use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo};
 use crate::trace::TraceEvent;
 use crate::{
     BoardSpec, Finding, Kind, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity,
-    Sound, Story, Topic, UsbFunction, Wave,
+    Sound, Story, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -631,14 +631,8 @@ impl Fabric {
         self.parts[part].as_mut()?.contents()
     }
     /// See `Ctx::report`.
-    pub fn report<S: Into<Story>>(
-        &mut self,
-        severity: Severity,
-        topic: impl Into<Topic>,
-        refs: &[&str],
-        story: impl FnOnce() -> S,
-    ) {
-        self.core.report(severity, topic, refs, story);
+    pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
+        self.core.report(severity, kind, refs, story);
     }
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings

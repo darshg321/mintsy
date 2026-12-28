@@ -113,5 +113,5 @@ fn a_field_beyond_the_range() {
     b.give("field_ut", json!([900.0, 0.0, 0.0]));
     b.wait(20 * MS);
     b.i2c_read(0x7C, 0x01, 6).unwrap();
-    assert_eq!(b.fabric.findings()[0].code, "limits");
+    assert_eq!(b.fabric.findings()[0].kind.name(), "limits");
 }

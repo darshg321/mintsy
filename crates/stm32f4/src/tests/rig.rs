@@ -148,7 +148,7 @@ impl Rig {
         self.soc.fabric.describe()["parts"][reference]["state"].clone()
     }
     pub fn found(&self, code: &str) -> bool {
-        self.soc.fabric.findings().iter().any(|f| f.code == code)
+        self.soc.fabric.findings().iter().any(|f| f.kind.name() == code)
     }
 
     /// HSE and PLL to 168 MHz, APB1 at 42 and APB2 at 84 MHz, as flight controllers do.

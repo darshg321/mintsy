@@ -114,7 +114,7 @@ impl Bench {
         self.fabric.advance_to(self.fabric.now() + time);
     }
     pub fn found(&self, code: &str) -> bool {
-        self.fabric.findings().iter().any(|f| f.code == code)
+        self.fabric.findings().iter().any(|f| f.kind.name() == code)
     }
     pub fn state(&self, reference: &str) -> Value {
         self.fabric.describe()["parts"][reference]["state"].clone()

@@ -69,7 +69,7 @@ fn betaflight_identifies_erases_writes_and_reads() {
     assert!((150 * MS..151 * MS).contains(&busy), "{busy}");
     assert_eq!(read(&mut b, 0x01_2300, 256), [0xFF; 256]);
     assert_eq!(b.state("U3")["used_bytes"], json!(0));
-    assert_eq!(b.fabric.findings().iter().filter(|f| f.code.starts_with("flash")).count(), 0);
+    assert_eq!(b.fabric.findings().iter().filter(|f| f.kind.name().starts_with("flash")).count(), 0);
 }
 
 #[test]

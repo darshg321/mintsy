@@ -6,7 +6,6 @@
 use crate::electrical::Appetite;
 use board::{
     Branch, Ctx, Figures, I2cTarget, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget, Story,
-    Topic,
 };
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -222,9 +221,9 @@ impl Io<'_, '_> {
     pub fn warn(&mut self, kind: Kind, message: impl FnOnce(&str) -> String) {
         self.tell(Severity::Warning, kind, message);
     }
-    pub fn tell<S: Into<Story>>(&mut self, severity: Severity, topic: impl Into<Topic>, story: impl FnOnce(&str) -> S) {
+    pub fn tell<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, story: impl FnOnce(&str) -> S) {
         let name = &self.common.reference;
-        self.ctx.report(severity, topic, &[name], || story(name));
+        self.ctx.report(severity, kind, &[name], || story(name));
     }
 }
 

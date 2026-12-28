@@ -129,7 +129,7 @@ impl Bench {
         self.fabric.describe()["parts"]["U6"]["state"].clone()
     }
     pub fn found(&self, code: &str) -> bool {
-        self.fabric.findings().iter().any(|f| f.code == code)
+        self.fabric.findings().iter().any(|f| f.kind.name() == code)
     }
     /// Level changes since the last call as (time, net, high), and the bytes chips exchanged.
     pub fn trace(&mut self) -> (Vec<Move>, Vec<(u8, u8)>) {

@@ -3,7 +3,7 @@ use crate::paths::{Carries, Join};
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story, Topic,
+    Clock, I2sFrame, I2sPins, Kind, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story,
     UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
@@ -465,13 +465,7 @@ impl Ctx<'_> {
 
     /// Something is wrong. Told once per kind and `refs` (the parts, pins or nets it is about), counted afterwards. The
     /// story is a sentence, or a `Story` that also shows what was measured.
-    pub fn report<S: Into<Story>>(
-        &mut self,
-        severity: Severity,
-        topic: impl Into<Topic>,
-        refs: &[&str],
-        story: impl FnOnce() -> S,
-    ) {
-        self.core.report(severity, topic, refs, story);
+    pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
+        self.core.report(severity, kind, refs, story);
     }
 }

@@ -654,7 +654,7 @@ mod tests {
             soc.write_word(&mut mem, 0x6001_3000, 0x55).unwrap(); // I2C0: gated after reset
         }
         assert_eq!(soc.read_word(&mut mem, 0x6001_3000), Ok(0));
-        assert_eq!(soc.fabric.findings()[0].code, "program");
+        assert_eq!(soc.fabric.findings()[0].kind.name(), "program");
     }
 
     /// Whatever `is_steady` promises has to hold: read everything twice, at two moments without an event in between.
@@ -709,7 +709,7 @@ mod tests {
     fn waiting_for_what_is_not_there_is_reported() {
         let (mut soc, mut mem) = bench::bare();
         let status = 0x6002_8044;
-        let codes = |soc: &Soc| soc.fabric.findings().iter().map(|f| f.code).collect::<Vec<_>>();
+        let codes = |soc: &Soc| soc.fabric.findings().iter().map(|f| f.kind.name()).collect::<Vec<_>>();
         for n in 0..2 * POLL_READS {
             soc.now = u64::from(n) * TICK_HZ / 1_000_000; // 2 ms
             soc.read_word(&mut mem, status).unwrap();

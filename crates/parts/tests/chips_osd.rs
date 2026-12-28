@@ -101,7 +101,7 @@ fn betaflight_puts_text_on_the_picture() {
     // the once-a-second stall check
     b.transfer(&[0xFF]);
     assert_eq!(b.read_reg(0x00), mode);
-    assert!(b.fabric.findings().iter().all(|f| !f.code.starts_with("osd")), "{:?}", b.fabric.findings());
+    assert!(b.fabric.findings().iter().all(|f| !f.kind.name().starts_with("osd")), "{:?}", b.fabric.findings());
 }
 
 #[test]

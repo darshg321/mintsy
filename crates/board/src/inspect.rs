@@ -6,6 +6,8 @@ use crate::state::{Core, PartInfo};
 use crate::{Fabric, Finding, Ns, PartId, Severity};
 use std::collections::VecDeque;
 
+/// A supply with less than this many volts is off.
+const DEAD: f64 = 0.5;
 /// Regulators, chargers and switches get this long to come up, or a supply to come back.
 const PATIENCE: Ns = 500_000_000;
 /// No part of a board works at this temperature for long. The coolest that it can be has to be this hot.
@@ -197,15 +199,16 @@ impl Core {
             let name = self.net_name(net);
             self.findings.iter().any(|finding| finding.kind == Kind::Power && finding.nets.iter().any(|other| other == name))
         };
-        let is_bad = |net: &u32| self.lacking.get(*net as usize).is_some_and(Option::is_some) || is_named(*net);
-        let hurts = |finding: &Finding| !finding.nets.is_empty() || self.nets_of(finding).iter().any(is_bad);
+        let is_bad = |net: u32| {
+            self.lacking[net as usize].is_some() || is_named(net) || self.net_volts(net).is_none_or(|volts| volts.abs() < DEAD)
+        };
+        let hurts = |finding: &Finding, net: u32| !finding.nets.is_empty() || is_bad(net);
         let explains = |other: &usize| {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
                 && (lost && is_plug(finding) && finding.severity == Severity::Error
-                    || hurts(finding)
-                        && self.nets_of(finding).iter().any(|net| feeds.contains(net))
+                    || self.nets_of(finding).iter().any(|net| feeds.contains(net) && hurts(finding, *net))
                         && (!is_power || rank(*other) < rank(index)))
         };
         (0..self.findings.len()).filter(explains).min_by_key(|other| rank(*other))

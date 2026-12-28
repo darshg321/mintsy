@@ -38,7 +38,7 @@ pub use bus::I2cResult;
 pub use clock::Clock;
 pub use fabric::{Fabric, ModelFactory, PinEvent};
 pub use figures::Figures;
-pub use finding::{Evidence, Finding, Kind, Story, Topic};
+pub use finding::{Evidence, Finding, Kind, Story};
 pub use guard::{guarded, part as guarded_part};
 pub use measure::{Meter, PartReading, PinReading};
 pub use media::{I2sFrame, I2sPins, Screen, Sound};
