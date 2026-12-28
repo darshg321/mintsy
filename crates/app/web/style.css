@@ -110,7 +110,7 @@ input[type="color"] { width: 3rem; padding: .15rem; }
 #notice button { color: inherit; font-size: 1.2rem; }
 
 /* ---- the board and what is around it ---- */
-#main { flex: 1; min-height: 0; display: grid; grid-template: "board beside" minmax(0, 1fr) "tool beside" auto "foot beside" auto / minmax(0, 1fr) auto; }
+#main { flex: 1; min-height: 0; display: grid; grid-template-areas: "board beside" "tool beside" "foot beside"; grid-template-rows: minmax(0, 1fr) auto auto; grid-template-columns: minmax(0, 1fr) auto; }
 #board { grid-area: board; position: relative; min-height: 0; }
 #pcb { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 #pcb.drag { cursor: grabbing; }
@@ -263,7 +263,7 @@ pre { margin: 0; font: .8125rem/1.45 ui-monospace, "SF Mono", Menlo, Consolas, "
   #find { width: 100%; }
   #hits { left: 0; right: auto; }
   input, select, textarea { font-size: 16px; } /* smaller ones make a phone zoom in */
-  #main { grid-template: "board" minmax(9rem, 1fr) "beside" auto "tool" auto "foot" auto / minmax(0, 1fr); }
+  #main { grid-template-areas: "board" "beside" "tool" "foot"; grid-template-rows: minmax(9rem, 1fr) auto auto auto; grid-template-columns: minmax(0, 1fr); }
   #beside { width: auto; max-height: 45dvh; border-left: 0; border-top: 1px solid var(--line); }
   #foot { padding-bottom: calc(.3rem + env(safe-area-inset-bottom)); }
 }
