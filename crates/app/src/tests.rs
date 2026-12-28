@@ -1,5 +1,6 @@
 //! The three ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
-use crate::page::{Site, serve};
+use crate::files::Shelf;
+use crate::page::{FILES, Site, serve};
 use crate::{cli, mcp};
 use control::{Desk, Keep};
 use serde_json::{Map, Value, json};
@@ -239,7 +240,7 @@ impl Bench {
         desk.call("load", given.as_object().unwrap().clone()).unwrap();
         let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let page = listener.local_addr().unwrap();
-        let site = Arc::new(Site { desk: desk.clone(), artwork: Mutex::default() });
+        let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default(), shelf: Shelf::new(demo.0.join("state")) });
         std::thread::spawn(move || serve(&listener, &site));
         Self { page, desk, _demo: demo }
     }
@@ -312,10 +313,34 @@ fn the_page_has_its_data_and_carries_commands() {
     assert!(bench.call("measure", &json!({ "at": "VBUS" })).unwrap()["volts"].as_f64().unwrap() > 4.5);
     assert!(bench.call("dance", &json!({})).unwrap_err().contains("no command dance"));
 
+    // without a board file there is no drawing, and the page makes one of the schematic
+    assert_eq!(bench.get("/drawing.json").0, 404);
+    let start = bench.json("/start.json");
+    assert!(start["boards"].is_array() && start["running"].as_array().unwrap().iter().any(|session| session["here"] == true));
+    let folder = format!("{}/", env!("CARGO_MANIFEST_DIR"));
+    let found = bench.json(&format!("/files.json?in={folder}"));
+    assert!(found.as_array().unwrap().contains(&json!(format!("{folder}web/"))));
+
     // what somebody else's page must not do: press buttons here, or pass for this one under a name of its own
     let foreign = format!("Host: {}\r\nOrigin: https://example.com\r\n", bench.page);
     assert_eq!(bench.ask("POST /api/pause", &foreign, "{}").0, 403);
+    assert_eq!(bench.ask("POST /drop?name=1&path=a.kicad_pcb", &foreign, "x").0, 403);
     assert_eq!(bench.ask("GET /board.json", "Host: evil.example.com\r\n", "").0, 403);
+}
+
+/// Every file of the page is part of the program, and together they stay small.
+#[test]
+fn the_page_is_whole_and_small() {
+    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+    for entry in std::fs::read_dir(web).unwrap().map(Result::unwrap).filter(|entry| entry.path().is_file()) {
+        let name = entry.file_name().into_string().unwrap();
+        let served = if name == "index.html" { "/".to_owned() } else { format!("/{name}") };
+        assert!(FILES.iter().any(|(path, ..)| *path == served), "{name} is not served");
+    }
+    let size: usize = FILES.iter().map(|(.., text)| text.len()).sum();
+    assert!(size < 160_000, "{size} bytes");
+    let strange = |text: &str| text.replace("http://www.w3.org/2000/svg", "").contains("//cdn") || text.contains("@import");
+    assert!(FILES.iter().all(|(.., text)| !strange(text)), "it needs nothing from elsewhere");
 }
 
 #[test]
@@ -335,9 +360,10 @@ fn events_send_everything_once_and_then_changes() {
     assert!(second["ns"].as_u64() > first["ns"].as_u64());
     assert!(second["parts"]["R3"].is_null() && second["findings"].is_null(), "unchanged");
     // built again: everything once more
-    let (now, given) = (second["board"].clone(), json!({ "fault": "remove R1" }));
+    assert!(second["board"].is_null() && second["volts"].as_array().is_none_or(|volts| volts.len() < nets / 2), "{second}");
+    let given = json!({ "fault": "remove R1" });
     bench.call("fault", &given).unwrap();
-    let again = std::iter::repeat_with(next).find(|update| update["board"] != now).unwrap();
+    let again = std::iter::repeat_with(next).find(|update| update["board"].is_string()).unwrap();
     assert!(again["parts"]["U2"].is_object() && again["parts"]["R1"].is_null());
 }
 
@@ -352,11 +378,15 @@ fn the_page_runs() {
     };
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     let bench = Bench::new("runs");
-    for (script, argument) in
-        [("test/model.mjs", web.join("model.js").into_os_string()), ("test/page.mjs", format!("http://{}", bench.page).into())]
-    {
-        let run = std::process::Command::new(&node).arg(web.join(script)).arg(argument).output().unwrap();
+    let page = || format!("http://{}", bench.page).into();
+    let runs: [(&str, Vec<std::ffi::OsString>); 3] = [
+        ("test/model.mjs", vec![web.join("model.js").into()]),
+        ("test/run.mjs", vec![page(), "phone".into()]),
+        ("test/run.mjs", vec![page()]), // switches the board off at the end
+    ];
+    for (script, arguments) in runs {
+        let run = std::process::Command::new(&node).arg(web.join(script)).args(&arguments).output().unwrap();
         let printed = [run.stdout, run.stderr].concat();
-        assert!(run.status.success(), "{script}: {}", String::from_utf8_lossy(&printed));
+        assert!(run.status.success(), "{script} {arguments:?}: {}", String::from_utf8_lossy(&printed));
     }
 }

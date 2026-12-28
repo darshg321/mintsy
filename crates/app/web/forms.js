@@ -1,4 +1,5 @@
-// A form for any command, made from the table of commands. Everything that has no panel of its own is reached this way.
+// A form for any command, made from the table of commands. Everything that has no place of its own is reached this way.
+import { call, h } from "/dom.js";
 
 /** What was typed, as the kind of value that the argument wants. An empty field is left out. */
 export function read(arg, field) {
@@ -22,7 +23,7 @@ export function read(arg, field) {
   return text;
 }
 
-export function makeForm({ h, call }, command, names) {
+export function makeForm(command, names) {
   const list = (id, values) => h("datalist", { id }, ...values.map((value) => h("option", { value })));
   const suggest = { net: "form-nets", nets: "form-nets", at: "form-nets", against: "form-nets", part: "form-parts", processor: "form-parts" };
   const field = (arg) => {
@@ -35,7 +36,7 @@ export function makeForm({ h, call }, command, names) {
   const fields = command.args.map((arg) => ({ arg, field: field(arg) }));
   const result = h("pre", { id: "result", hidden: true });
   const picture = h("img", { id: "picture", alt: "Result", hidden: true });
-  const button = h("button", { class: "primary" }, fields.length ? "Do it" : "Again");
+  const button = h("button", { class: "primary" }, "Do it");
   const form = h("form", { id: "command-form" }, ...fields.map(({ arg, field }) =>
     h("label", {}, h("span", {}, arg.name, arg.needed ? "" : h("span", { class: "dim" }, " optional")), field, h("small", { class: "dim" }, arg.about))), button);
   async function submit(event) {
@@ -61,5 +62,5 @@ export function makeForm({ h, call }, command, names) {
   form.addEventListener("submit", submit);
   // a question without arguments is asked at once; what changes the board waits for a click
   if (!fields.some(({ arg }) => arg.needed) && /^(What|List|How|Everything|Serial ports|USB)/.test(command.about)) submit();
-  return [h("header", {}, h("h2", {}, command.name)), h("p", { class: "dim" }, command.about), form, picture, result, list("form-parts", names.parts), list("form-nets", names.nets)];
+  return [h("p", { class: "dim" }, `${command.about}.`), form, picture, result, list("form-parts", names.parts), list("form-nets", names.nets)];
 }

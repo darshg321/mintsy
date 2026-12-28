@@ -1,391 +1,285 @@
-// The page: the board, one panel next to it, and a search box that reaches everything.
-import { BoardView, bucket } from "/board.js";
-import { makeControls } from "/controls.js";
+// The page: the board, a bar above it, what is chosen beside it, and one tool below it.
+import { Board } from "/board.js";
+import { $, act, get, h, notice } from "/dom.js";
+import { setupFind } from "/find.js";
 import { makeForm } from "/forms.js";
-import { setupLogic } from "/logic.js";
-import { Lamps, Printed, controlGroups, mix, signalChips } from "/model.js";
-import { lampList, screenPanel, serialPanel } from "/panels.js";
+import { problems, plain, probed, shortName, verdict } from "/glance.js";
+import { connect, drawHands, isIn, letGo, mainPlugs, update as updateHands } from "/hands.js";
+import { netView, page, partView, problemsView } from "/inspect.js";
+import { built, changed, live } from "/live.js";
+import { mix } from "/model.js";
+import { sketch } from "/plan.js";
+import { startView } from "/start.js";
+import { TOOLS } from "/tools.js";
 
-const $ = (id) => document.getElementById(id);
-const live = { board: null, name: "", spec: null, settings: {}, supplies: [], lacks: {}, volts: [], parts: {}, findings: [], update: null };
 let commands = [];
-let lamps = {};
-let lampClock = new Lamps();
-let printed = [];
-/** What the panel shows: {tab: "wrong" | "part" | ...}, with ref, net or command. */
-let shown = { tab: "wrong" };
-let panel = null; // {update()} of the panel, if it has something that lives
+let isOver = false; // the board has been switched off from here
+let beside = null; // the view beside the board
+let tool = null; // the open tool: {name, update, node}
+let kept = {}; // what is remembered about this board
 
-/** Small DOM helper: h("td", {class: "number"}, "3.3 V", child) */
-export function h(tag, attributes = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [key, value] of Object.entries(attributes)) {
-    if (key.startsWith("on")) node.addEventListener(key.slice(2), value);
-    else if (value !== false && value !== null && value !== undefined) node.setAttribute(key, value === true ? "" : value);
+// ---- places ----
+/** A place is written after the # of the address: the way back works, and it can be sent to somebody. */
+const KEYS = { part: "part", pad: "pad", net: "net", problems: "problems", command: "do" };
+function placeNow() {
+  const given = new URLSearchParams(location.hash.slice(1));
+  return Object.fromEntries(Object.entries(KEYS).filter(([, key]) => given.has(key)).map(([name, key]) => [name, given.get(key)]));
+}
+function go(place) {
+  if (place.tool) return openTool(place.tool, place);
+  const next = new URLSearchParams(Object.entries(place).filter(([, value]) => value !== null && value !== undefined).map(([name, value]) => [KEYS[name], value]));
+  const hash = next.size ? `#${next}` : "#";
+  if (location.hash === hash || (hash === "#" && !location.hash)) return arrive();
+  location.hash = hash; // `hashchange` does the rest
+}
+/** Shows what the address says. */
+function arrive() {
+  const place = placeNow();
+  const { part, pad = null, net, command } = place;
+  const make = part ? () => partView(part, pad) : net ? () => netView(net) : "problems" in place ? problemsView : command ? () => commandView(command) : null;
+  beside = make?.() ?? null;
+  const aside = $("beside");
+  aside.hidden = !beside;
+  if (beside) {
+    aside.replaceChildren(
+      h("header", {}, h("h2", { tabindex: "-1" }, beside.title), beside.about ? h("span", { class: "dim" }, beside.about) : null, h("button", { class: "plain close", "aria-label": "Close", onclick: () => go({}) }, "×")),
+      h("div", { class: "inside" }, ...beside.nodes));
+    aside.scrollTop = 0;
+    beside.update?.();
+    // what was chosen from has gone: a reader goes on with what has opened
+    if (document.activeElement === document.body) aside.querySelector("h2").focus();
+    if (tool && small.matches) openTool(null, { forget: false });
   }
-  node.append(...children.flat().filter((child) => child !== null && child !== undefined && child !== false));
-  return node;
-}
-
-/** Carries out a command. Resolves to its result, or throws what it says. */
-async function call(command, given = {}) {
-  let response;
-  try {
-    response = await fetch(`/api/${command.replaceAll(" ", "_")}`, { method: "POST", body: JSON.stringify(given) });
-  } catch {
-    throw new Error("boardsim is not answering");
-  }
-  if (!response.ok) throw new Error(await response.text());
-  return response.json();
-}
-/** The same for a button: trouble goes to the line on top. */
-async function act(command, given) {
-  try {
-    const result = await call(command, given);
-    notice(null);
-    return result;
-  } catch (error) {
-    notice(error.message);
-    return null;
-  }
-}
-function notice(text) {
-  $("notice").textContent = text ?? "";
-  $("notice").hidden = !text;
-}
-
-// ---- lookups ----
-const partOf = (ref) => live.spec?.parts.find((part) => part.ref === ref);
-const nets = () => live.spec?.nets ?? [];
-const plain = (net) => net.replace(/^\//, "");
-const voltsOf = (net) => live.volts[nets().indexOf(net)] ?? null;
-const showVolts = (volts) => (volts === null ? "floating" : `${volts.toFixed(2)} V`);
-
-// ---- the panel ----
-const partLink = (ref) => h("button", { class: "link", onclick: () => show({ tab: "part", ref }) }, ref);
-const netLink = (net) => (net ? h("button", { class: "link", onclick: () => show({ tab: "net", net }) }, plain(net)) : h("span", { class: "dim" }, "not connected"));
-const kit = { h, act, call, partLink, netLink, showVolts, voltsOf, partOf, plain, live, notice };
-
-/** Panels by name. A tab is there only if the board has something for it. */
-const PANELS = {
-  wrong: { title: () => { const count = live.findings.filter((f) => f.severity !== "info" && f.cause === null).length; return `What is wrong${count ? ` (${count})` : ""}`; }, make: wrongPanel },
-  part: { make: () => partPanel(shown.ref, shown.pad) },
-  net: { make: () => netPanel(shown.net) },
-  serial: { title: () => "Serial port", when: () => live.update?.ports.length, make: () => serialPanel(kit, () => live.update?.ports ?? [], () => printed) },
-  screens: { title: () => "Screen", when: () => Object.keys(live.update?.screens ?? {}).length, make: () => screenPanel(kit, () => live.update?.screens ?? {}) },
-  around: { title: () => "Around the board", when: () => controlGroups(live.spec, live.settings).length, make: aroundPanel },
-  record: { title: () => "Record signals", when: () => nets().length, make: recordPanel },
-  command: { make: () => makeForm(kit, commands.find((command) => command.name === shown.name), names()) },
-};
-
-function show(next) {
-  shown = next;
-  const make = PANELS[next.tab].make;
-  panel = null;
-  const nodes = make();
-  if (nodes?.update) panel = nodes;
-  $("panel").replaceChildren(...[nodes].flat().filter(Boolean));
-  $("panel").scrollTop = 0;
-  drawTabs();
+  if (part) board.reveal(part);
   mark();
-  panel?.update?.();
 }
-
-function drawTabs() {
-  const tabs = Object.entries(PANELS).filter(([, tab]) => tab.title && (!tab.when || tab.when()));
-  const key = JSON.stringify([shown.tab, tabs.map(([name, tab]) => [name, tab.title()])]);
-  if (drawTabs.shown === key) return;
-  drawTabs.shown = key;
-  $("tabs").replaceChildren(...tabs.map(([name, tab]) =>
-    h("button", { "aria-pressed": String(shown.tab === name), onclick: () => show({ tab: name }) }, tab.title())));
+/** Shows on the board what is chosen, or for a moment something else. */
+function mark(instead = null) {
+  const { part, pad, net } = placeNow();
+  board.select(instead ?? { parts: part ? [part] : [], nets: net ? [net] : [], pads: part && pad ? [`${part}.${pad}`] : [] });
 }
-
-/** Shows on the board what the panel is about. */
-function mark() {
-  const parts = shown.tab === "part" ? [shown.ref] : [];
-  board.highlight({ parts, nets: shown.tab === "net" ? [shown.net] : [], pads: shown.pad ? [`${shown.ref}.${shown.pad}`] : [] });
-  if (parts.length) board.reveal(parts);
+function commandView(name) {
+  const command = commands.find((command) => command.name === name);
+  if (!command) return { title: name, nodes: [h("p", {}, "There is no such command.")] };
+  return { title: name, nodes: makeForm(command, { parts: live.spec.parts.map((part) => part.ref), nets: live.spec.nets.map(plain) }) };
 }
+Object.assign(page, { go, highlight: mark, hasCommand: (name) => commands.some((command) => command.name === name) });
+addEventListener("hashchange", arrive);
 
-function wrongPanel() {
-  const list = h("ul", { id: "finding-list" });
-  const lacks = h("div", {});
-  let seen = "";
-  panel = {
-    update() {
-      const key = JSON.stringify([live.board, live.findings.map((f) => [f.message, f.cause])]);
-      if (key === seen) return;
-      seen = key;
-      const row = (finding) => {
-        const spaced = (links) => links.flatMap((link, i) => (i ? [" ", link] : [link]));
-        const over = (on) => () => board.highlight(on ? finding : {});
-        const after = live.findings.filter((other) => other.cause !== null && live.findings[other.cause] === finding);
-        return h("li", { class: finding.severity, onpointerenter: over(true), onpointerleave: over(false) }, h("p", {}, finding.message),
-          ...finding.evidence.map(({ what, shows }) => h("p", { class: "about" }, `${what}: ${shows}`)),
-          h("p", { class: "about" }, spaced([...finding.parts.map(partLink), ...finding.nets.map(netLink)])),
-          after.length ? h("details", {}, h("summary", {}, `${after.length} more because of this`), h("ul", {}, ...after.map(row))) : null);
-      };
-      const roots = live.findings.filter((finding) => finding.cause === null);
-      const [serious, notes] = [roots.filter((f) => f.severity !== "info"), roots.filter((f) => f.severity === "info")];
-      list.replaceChildren(...(serious.length ? serious.map(row) : [h("li", {}, "Nothing is wrong so far.")]),
-        ...(notes.length ? [h("li", {}, h("details", {}, h("summary", {}, `${notes.length} small notes`), h("ul", {}, ...notes.map(row))))] : []));
-      const missing = live.lacks.missing ?? [];
-      lacks.replaceChildren(...(missing.length ? [h("h2", {}, "Not in the library yet"), h("ul", {}, ...missing.map((entry) => h("li", {}, entry.parts.flatMap((ref, i) => (i ? [" ", partLink(ref)] : [partLink(ref)])), h("span", { class: "dim" }, `  ${entry.value}`))))] : []));
-    },
-  };
-  return [list, lacks];
+// ---- tools, one at a time ----
+/** There is room for either a tool or what is chosen. */
+const small = matchMedia("(max-width: 719px)");
+const offered = () => TOOLS.filter((tool) => tool.when());
+function openTool(name, given = {}) {
+  const wanted = offered().find((tool) => tool.name === name);
+  tool?.close?.();
+  tool = wanted ? { ...wanted, ...wanted.make(given) } : null;
+  $("tool").hidden = !tool;
+  $("tool").setAttribute("aria-label", tool?.title ?? "");
+  $("tool").replaceChildren(...(tool ? [h("div", { class: "inside" }, ...tool.nodes)] : []));
+  if (given.forget !== false) remember({ tool: tool?.name ?? null });
+  drawTools();
+  tool?.update?.();
+  if (tool && beside && small.matches) go({});
 }
-
-const words = (key) => key.replaceAll("_", " ");
-/** A state as lines of name and value; long lists are left out. */
-function facts(key, value) {
-  if (value === null || value === undefined) return [];
-  if (Array.isArray(value)) {
-    if (value.length > 16) return [];
-    if (value.some((v) => v && typeof v === "object")) return value.flatMap((v, i) => facts(`${key} ${i + 1}`, v));
-    return [[key, value.map(short).join("  ")]];
+function drawTools() {
+  const names = offered().map(({ name }) => name).join();
+  const key = `${names} ${tool?.name}`;
+  if (drawTools.shown === key) return;
+  drawTools.shown = key;
+  $("tools").replaceChildren(...offered().map(({ name, title }) =>
+    h("button", { class: "plain", "aria-pressed": String(tool?.name === name), onclick: () => openTool(tool?.name === name ? null : name) }, title)));
+}
+function remember(more) {
+  kept = { ...kept, ...more };
+  try {
+    localStorage.setItem(`boardsim ${live.spec.name}`, JSON.stringify(kept));
+  } catch {
+    // a private window keeps nothing
   }
-  if (typeof value === "object") return Object.entries(value).flatMap(([k, v]) => facts(`${key} ${words(k)}`.trim(), v));
-  return [[key, short(value)]];
 }
-function short(value) {
-  if (typeof value === "boolean") return value ? "yes" : "no";
-  if (typeof value === "number") return Number.isInteger(value) ? (value || 0).toLocaleString("en") : value.toFixed(3); // no "-0"
-  return String(value);
-}
-
-function partPanel(ref, pad) {
-  const part = partOf(ref);
-  if (!part) return h("p", {}, `${ref} is not on the board.`);
-  const own = live.settings[ref] ?? [];
-  const controls = own.length ? makeControls(kit, [{ title: "", controls: own.map((setting) => ({ ...setting, parts: [ref] })) }]) : null;
-  const state = h("span", {});
-  const list = h("dl", {});
-  const pins = part.pins.map((pin) => ({ pin, volts: h("td", { class: "number" }), used: h("span", { class: "dim" }) }));
-  const table = h("table", {}, h("tbody", {}, ...pins.map(({ pin, volts, used }) =>
-    h("tr", { class: pin.number === pad ? "chosen" : false }, h("td", {}, pin.number), h("td", {}, pin.name === pin.number ? "" : pin.name, " ", used), h("td", {}, netLink(pin.net)), volts))));
-  const about = h("div", {});
-  call("part", { part: ref }).then((full) => about.replaceChildren(...libraryLines(full)), () => {});
-  panel = {
-    update() {
-      const now = live.parts[ref];
-      const dead = now?.powered === false;
-      state.className = dead ? "error" : "dim";
-      state.textContent = dead ? "no supply" : part.model === "Unmodelled" ? "not simulated" : part.external ? "plugged in" : "";
-      const status = { ...live.update?.status?.[ref] };
-      const functions = status.pins ?? {};
-      for (const key of ["pins", "cores", "console", "time_ns", "instructions", "name"]) delete status[key];
-      const lines = [...facts("", status), ...facts("", now?.state ?? {})].filter(([key]) => !own.some((setting) => words(setting.key) === key) && key !== "leaves out");
-      list.replaceChildren(...lines.map(([key, value]) => h("div", { class: value.length > 18 ? "wide" : false }, h("dt", {}, key), h("dd", {}, value))));
-      for (const { pin, volts, used } of pins) {
-        volts.textContent = pin.net ? showVolts(voltsOf(pin.net)) : "";
-        used.textContent = functions[pin.name] ?? "";
-      }
-      controls?.update();
-    },
-  };
-  return [h("header", {}, h("h2", {}, `${ref}  ${part.value}`), state), controls?.node, list, table, about];
-}
-
-function libraryLines({ library, note, findings }) {
-  const sheets = (library?.datasheets ?? []).filter((sheet) => /^https?:/.test(sheet.url))
-    .map((sheet) => h("a", { href: sheet.url, target: "_blank", rel: "noopener noreferrer" }, sheet.title));
-  const figures = Object.entries(library?.figures ?? {});
-  return [
-    ...findings.map((finding) => h("p", { class: finding.severity === "info" ? "dim" : "error" }, finding.message)),
-    note ? h("p", { class: "dim" }, note) : null,
-    library?.not_simulated ? h("p", { class: "dim" }, `Not simulated: ${library.not_simulated}`) : null,
-    sheets.length ? h("p", { class: "about" }, sheets.flatMap((sheet, i) => (i ? [" ", sheet] : [sheet]))) : null,
-    figures.length ? h("details", {}, h("summary", {}, `${figures.length} figures from the datasheet`),
-      h("table", {}, h("tbody", {}, ...figures.map(([name, figure]) => h("tr", {}, h("td", {}, words(name)), h("td", {}, JSON.stringify(figure.value)), h("td", { class: "dim" }, figure.source)))))) : null,
-  ].filter(Boolean);
-}
-
-function netPanel(net) {
-  if (!nets().includes(net)) return h("p", {}, `${plain(net)} is not on the board.`);
-  const volts = h("span", {});
-  const pins = live.spec.parts.flatMap((part) => part.pins.filter((pin) => pin.net === net).map((pin) => ({ part, pin })));
-  panel = { update: () => (volts.textContent = showVolts(voltsOf(net))) };
-  return [
-    h("header", {}, h("h2", {}, plain(net)), volts, h("button", { onclick: () => show({ tab: "record", nets: [net] }) }, "Record")),
-    h("table", {}, h("tbody", {}, ...pins.map(({ part, pin }) =>
-      h("tr", {}, h("td", {}, partLink(part.ref)), h("td", {}, pin.name === pin.number ? pin.number : `${pin.number}  ${pin.name}`), h("td", { class: "dim" }, part.value))))),
-  ];
-}
-
-/** Supplies, buttons and what the sensors feel, with what comes of it: voltages and LEDs. */
-function aroundPanel() {
-  const controls = makeControls(kit, controlGroups(live.spec, live.settings));
-  const rails = live.supplies.map((net) => ({ net, volts: h("dd", {}) }));
-  const lights = lampList(kit);
-  panel = {
-    update() {
-      controls.update();
-      rails.forEach(({ net, volts }) => (volts.textContent = showVolts(voltsOf(net))));
-      lights.update(lamps);
-    },
-  };
-  return [
-    controls.node,
-    rails.length ? h("dl", { id: "rail-list" }, ...rails.map(({ net, volts }) => h("div", {}, h("dt", {}, netLink(net)), volts))) : null,
-    lights.node,
-  ];
-}
-
-function recordPanel() {
-  const logic = setupLogic(kit, { chips: signalChips(live.spec, live.supplies), nets: shown.nets ?? [] });
-  return logic.nodes;
-}
-
-// ---- search ----
-function names() {
-  return { parts: (live.spec?.parts ?? []).map((part) => part.ref), nets: nets().map(plain) };
-}
-/** Parts, nets and commands that fit, best first. */
-function hits(text) {
-  const wanted = text.trim().toLowerCase();
-  if (!wanted) return commands.map((command) => ({ kind: "command", title: command.name, about: command.about, go: () => show({ tab: "command", name: command.name }) }));
-  const all = [
-    ...(live.spec?.parts ?? []).map((part) => ({ kind: "part", title: part.ref, about: part.value, go: () => show({ tab: "part", ref: part.ref }) })),
-    ...nets().map((net) => ({ kind: "net", title: plain(net), about: showVolts(voltsOf(net)), go: () => show({ tab: "net", net }) })),
-    ...commands.map((command) => ({ kind: "command", title: command.name, about: command.about, go: () => show({ tab: "command", name: command.name }) })),
-  ];
-  const rank = ({ title, about }) => {
-    const name = title.toLowerCase();
-    return name === wanted ? 0 : name.startsWith(wanted) ? 1 : name.includes(wanted) ? 2 : about.toLowerCase().includes(wanted) ? 3 : 9;
-  };
-  return all.map((hit) => [rank(hit), hit]).filter(([rank]) => rank < 9).sort(([a], [b]) => a - b).map(([, hit]) => hit);
-}
-let found = [];
-let at = 0;
-function drawHits() {
-  const open = document.activeElement === $("find");
-  $("hits").hidden = !open || !found.length;
-  $("find").setAttribute("aria-expanded", String(open && found.length > 0));
-  $("hits").replaceChildren(...found.map((hit, index) =>
-    h("li", { role: "option", "aria-selected": String(index === at), onpointerdown: (event) => { event.preventDefault(); choose(hit); } }, h("strong", {}, hit.title), h("span", { class: "dim" }, hit.about), h("span", { class: "kind" }, hit.kind))));
-}
-function choose(hit) {
-  $("find").value = "";
-  $("find").blur();
-  found = [];
-  drawHits();
-  hit?.go();
-}
-function search() {
-  found = hits($("find").value).slice(0, 60);
-  at = 0;
-  drawHits();
-}
-$("find").addEventListener("input", search);
-$("find").addEventListener("focus", search);
-$("find").addEventListener("blur", drawHits);
-$("find").addEventListener("keydown", (event) => {
-  const step = { ArrowDown: 1, ArrowUp: -1 }[event.key];
-  if (step && found.length) {
-    event.preventDefault();
-    at = (at + step + found.length) % found.length;
-    drawHits();
-    $("hits").children[at]?.scrollIntoView({ block: "nearest" });
-  } else if (event.key === "Enter") {
-    event.preventDefault();
-    choose(found[at]);
-  } else if (event.key === "Escape") {
-    $("find").blur();
+function recall() {
+  try {
+    kept = JSON.parse(localStorage.getItem(`boardsim ${live.spec.name}`)) ?? {};
+  } catch {
+    kept = {};
   }
-});
-addEventListener("keydown", (event) => {
-  if (event.key !== "/" || /^(input|select|textarea)$/i.test(document.activeElement?.tagName ?? "")) return;
-  event.preventDefault();
-  $("find").focus();
-});
+}
+page.kept = () => kept;
+page.remember = remember;
 
 // ---- the board ----
-const board = new BoardView($("pcb"), (ref, pad) => {
-  if (!ref) return show({ tab: "wrong" });
-  if (pad === null) return show({ tab: "part", ref });
-  // A pad stands for its net; a second click goes on to the part.
-  const net = partOf(ref)?.pins.find((pin) => pin.number === pad)?.net;
-  show(net && !(shown.tab === "net" && shown.net === net) ? { tab: "net", net } : { tab: "part", ref, pad });
+export const board = new Board($("pcb"), {
+  pick(under) {
+    if (!under) return go({});
+    const { net, ref } = probed(under);
+    // a pad stands for its net; a second click goes on to its part
+    if (net && placeNow().net !== net) return go({ net });
+    if (ref) return go({ part: ref, pad: net ? under.pad : null });
+  },
+  point(under, event) {
+    const probe = $("probe");
+    probe.hidden = !under;
+    if (!under) return (pointed = null);
+    pointed = under;
+    readProbe();
+    const { left, top, width } = $("board").getBoundingClientRect();
+    const [x, y] = [event.clientX - left, event.clientY - top];
+    probe.setAttribute("style", `${x > width - 220 ? `right:${width - x + 14}px` : `left:${x + 14}px`};top:${Math.max(4, y - 44)}px`);
+  },
 });
-board.onSide = (back) => $("side").setAttribute("aria-pressed", String(back));
-$("side").addEventListener("click", () => {
-  board.showSide(!board.back);
-  mark();
-});
-$("fit").addEventListener("click", () => board.fit());
-$("run").addEventListener("click", () => act(live.update?.running ? "pause" : "run"));
-
-async function loadArt(tries = 40) {
-  const missing = new Set(["front-copper", "front-silk", "back-copper", "back-silk"]);
-  while (missing.size && tries-- > 0) {
-    for (const name of [...missing]) {
-      const response = await fetch(`/art/${name}.svg`);
-      if (!response.ok) return; // a board without a drawing works too
-      board.addArt(name, await response.text());
-      missing.delete(name);
-    }
-  }
+let pointed = null; // what is under the mouse
+function readProbe() {
+  if (!pointed) return;
+  const { title, where, reads } = probed(pointed);
+  const key = [title, where, reads].join("\n");
+  if ($("probe").dataset.shown === key && !$("probe").hidden) return;
+  $("probe").setAttribute("data-shown", key);
+  $("probe").replaceChildren(h("strong", {}, title), reads ? h("span", {}, reads) : "", where ? h("small", {}, where) : "");
 }
+board.onTurn = (back) => {
+  $("turn").textContent = back ? "Show front" : "Show back";
+};
+board.onLook = (closer) => ($("whole").hidden = !closer);
+$("turn").addEventListener("click", () => board.turn(!board.back));
+$("whole").addEventListener("click", () => board.fit());
+
+// ---- the bar ----
+$("run").addEventListener("click", () => act(live.running ? "pause" : "run"));
+$("status").addEventListener("click", () => go("problems" in placeNow() ? {} : { problems: "" }));
+$("notice-close").addEventListener("click", () => notice(null));
+function drawBar() {
+  const { sign, text } = verdict();
+  if ($("says").textContent !== text) {
+    $("says").textContent = text;
+    $("status").className = `plain ${sign}`;
+    $("sign").textContent = { wrong: "!", good: "✓", still: "–" }[sign];
+  }
+  $("run").textContent = live.running ? "Pause" : "Run";
+  $("run").title = `${(live.ns / 1e9).toFixed(1)} s have passed on the board${live.running ? `, at ${live.ratio.toFixed(2)} of real speed` : ""}`;
+  const plugs = mainPlugs();
+  const key = JSON.stringify(plugs.map(({ plug }) => [plug, isIn(plug)]));
+  if (drawBar.plugs === key) return;
+  drawBar.plugs = key;
+  $("plugs").replaceChildren(...plugs.map(({ plug, is, model }) => {
+    const name = model === "UsbHost" ? (plugs.length > 1 ? `USB ${plug}` : "USB") : shortName(is || plug, 14);
+    return h("button", { class: isIn(plug) ? "in" : "out", "aria-pressed": String(isIn(plug)), title: isIn(plug) ? "Pull it out" : "Plug it in", onclick: () => connect(plug, !isIn(plug)) }, h("span", { class: "socket", "aria-hidden": "true" }), `${name} ${isIn(plug) ? "in" : "out"}`);
+  }));
+}
+
+/** Other boards that run, another one to load, and what is done to this one as a whole. */
+async function menu() {
+  const open = $("menu");
+  if (open) return closeMenu();
+  const node = h("div", { id: "menu", role: "menu" });
+  const item = (text, does, about = "") => h("button", { class: "plain", role: "menuitem", onclick: () => { closeMenu(); does(); } }, text, about ? h("span", { class: "dim" }, about) : null);
+  const fill = (others) => node.replaceChildren(
+    ...others.map((other) => item(other.name, () => (other.page && !other.here ? (location.href = other.page) : act("use", { name: other.name })), "running")),
+    item("Load another board", () => startView(true)),
+    item("Switch on from the start", () => act("reset")),
+    item("Take all power away and back", () => act("power", { to: "cycle" })),
+    item("Switch off for good", () => { isOver = true; act("stop"); }));
+  fill([]);
+  $("who").append(node);
+  $("name").setAttribute("aria-expanded", "true");
+  node.children[0].focus();
+  const running = await act("sessions");
+  if (running) fill(running.sessions.filter((other) => other.name !== live.name));
+}
+function closeMenu() {
+  $("menu")?.remove();
+  $("name").setAttribute("aria-expanded", "false");
+}
+$("name").addEventListener("click", () => (live.board ? menu() : null));
+addEventListener("click", (event) => { if ($("menu") && !$("who").contains(event.target)) closeMenu(); });
+addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if ($("menu")) closeMenu();
+  else if (beside) go({});
+  else if (tool) openTool(null);
+});
 
 // ---- live data ----
-async function loadBoard() {
-  const { name, spec, settings, supplies, library_lacks: lacks } = await (await fetch("/board.json")).json();
-  if (live.name !== name) {
-    board.load(await (await fetch("/geometry.json")).json());
-    loadArt().catch(() => {});
+async function load() {
+  const about = await get("/board.json");
+  if (about.none) return false;
+  // a drawing made of the schematic is as good as new while it has all the parts
+  const has = new Set(live.drawing?.parts.map((part) => part.ref));
+  const known = live.drawing && live.drawn === about.drawn && live.spec.name === about.spec.name && (!live.drawing.isSketch || about.spec.parts.every((part) => part.external || !part.pins.length || has.has(part.ref)));
+  const another = live.spec.name !== about.spec.name;
+  const drawing = known ? live.drawing : await get("/drawing.json").catch(() => null);
+  built({ ...about, drawing: drawing?.parts?.length ? drawing : sketch(about.spec) });
+  if (another) recall();
+  $("name").textContent = live.spec.name;
+  document.title = `${live.spec.name} - boardsim`;
+  return true;
+}
+let drawn = null; // the drawing that is shown
+
+/** Everything on the page for a board that is new or built again. */
+function open() {
+  startView(false);
+  $("status").hidden = $("run").hidden = false;
+  if (drawn !== live.drawing) board.load((drawn = live.drawing));
+  board.reset();
+  board.connect(new Set((live.lacks.missing ?? []).flatMap((entry) => entry.parts)));
+  drawHands(board, (ref) => go({ part: ref }));
+  drawTools.shown = null;
+  openTool(tool?.name ?? kept.tool);
+  if (!kept.seen) {
+    // the first thing to know about a board: what is wrong, and what is simulated
+    remember({ seen: true });
+    if (!location.hash && (problems().length || live.lacks.missing?.length || live.next?.length)) return go({ problems: "" });
   }
-  Object.assign(live, { name, spec, settings, supplies, lacks, parts: {} });
-  $("name").textContent = spec.name;
-  document.title = `${spec.name} - boardsim`;
-  board.netNames = spec.nets;
-  board.setSpec(spec);
-  lampClock = new Lamps();
-  printed = [];
+  arrive();
 }
 
-async function receive(update) {
-  if (update.ended) {
-    notice("This board has been switched off for good.");
-    return;
+async function receive(news) {
+  if (news.none) {
+    live.board = null;
+    isOver = false;
+    $("status").hidden = $("run").hidden = $("tool").hidden = true;
+    if (!("command" in placeNow())) go({});
+    $("plugs").replaceChildren();
+    drawBar.plugs = null;
+    $("name").textContent = "boardsim";
+    return startView(true, true);
   }
-  const fresh = update.board !== live.board;
-  if (fresh) {
-    await loadBoard();
-    live.board = update.board;
-  }
-  live.update = update;
-  live.volts = update.volts;
-  Object.assign(live.parts, update.parts);
-  if (update.findings) live.findings = update.findings;
-  update.ports.forEach((port, index) => {
-    printed[index] ??= new Printed();
-    if (port.text) printed[index].add(port.text);
-  });
-  lamps = lampClock.look(update.ns, live.parts);
-  $("clock").textContent = `${(update.ns / 1e9).toFixed(2)} s`;
-  $("clock").title = update.running ? `Simulated time, running at ${update.ratio.toFixed(2)} of real time` : "Simulated time, paused";
-  $("run").textContent = update.running ? "Pause" : "Run";
-  board.update(live.volts, live.parts, (ref) => mix(lamps[ref] ?? []));
-  if (fresh) show(shown);
-  drawTabs();
-  panel?.update?.();
+  const fresh = news.board !== undefined && news.board !== live.board;
+  if (fresh && !(await load())) return;
+  changed(news);
+  if (fresh) open();
+  board.update(new Set(problems().flatMap((finding) => finding.parts)), (ref) => mix(live.lamps[ref]));
+  updateHands();
+  drawBar();
+  drawTools();
+  readProbe();
+  beside?.update?.();
+  tool?.update?.();
 }
 
-function connect() {
+function listen() {
   const source = new EventSource("/events");
-  // One after the other: each update only has what is new since the one before.
+  // One after the other: each only has what is new since the one before.
   let turn = Promise.resolve();
   source.onmessage = (event) => {
-    turn = turn.then(() => receive(JSON.parse(event.data))).catch((error) => notice(`This page has a problem: ${error.message}`));
+    turn = turn.then(() => receive(JSON.parse(event.data))).catch((error) => {
+      console.error(error);
+      notice(`This page has a problem: ${error.message}`);
+    });
   };
   source.onopen = () => notice(null);
   source.onerror = () => {
-    // The browser tries again by itself. After a new start everything is sent again.
+    // The browser tries again by itself, and then gets everything again.
     live.board = null;
-    notice("Lost the connection to boardsim. Trying again.");
+    notice(isOver ? "The board is switched off, and boardsim has ended with it." : "Lost the connection to boardsim. Trying again.");
   };
 }
+/** A page that goes away must not leave a finger on a button. */
+const leave = () => letGo((ref) => navigator.sendBeacon?.("/api/release", JSON.stringify({ part: ref, react: 0 })));
+addEventListener("pagehide", leave);
+addEventListener("blur", () => letGo());
 
-commands = await (await fetch("/commands.json")).json();
-connect();
+commands = await get("/commands.json");
+setupFind({ commands, tools: offered, go });
+listen();

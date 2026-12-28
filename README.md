@@ -55,6 +55,19 @@ Start with `load`. It says what is simulated, what the library lacks, what is wr
 `program`, `run`, `findings`, `measure`, `serial_read`, `press` and so on. Answers are short, `full` gives everything, and errors say
 what to do. A finding says that something is wrong with a part or net and shows the evidence; the cause is for the agent to find.
 
+### The page
+
+`boardsim run BOARD` prints its address; `boardsim page` opens it without a board, to load one there by its path, from the last ones, or
+by dropping its folder. It also answers in the Tailscale network, on a phone as well.
+
+- Point at a pad or a trace: net, voltage, level. Click it: everything on that net, and recording it. Click a part: its state,
+  currents, settings, problems and datasheet.
+- Press the buttons of the board with the mouse, a finger, or space and enter; "Hold" beside a button keeps it down while you press
+  another one. Click switches and plugs. The plug button in the bar puts the USB cable in or pulls it out.
+- `/` goes to the search field, which finds parts, nets, pins, problems, settings and every command. Arrow keys, `+`, `-` and `0` move and
+  zoom the board, Escape closes what is open.
+- What is open and which nets were recorded is kept per board in the browser. A part or net in the address (`#net=/SCL`) can be sent to somebody.
+
 ## What it does not tell you
 
 - No noise, transients, signal integrity or radio. Temperatures are estimates, good to a factor of two.

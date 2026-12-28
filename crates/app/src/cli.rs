@@ -124,6 +124,7 @@ pub fn overview() -> String {
     format!(
         "Runs KiCad boards with their real programs, without the hardware.\n\n\
          \x20 boardsim run BOARD            switch a board on and show its page\n\
+         \x20 boardsim page                 the page without a board, to load one there\n\
          \x20 boardsim load BOARD           the same in the background, for the commands below\n\
          \x20 boardsim COMMAND ARGUMENTS    a command for the running board\n\
          \x20 boardsim help COMMAND         what it takes\n\

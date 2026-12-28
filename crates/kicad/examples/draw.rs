@@ -1,13 +1,13 @@
 //! Development tool: one side of a board as an SVG file, to be looked at or compared with a plot of `KiCad`.
 //!
-//! `cargo run -p kicad --example draw -- BOARD.kicad_pcb front|back [copper|silk] > board.svg`
+//! `cargo run -p kicad --example draw -- BOARD.kicad_pcb front|back [copper|silk|holes] > board.svg`
 use std::path::Path;
 use std::time::Instant;
 
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let [file, side, only @ ..] = &arguments[..] else {
-        eprintln!("usage: draw BOARD.kicad_pcb front|back [copper|silk]");
+        eprintln!("usage: draw BOARD.kicad_pcb front|back [copper|silk|holes]");
         std::process::exit(2);
     };
     let started = Instant::now();
@@ -47,6 +47,9 @@ fn main() {
     if is_shown("silk") {
         fill(&own.silk_areas);
         lines(&own.silk);
+    }
+    if !only.is_empty() && is_shown("holes") {
+        fill(&board.holes);
     }
     println!("</svg>");
 }

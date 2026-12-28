@@ -3,7 +3,6 @@ use crate::commands::{Answer, Command, Does, Wait};
 use crate::serial::Terminal;
 use crate::{Args, World};
 use board::{BoardSpec, Ns, Screen};
-use kicad::{Copper, Layout};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -11,7 +10,8 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
-const PUBLISH_EVERY: Duration = Duration::from_millis(33);
+/// The page shows ten states a second. Putting one together takes about a millisecond.
+const PUBLISH_EVERY: Duration = Duration::from_millis(100);
 /// Wait for orders while nothing runs.
 const IDLE: Duration = Duration::from_millis(250);
 /// The same while this computer has the USB devices of the board.
@@ -66,11 +66,9 @@ pub struct Live {
     pub ended: bool,
 }
 
-/// The board as a thing: where its parts and its copper are.
+/// The board as a thing: its file, for a drawing of it.
 #[derive(Debug, Default)]
 pub struct Drawn {
-    pub layout: Layout,
-    pub routing: Vec<Copper>,
     /// As `kicad::Loaded::merged_nets`.
     pub merged_nets: BTreeMap<String, String>,
     pub pcb: PathBuf,
@@ -319,12 +317,7 @@ impl Runner {
         if self.generation != world.generation {
             self.generation = world.generation;
             self.spec = Arc::new(world.loaded.spec.clone());
-            self.drawn = Arc::new(Drawn {
-                layout: std::mem::take(&mut world.loaded.layout),
-                routing: std::mem::take(&mut world.loaded.routing),
-                merged_nets: world.loaded.merged_nets.clone(),
-                pcb: world.loaded.pcb.clone(),
-            });
+            self.drawn = Arc::new(Drawn { merged_nets: world.loaded.merged_nets.clone(), pcb: world.loaded.pcb.clone() });
             self.screens.clear();
         }
         let mut describe = world.machine.board().describe();

@@ -81,10 +81,11 @@ fn the_small_project_is_what_was_drawn() {
 fn a_design_variant_changes_parts() {
     let path = file("kicad10", "small.kicad_sch");
     let part_of = |variant| part(&read(&path, variant).unwrap(), "R8").clone();
-    let (drawn, cheap, other) = (part_of(None), part_of(Some("Cheap")), part_of(Some("Other")));
+    let (drawn, cheap) = (part_of(None), part_of(Some("Cheap")));
     assert_eq!((drawn.value.as_str(), drawn.fitted), ("8k", true));
     assert_eq!((cheap.value.as_str(), cheap.fitted), ("9k", false));
-    assert_eq!((other.value.as_str(), other.fitted), ("8k", true));
+    let why = read(&path, Some("Chaep")).unwrap_err().to_string();
+    assert_eq!(why, "the schematic has no variant 'Chaep'; it has Cheap");
 }
 
 /// A folder for one test, gone afterwards.

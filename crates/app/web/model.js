@@ -3,32 +3,25 @@
 // ---- settings ----
 /** Settings that say what is around a sensor. Sensors on one board share them, so each gets one control. */
 const SURROUNDINGS = new Set(["temperature_c", "humidity_rh", "pressure_pa", "altitude_m", "light_lux", "light_color", "ir_uw_cm2", "heading", "field_ut", "accel_g", "gyro_dps", "voc_ppb", "nox_ppb"]);
-const SUPPLIES = new Set(["Battery", "LiPo", "UsbHost"]);
 
 /**
- * Controls by title. A control is a setting with the parts that get it: {parts, key, name, kind, min, max, step, unit}.
- * `skip` holds models that have controls of their own.
+ * Controls for what is around the board, by title. A control is a setting with the parts that get it:
+ * {parts, key, name, kind, min, max, step, unit}. `onBoard`: parts that a hand moves on the board itself.
  */
-export function controlGroups(spec, settings, skip = new Set()) {
-  const groups = { Surroundings: [], Supplies: [], Buttons: [] };
+export function controlGroups(spec, settings, onBoard = new Set()) {
+  const shared = [];
+  const groups = {};
   for (const part of spec.parts) {
-    if (skip.has(part.model)) continue;
+    if (onBoard.has(part.ref)) continue;
     for (const setting of settings[part.ref] ?? []) {
-      const own = `${part.ref} ${part.value ?? ""}`.trim();
-      if (SURROUNDINGS.has(setting.key)) {
-        const known = groups.Surroundings.find((control) => control.key === setting.key);
-        if (known) join(known, part.ref, setting);
-        else groups.Surroundings.push({ ...setting, parts: [part.ref] });
-      } else if (SUPPLIES.has(part.model)) {
-        groups.Supplies.push({ ...setting, parts: [part.ref], name: setting.kind === "switch" ? `${own}: ${setting.name.toLowerCase()}` : setting.name });
-      } else if (setting.key === "closed") {
-        groups.Buttons.push({ ...setting, parts: [part.ref], name: own });
-      } else {
-        (groups[own] ??= []).push({ ...setting, parts: [part.ref] });
-      }
+      if (setting.key === "connected") continue;
+      const known = shared.find((control) => control.key === setting.key);
+      if (!SURROUNDINGS.has(setting.key)) (groups[`${part.ref} ${part.value ?? ""}`.trim()] ??= []).push({ ...setting, parts: [part.ref] });
+      else if (known) join(known, part.ref, setting);
+      else shared.push({ ...setting, parts: [part.ref] });
     }
   }
-  return Object.entries(groups).filter(([, controls]) => controls.length).map(([title, controls]) => ({ title, controls }));
+  return [...(shared.length ? [{ title: "", controls: shared }] : []), ...Object.entries(groups).map(([title, controls]) => ({ title, controls }))];
 }
 
 /** One control for two parts: a range that both take, and the plainer name. */
@@ -116,6 +109,7 @@ const KEPT = 100_000;
 export class Printed {
   constructor() {
     this.text = "";
+    this.count = 0; // characters that have come so far
     this.decoder = new TextDecoder();
   }
   add(piece) {
@@ -123,6 +117,7 @@ export class Printed {
     // colours and cursor movements for a terminal, then what no font shows
     const plain = text.replace(/\x1b\[[0-9;?]*[A-Za-z]/g, "").replace(/\r/g, "").replace(/[^\n\t\x20-\x7e\u00a0-\uffff]/g, "·");
     this.text = (this.text + plain).slice(-KEPT);
+    this.count += plain.length;
   }
 }
 

@@ -149,7 +149,8 @@ impl Core {
                 let (first, second) = if other.0 < pin.0 { (other, pin) } else { (pin, other) };
                 let names = [first, second].map(|p| self.reference(p).to_string());
                 let labels = [first, second].map(|p| self.label(p));
-                self.report(Severity::Error, Kind::Conflict, &[&names[0], &names[1], &net_name], || {
+                let place = self.net_name(self.net(first)).to_string(); // the same from both ends
+                self.report(Severity::Error, Kind::Conflict, &[&names[0], &names[1], &place], || {
                     fight(Story::new(format!("{} and {} drive {net_name} in opposite directions", labels[0], labels[1])))
                 });
             }
@@ -167,9 +168,11 @@ impl Core {
         }
     }
 
-    /// The other driver on the net that takes most of the current.
+    /// The other driver on the wire that takes most of the current, perhaps beyond a jumper or a small resistor.
     fn rival(&self, net: u32, pin: PinId, amps: f64) -> Option<PinId> {
-        let pins = self.solver.net_pins.of(net).iter().copied().filter(|p| *p != pin.0);
+        let (near, wire) = (self.solver.net_pins.of(net), self.paths.signal_pins.of(self.paths.signal_of(net)));
+        let far = wire.iter().filter(|p| !near.contains(p));
+        let pins = near.iter().chain(far).copied().filter(|p| *p != pin.0);
         let opposing = pins.map(|p| (p, -self.solver.pin_amps(p as usize) * amps.signum()));
         opposing.filter(|(_, a)| *a > amps.abs() * 0.3).max_by(|a, b| a.1.total_cmp(&b.1)).map(|(p, _)| PinId(p))
     }
