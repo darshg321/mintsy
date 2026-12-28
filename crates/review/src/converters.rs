@@ -63,17 +63,26 @@ fn remark(numbers: &Numbers, chip: usize, net: NetId, volts: f64, henry: f64, ca
     let name = board.part_name(&board.layout.parts[chip]);
     let known = board.circuit.known.get(&board.layout.parts[chip].reference);
     let most = known.and_then(|known| known.params.get("amps_max")).and_then(serde_json::Value::as_f64);
-    let volts = if volts > 0.0 { volts } else { 5.0 };
     let demand = numbers.demand(net);
     let drawn = || {
         let pads = board.layout.parts[chip].pad_range();
         let own: f64 = demand.loads.iter().filter(|(pad, _)| pads.contains(pad)).map(|(_, amps)| amps).sum();
         (own > 0.0 && !(demand.unknown.contains(&chip) || demand.through.contains(&chip))).then_some(own)
     };
+    let place_of = |pad: usize| board.part_name(board.layout.part_of(&board.layout.pads[pad]));
+    if volts <= 0.0 {
+        numbers.silent.borrow_mut().push(format!(
+            "whether the input capacitor of converter {name} stands near enough: the loop through {} has {:.1} nH, but nobody knows the voltage of {}",
+            place_of(capacitor),
+            henry * 1e9,
+            board.layout.nets[net]
+        ));
+        return None;
+    }
     // what flows in the coil, which jumps in the loop, is no less than what the input gives
     let Some(amps) = most.or_else(drawn) else {
         let until = RING * volts * SWITCH / henry;
-        let part = board.part_name(board.layout.part_of(&board.layout.pads[capacitor]));
+        let part = place_of(capacitor);
         numbers.silent.borrow_mut().push(format!(
             "whether the input capacitor of converter {name} stands near enough: the loop through {part} has {:.1} nH, which is enough for {} \
              switched at once; how much {name} switches is not known",

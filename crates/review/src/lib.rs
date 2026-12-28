@@ -538,7 +538,7 @@ fn headline(remarks: &[Remark], open: &[Open], wish: &Wish) -> String {
     }
     if decision == Decision::Unsure {
         let parts = few(open.iter().filter(|own| !own.is_plug && !own.passes_on).map(|own| own.part.clone()).collect());
-        return format!("{}: what {parts} take is not known", decision.title());
+        return format!("{}: nobody knows the current of {parts}", decision.title());
     }
     if points.is_empty() { decision.title().to_owned() } else { format!("{}: {}", decision.title(), points.join("; ")) }
 }

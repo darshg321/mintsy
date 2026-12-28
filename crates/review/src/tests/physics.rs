@@ -325,6 +325,40 @@ fn a_current_goes_on_through_a_converter() {
     assert!((share - 1.2).abs() < 0.25, "{share} %");
 }
 
+/// A converter with its input capacitor at this distance. Without the ground area the loop would be as wide as the board.
+#[test]
+fn the_input_capacitor_of_a_converter() {
+    let nets = r#"(net 21 "SW")"#;
+    let with = |distance: f64, amps: Option<f64>| {
+        let coil = part("L1", "Inductor_SMD:L_1210", (40.0, 20.0), &["A", "B"]).replace("(net 2 \"A\")", "(net 21 \"SW\")");
+        let chip = part("U1", "Package:Q", (30.0, 10.0), &["+5V", "GND", "A"]).replace("(net 2 \"A\")", "(net 21 \"SW\")");
+        let items = nets.to_owned()
+            + &ground()
+            + &part("J1", "Connector:X", (5.0, 10.0), &["+5V", "GND"])
+            + &part("C1", "C:C_0805_2012Metric", (30.0 - distance, 10.0), &["+5V", "GND"])
+            + &chip
+            + &coil
+            + &line("+5V", (5.0, 10.0), (30.0, 10.0), 0.3)
+            + &line("A", (30.0, 12.0), (40.0, 20.0), 0.5).replace("(net 2)", "(net 21)")
+            + &down(5.0, 11.0)
+            + &down(30.0 - distance, 11.0)
+            + &down(30.0, 11.0);
+        let mut own = board(&items);
+        let known = json!({ "farads": 1e-5 }).as_object().unwrap().clone();
+        own.circuit.known.insert("C1".into(), Known { model: "Capacitor".into(), params: known, ..Known::default() });
+        if let Some(amps) = amps {
+            let params = json!({ "amps_max": amps }).as_object().unwrap().clone();
+            own.circuit.known.insert("U1".into(), Known { params, ..Known::default() });
+        }
+        judge(&own)
+    };
+    let loops = |distance: f64, amps: f64| verdict(&with(distance, Some(amps)), "converter-loop");
+    assert_eq!((loops(2.0, 1.0), loops(20.0, 1.0)), (Some(Verdict::Fine), Some(Verdict::Worth)));
+    let open = with(20.0, None);
+    assert_eq!(verdict(&open, "converter-loop"), None);
+    assert!(open.not_judged.iter().any(|line| line.contains("how much U1 switches is not known")), "{:?}", open.not_judged);
+}
+
 #[test]
 fn a_supply_without_any_capacitor_is_a_fault_whatever_flows() {
     let none = see(&unknown());
