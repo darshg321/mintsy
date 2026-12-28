@@ -20,6 +20,10 @@ pub enum Icon {
     Good,
     Close,
     Menu,
+    Eye,
+    HalfEye,
+    NoEye,
+    Ruler,
     Smaller,
     Larger,
     Open,
@@ -97,6 +101,25 @@ pub fn draw(painter: &egui::Painter, field: Rect, icon: Icon, colour: Color32) {
         Icon::Close => {
             line(&[(4.0, 4.0), (12.0, 12.0)]);
             line(&[(12.0, 4.0), (4.0, 12.0)]);
+        }
+        Icon::Eye | Icon::HalfEye | Icon::NoEye => {
+            let lid = |up: f32| {
+                let turn = |i: i32| std::f32::consts::PI * i as f32 / 8.0;
+                (0..=8).map(move |i| (1.5 + 13.0 * i as f32 / 8.0, 8.0 + up * 4.2 * turn(i).sin())).collect::<Vec<_>>()
+            };
+            line(&lid(-1.0));
+            line(&lid(1.0));
+            match icon {
+                Icon::Eye => _ = painter.circle_filled(at(8.0, 8.0), 2.2 * scale, colour),
+                Icon::HalfEye => ring(8.0, 8.0, 1.8),
+                _ => line(&[(3.0, 13.5), (13.0, 2.5)]),
+            }
+        }
+        Icon::Ruler => {
+            line(&[(1.5, 5.0), (14.5, 5.0), (14.5, 11.0), (1.5, 11.0), (1.5, 5.0)]);
+            for x in [4.5, 8.0, 11.5] {
+                line(&[(x, 5.0), (x, 8.0)]);
+            }
         }
         Icon::Menu => [4.5, 8.0, 11.5].iter().for_each(|y| line(&[(2.5, *y), (13.5, *y)])),
         Icon::Smaller => line(&[(4.0, 8.5), (12.0, 8.5)]),
