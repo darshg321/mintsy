@@ -1,0 +1,48 @@
+# Pads of the SG48 from KiCad's symbol, which follows Lattice's pinout file. I/O pads are called after their number, as in a .pcf file. The
+# bitstream runs in the crate ice40.
+name = "iCE40 UltraPlus"
+description = "FPGA with 5280 logic cells, 120 kbit of block RAM, 1 Mbit of single-port RAM, 8 multipliers, two oscillators, a PLL and LED drivers"
+manufacturer = "Lattice"
+parts = ["ICE40UP5K-SG48I", "ICE40UP5K-SG48ITR", "ICE40UP3K-SG48I", "ICE40UP3K-SG48ITR", "ICE40UP5K-UWG30ITR"]
+lcsc = ["C2678152"]
+status = "tested"
+leaves_out = "gate delays, setup and hold times, metastability, contention inside the fabric, power consumption, differential inputs, the hard I2C and SPI blocks and the LED controller SB_LEDDA_IP, delays that the PLL adjusts while running, programming of the one-time memory"
+model = "ICE40"
+
+[[datasheet]]
+title = "FPGA-DS-02008"
+revision = "2.4"
+url = "https://www.latticesemi.com/view_document?document_id=51968"
+sha256 = "2ef891342e6bc31ebbdf1d3bef1fafaa2299a3a3ec66dab00ffc7f57d8547cc6"
+
+[functions]
+GND = ["EP", "EPAD", "VSS", "GND_LED"]
+VCC = ["VCC_CORE", "VCORE"]
+SPI_VCC = ["VCC_SPI", "SPI_VCCIO1", "SPI_VCCIO*"]
+VCCIO_0 = ["VCCIO0"]
+VCCIO_2 = ["VCCIO2"]
+VCCPLL0 = ["VCCPLL", "VCCPLL_*"]
+CRESET = ["CRESET_B", "CRESETB", "CRESET_N"]
+
+[rules]
+clear_us = { value = 1200, source = "table 4.24, tCR_SCK and tMCLK" }
+flash_mhz = { value = [12.0, 33.0, 53.0], source = "table 4.24, fMCLK typical at low, medium and high frequency" }
+power_on_volts = { value = [0.92, 1.50, 1.53], source = "table 4.4: VCC, SPI_VCCIO1, VPP_2V5, highest" }
+core_volts = { value = [1.14, 1.26], source = "table 4.2" }
+core_volts_max = { value = 1.42, source = "table 4.1" }
+io_volts_max = { value = 3.60, source = "table 4.1" }
+vpp_min = { value = 2.30, source = "table 4.2, SPI master configuration; note 4 for the oscillators and LED drivers" }
+hfosc_hz = { value = 48000000, source = "section 4.15, typical; each chip is up to 10 percent off" }
+lfosc_hz = { value = 10000, source = "section 4.15, typical; each chip is up to 10 percent off" }
+
+[[package]]
+footprint = ["*QFN-48*", "*QFN48*", "*SG48*"]
+pads = { 1 = "VCCIO_2", 5 = "VCC", 7 = "CDONE", 8 = "CRESET", 22 = "SPI_VCC", 24 = "VPP_2V5", 29 = "VCCPLL0", 30 = "VCC", 33 = "VCCIO_0", 49 = "GND" }
+
+[[match]]
+when = [{ id = ["ICE40UP5K-SG48*", "ICE40UP3K-SG48*", "ICE40UP5K*SG48*"] }, { id = ["ICE40UP5K*", "ICE40UP3K*"], footprint = ["*QFN-48*", "*QFN48*", "*SG48*"] }]
+params = { die = "5k", package = "sg48" }
+
+[[match]]
+when = [{ id = ["ICE40UP5K*UWG30*", "ICE40UP3K*UWG30*"] }]
+params = { die = "5k", package = "uwg30" }

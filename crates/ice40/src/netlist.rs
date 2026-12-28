@@ -74,6 +74,8 @@ pub struct Pad {
     pub pull_up: Option<f64>,
     /// Compares its pad with that of the other block of the tile.
     pub differential: bool,
+    /// It is the reference input of a PLL.
+    pub feeds_pll: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -363,6 +365,7 @@ impl Router<'_> {
             input_on: control.is_none() || input_bit != (self.device.name == "1k"),
             pull_up: control.and_then(|_| self.pull_up(index, &control_bit)),
             differential: self.function(x, y, "IoCtrl.LVDS"),
+            feeds_pll: false,
         }
     }
 
@@ -514,6 +517,8 @@ fn give_pads_to_pll(device: &'static Device, pll: &Special, pads: &mut [Pad]) {
         if let Some(pad) = pads.iter_mut().find(|p| p.pio == pio) {
             pad.inputs[0] = None;
             pad.global = None;
+            // the types with an even number take their reference from the pad of output A
+            pad.feeds_pll = name == "PLLOUT_A" && pll.number("PLLTYPE") & 1 == 0;
         }
     }
 }
