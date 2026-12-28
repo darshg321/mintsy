@@ -8,8 +8,12 @@ use egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable as _;
 use serde_json::json;
 
-/// A socket for 5 V, a regulator that nobody knows, a crystal without a frequency, a button.
-fn netlist() -> String {
+/// A regulator that nobody knows, and one of the library.
+const MYSTERY: (&str, &str) = ("XQ9114", "Mystery:XQ9114");
+const KNOWN: (&str, &str) = ("AP2112K-3.3", "Regulator_Linear:AP2112K-3.3");
+
+/// A socket for 5 V, a regulator, a crystal without a frequency, a button.
+fn netlist((regulator, symbol): (&str, &str)) -> String {
     let part = |name: &str, value: &str, footprint: &str, symbol: &str| {
         let (library, symbol) = symbol.split_once(':').unwrap();
         format!(
@@ -18,7 +22,7 @@ fn netlist() -> String {
     };
     let parts = [
         part("J1", "Conn_01x02", "Connector_PinHeader_2.54mm:PinHeader_1x02", "Connector_Generic:Conn_01x02"),
-        part("U1", "XQ9114", "Package_TO_SOT_SMD:SOT-23-5", "Mystery:XQ9114"),
+        part("U1", regulator, "Package_TO_SOT_SMD:SOT-23-5", symbol),
         part("Y1", "ABM3-ODD", "Crystal:Crystal_SMD_3225-2Pin", "Device:Crystal"),
         part("SW1", "SW_Push", "Button_Switch_SMD:SW_SPST_B3U-1000P", "Switch:SW_Push"),
         part("R1", "10k", "Resistor_SMD:R_0402_1005Metric", "Device:R"),
@@ -63,10 +67,13 @@ fn library() -> std::path::PathBuf {
 
 /// The app with that board.
 fn bench() -> Bench {
+    bench_with(MYSTERY)
+}
+fn bench_with(regulator: (&str, &str)) -> Bench {
     library();
     let mut bench = Bench::empty(gui::shelf::Shelf::none());
     let board = bench.folder.join("lamp.net");
-    std::fs::write(&board, netlist()).unwrap();
+    std::fs::write(&board, netlist(regulator)).unwrap();
     bench.app_mut().look(&board.to_string_lossy());
     bench.wait("the board", |app| app.board.is_some());
     bench
@@ -113,14 +120,33 @@ fn a_part_that_the_library_lacks_is_described_in_the_app() {
     bench.wait_for("It works");
     bench.app_mut().close_entry();
 
-    // and a supply goes into the connector, whose pins say what they are
+    // now that it is known that J1 feeds a regulator, a supply is offered there. Somebody may want something else, or his own supply: the
+    // pins of the connector say what they are
     bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
-    bench.harness.step();
-    bench.click_on("Plug something in");
+    bench.wait_for("Plug something else in");
+    let offer = bench.place_above("Plug in 5 V supply", "Plug something else in");
+    assert!((offer.left() - bench.place("Plug something else in").left()).abs() < 40.0, "right above it: {offer:?}");
+    bench.click_on("Plug something else in");
     bench.wait_for("POS 1  +5V");
     assert!(bench.is_there("NEG 2  GND"));
     bench.click_on("Plug it in");
     bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+}
+
+/// A connector that feeds something offers the supply for it, by the name of its net.
+#[test]
+fn the_supply_that_a_connector_asks_for_is_one_click() {
+    let mut bench = bench_with(KNOWN);
+    bench.app_mut().choose(Some(gui::stage::Thing::part("J1")));
+    bench.wait_for("Plug something else in");
+    assert!(volts(bench.app_mut(), "+5V").is_none_or(|volts| volts < 0.1));
+    let offer = bench.place_above("Plug in 5 V supply", "Plug something else in").center();
+    bench.click(offer);
+    bench.wait("5 V", |app| volts(app, "+5V").is_some_and(|volts| (volts - 5.0).abs() < 0.05));
+    bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+    // it is in, so the connector is taken
+    bench.wait_for("Pull out 5 V supply");
+    assert!(!bench.is_there("Plug something"));
 }
 
 #[test]

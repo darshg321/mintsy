@@ -434,6 +434,8 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
     if app.detail.connect.is_some() {
         return crate::connect::show(app, ui, board);
     }
+    let modules = "A supply, or a module on wires";
+    let connect = crate::connect::words(board, name);
     ui.horizontal_wrapped(|ui| {
         if is_button {
             let held = app.hands.is_held(now, name);
@@ -468,7 +470,7 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
                 app.hands.plug(&app.link, &plug.name, !is_in);
             }
         }
-        if is_free && ui.add(Button::new("Plug something in")).on_hover_text("A supply, or a module on wires").clicked() {
+        if is_free && connect != crate::connect::ELSE && ui.add(Button::new(connect)).on_hover_text(modules).clicked() {
             app.detail.connect = Some(crate::connect::Connect::new(&app.link, name));
         }
         if is_processor && ui.add(Button::new("Program")).clicked() {
@@ -478,6 +480,13 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
             crate::sound::listen(app, ui, name);
         }
     });
+    // below what is made for it, and quieter
+    if is_free && connect == crate::connect::ELSE {
+        let quiet = Button::new(dim(ui, connect)).frame(false);
+        if ui.add(quiet).on_hover_text(modules).clicked() {
+            app.detail.connect = Some(crate::connect::Connect::new(&app.link, name));
+        }
+    }
 }
 
 /// What this computer sees of the board through a USB cable.
