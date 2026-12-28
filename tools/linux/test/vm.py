@@ -25,7 +25,7 @@ SYSTEMS = {
               # its own kernel, made for virtual machines, has no virtual USB port
               f"apt-get update; {APT} linux-image-virtual && apt-get -qy install linux-modules-extra-$(ls /lib/modules | grep generic) && rm /boot/*-kvm && update-grub"),
     "noble": ("ubuntu-24.04-minimal-cloudimg-amd64.img", 22602, f"apt-get update; {APT} linux-modules-extra-$(uname -r)"),
-    "debian": ("debian-12-genericcloud-amd64.qcow2", 22603, f"apt-get update; {APT} linux-image-amd64; apt-get -qy purge 'linux-image-*cloud*'"),
+    "debian": ("debian-12-genericcloud-amd64.qcow2", 22603, f"apt-get update; {APT} linux-image-amd64 && rm /boot/*cloud* && update-grub"),
     "fedora": ("Fedora-Cloud-Base-Generic-45-1.4.x86_64.qcow2", 22604,
                "dnf -qy install weston xorg-x11-server-Xwayland mesa-dri-drivers dejavu-sans-fonts picocom kernel-modules kernel-modules-extra tar xz polkit libxkbcommon-x11 libXcursor libXi"),
     "arch": ("Arch-Linux-x86_64-cloudimg.qcow2", 22605,
