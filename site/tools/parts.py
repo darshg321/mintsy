@@ -207,7 +207,7 @@ GROUPS = {
     "Faults": ("fault", "faults", "repair"),
     "Programs and other programs": ("program", "memory", "usb", "setup", "serial"),
     "Recording": ("capture", "scope", "screen", "sound"),
-    "The layout": ("review", "makers", "physics", "edges", "copper"),
+    "The layout and its copper": ("review", "makers", "physics", "edge", "spectrum", "strike", "field", "compare"),
     "The library": ("parts",),
 }
 
