@@ -2,9 +2,10 @@
 //!
 //! All edge times are exact fractions of a second rounded down to nanoseconds, so that clocks keep their ratio for hours.
 use crate::circuit::Oscillator;
-use crate::design::Design;
+use crate::design::{Design, Runner};
+use crate::edges::{Beat, Rate, Sources};
 use crate::netlist::Special;
-use board::{Clock, Ns};
+use board::{Kind, Ns};
 
 const SECOND: u64 = 1_000_000_000;
 /// "After power up, output will be stable after 100 us" (Lattice FPGA-TN-02008, table 2.1).
@@ -13,115 +14,6 @@ const OSCILLATOR_START: Ns = 100_000;
 const LOCK_TIME: Ns = 50_000;
 /// Rising edges over which the frequency of a reference that has to be measured is averaged.
 const MEASURED_EDGES: u64 = 256;
-
-/// Hertz as a fraction.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Rate {
-    pub hertz: u64,
-    pub divider: u64,
-}
-
-fn gcd(a: u64, b: u64) -> u64 {
-    if b == 0 { a } else { gcd(b, a % b) }
-}
-
-impl Rate {
-    pub fn new(hertz: u64, divider: u64) -> Self {
-        let common = gcd(hertz, divider).max(1);
-        Self { hertz: hertz / common, divider: (divider / common).max(1) }
-    }
-    pub fn hz(self) -> f64 {
-        self.hertz as f64 / self.divider as f64
-    }
-    fn times(self, multiplier: u64, divider: u64) -> Self {
-        Self::new(self.hertz.saturating_mul(multiplier), self.divider.saturating_mul(divider))
-    }
-}
-
-/// A clock that runs: its edges by number, from `start` on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Beat {
-    pub start: Ns,
-    /// The first edge goes up.
-    pub rising: bool,
-    pub rate: Rate,
-}
-
-impl Beat {
-    pub fn of(clock: Clock) -> Self {
-        Self { start: clock.start, rising: clock.rising, rate: Rate::new(u64::from(clock.hertz), u64::from(clock.divider)) }
-    }
-    /// Half a period as a fraction of nanoseconds.
-    fn half(&self) -> (u128, u128) {
-        (u128::from(self.rate.divider) * u128::from(SECOND), 2 * u128::from(self.rate.hertz.max(1)))
-    }
-    pub fn edge(&self, index: u64) -> Ns {
-        let (ns, parts) = self.half();
-        self.start.saturating_add(Ns::try_from(u128::from(index) * ns / parts).unwrap_or(Ns::MAX))
-    }
-    /// How many edges there are before `time`, that one excluded.
-    pub fn edges_before(&self, time: Ns) -> u64 {
-        let Some(offset) = time.checked_sub(self.start).filter(|o| *o > 0) else { return 0 };
-        let (ns, parts) = self.half();
-        (u128::from(offset) * parts).div_ceil(ns) as u64
-    }
-    /// The first rising edge at or after `time`.
-    pub fn rising_from(&self, time: Ns) -> Ns {
-        let index = self.edges_before(time);
-        self.edge(index + u64::from(index.is_multiple_of(2) != self.rising))
-    }
-}
-
-/// Goes through the edges of a beat without a division per edge.
-#[derive(Debug, Clone, Copy)]
-struct Walker {
-    beat: Beat,
-    /// Time and number of the next edge.
-    next: Ns,
-    index: u64,
-    /// The fraction of a nanosecond that `next` left out, in units of 1 / `parts`.
-    rest: u64,
-    step: Ns,
-    step_rest: u64,
-    parts: u64,
-    /// Edges per step: 2 when nobody needs the falling ones.
-    stride: u64,
-}
-
-impl Walker {
-    fn new(beat: Beat, from: Ns, rising_only: bool) -> Self {
-        let mut index = beat.edges_before(from);
-        if rising_only && index.is_multiple_of(2) != beat.rising {
-            index += 1;
-        }
-        let stride = 1 + u64::from(rising_only);
-        let (ns, parts) = beat.half();
-        let step = ns * u128::from(stride);
-        Self {
-            beat,
-            next: beat.edge(index),
-            index,
-            rest: (u128::from(index) * ns % parts) as u64,
-            step: (step / parts) as Ns,
-            step_rest: (step % parts) as u64,
-            parts: parts as u64,
-            stride,
-        }
-    }
-    fn goes_up(&self) -> bool {
-        self.index.is_multiple_of(2) == self.beat.rising
-    }
-    #[inline]
-    fn advance(&mut self) {
-        self.index += self.stride;
-        self.next += self.step;
-        self.rest += self.step_rest;
-        if self.rest >= self.parts {
-            self.rest -= self.parts;
-            self.next += 1;
-        }
-    }
-}
 
 /// Where the reference of a PLL comes from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -213,20 +105,12 @@ impl Settings {
     }
 }
 
-/// Something to tell the user: finding code and text.
-pub type Remark = (&'static str, String);
-
-struct Source {
-    input: usize,
-    walker: Option<Walker>,
-    rising_only: bool,
-    /// It starts at this time.
-    beat: Option<Beat>,
-}
+/// Something to tell the user.
+pub type Remark = (Kind, String);
 
 pub struct Clockwork {
     /// All inputs of the evaluator that may be clocked.
-    sources: Vec<Source>,
+    sources: Sources,
     oscillators: Vec<(crate::design::Clock, Option<Ns>)>,
     /// Hertz of the fast and the slow one on this very chip.
     oscillator_hz: [u64; 2],
@@ -246,24 +130,18 @@ impl Clockwork {
             let settings = plls.last().map(|p: &Pll| p.settings);
             if settings.is_some_and(|s| s.external) {
                 let text = "the PLL takes its feedback from outside; it is simulated as if that path did not divide".to_string();
-                remarks.push(("fpga-pll-external", text));
+                remarks.push((Kind::Library, text));
             }
             let moves = port.cell.is_set("DELAY_ADJMODE_FB") || port.cell.is_set("DELAY_ADJMODE_REL");
             if moves {
                 let text =
                     "the PLL shifts its output by a delay that the design changes; that shift is not simulated".to_string();
-                remarks.push(("fpga-pll-delay", text));
+                remarks.push((Kind::Program, text));
             }
         }
         let pads = design.pads.iter().map(|p| p.input);
         let inputs = design.clocks.iter().map(|c| c.input).chain(plls.iter().flat_map(|p| p.outputs.iter().map(|o| o.input)));
-        let sources = inputs
-            .chain(pads)
-            .map(|input| {
-                let rising_only = !design.engine.needs_falling(input);
-                Source { input, walker: None, rising_only, beat: None }
-            })
-            .collect();
+        let sources = Sources::new(inputs.chain(pads).map(|input| (input, !design.engine.needs_falling(input))));
         let oscillators = design.clocks.iter().map(|c| (c.clone(), None)).collect();
         Self { sources, oscillators, oscillator_hz, plls, remarks, pll_power: true }
     }
@@ -289,19 +167,20 @@ impl Clockwork {
 
     /// A clock came to an input, or went away.
     pub fn set_beat(&mut self, design: &mut Design, input: usize, beat: Option<Beat>, now: Ns) {
-        let Some(source) = self.sources.iter_mut().find(|s| s.input == input) else { return };
-        if source.beat == beat || design.engine.is_unused(input) && !self.plls.iter().any(|p| p.reads(input)) {
-            source.beat = beat;
+        if self.beat(input) == beat {
             return;
         }
-        source.beat = beat;
-        source.walker = beat.map(|beat| Walker::new(beat, now, source.rising_only));
+        if let Runner::Waves(waves) = &mut design.engine {
+            self.sources.halt(waves);
+        }
+        // a clock that only a PLL uses makes no edges here
+        self.sources.set(input, beat, now, !design.engine.is_unused(input));
         if beat.is_none() {
             design.engine.set(input, false);
         }
     }
     pub fn beat(&self, input: usize) -> Option<Beat> {
-        self.sources.iter().find(|s| s.input == input)?.beat
+        self.sources.beat(input)
     }
     /// Frequencies of the PLL outputs that run, for the status.
     pub fn pll_hz(&self) -> Vec<f64> {
@@ -309,6 +188,11 @@ impl Clockwork {
         outputs.filter_map(|o| self.beat(o.input)).map(|b| b.rate.hz()).collect()
     }
 
+    /// A PLL that is switched on has no clock at its reference input.
+    pub fn lacks_reference(&self, design: &Design) -> bool {
+        let is_on = |wire: Option<usize>| wire.is_some_and(|wire| design.engine.watched(wire));
+        self.plls.iter().any(|pll| is_on(pll.controls[0]) && !pll.is_locked && pll.locked_to.is_none())
+    }
     pub fn has_pll(&self) -> bool {
         !self.plls.is_empty()
     }
@@ -323,57 +207,19 @@ impl Clockwork {
     }
 
     /// Lets the clocks run up to and including `until`, but stops as soon as a watched wire changed
-    /// (`Engine::take_changed` before the next call). Returns the time.
+    /// (`Runner::take_changed` before the next call). Returns the time.
     #[inline]
     pub fn run(&mut self, design: &mut Design, until: Ns) -> Ns {
         let lock = self.next_lock().filter(|at| *at <= until);
         let until = lock.unwrap_or(until);
-        loop {
-            let mut first = None;
-            let mut time = Ns::MAX;
-            for (index, source) in self.sources.iter_mut().enumerate() {
-                let Some(walker) = &mut source.walker else { continue };
-                if walker.next < time {
-                    (first, time) = (Some(index), walker.next);
-                }
-            }
-            let Some(index) = first.filter(|_| time <= until) else {
-                if let Some(at) = lock {
-                    self.lock(design, at);
-                }
-                return until;
-            };
-            let source = &mut self.sources[index];
-            let Some(walker) = &mut source.walker else { return until };
-            if design.engine.is_idle(source.input) {
-                // nothing moves until something else does, and nothing else does before `until` or the next clock
-                let others = self.sources.iter().enumerate().filter(|(i, _)| *i != index);
-                let busy = others.filter(|(_, s)| !design.engine.is_idle(s.input));
-                let next = busy.filter_map(|(_, s)| s.walker.map(|w| w.next)).min().unwrap_or(Ns::MAX);
-                self.skip(design, index, next.min(until.saturating_add(1)));
-                continue;
-            }
-            if source.rising_only {
-                design.engine.pulse(source.input);
-            } else {
-                design.engine.set(source.input, walker.goes_up());
-            }
-            walker.advance();
-            if design.engine.has_changed() {
-                return time;
-            }
+        let reached = match &mut design.engine {
+            Runner::Waves(waves) => self.sources.run_waves(waves, until),
+            Runner::Events(engine) => self.sources.run_events(engine, until),
+        };
+        if let Some(at) = lock.filter(|_| reached == until && !design.engine.has_changed()) {
+            self.lock(design, at);
         }
-    }
-
-    /// Moves an idle clock on to its first edge at or after `time`.
-    fn skip(&mut self, design: &mut Design, index: usize, time: Ns) {
-        let source = &mut self.sources[index];
-        let Some(walker) = &mut source.walker else { return };
-        *walker = Walker::new(walker.beat, time.max(walker.next + 1), source.rising_only);
-        if !source.rising_only {
-            let up = !walker.goes_up();
-            design.engine.set(source.input, up);
-        }
+        reached
     }
 
     fn update_pll(&mut self, design: &mut Design, index: usize, now: Ns) {
@@ -384,7 +230,7 @@ impl Clockwork {
             pll.meter.see(design.engine.watched(wire), now);
         }
         let reference = match pll.reference {
-            Reference::Input(input) => self.sources.iter().find(|s| s.input == input).and_then(|s| s.beat),
+            Reference::Input(input) => self.sources.beat(input),
             Reference::Watched(_) => pll.meter.beat(),
             Reference::None => None,
         };
@@ -489,9 +335,6 @@ impl Pll {
             is_locked: false,
         }
     }
-    fn reads(&self, input: usize) -> bool {
-        self.reference == Reference::Input(input)
-    }
     fn is_measured(&self) -> bool {
         matches!(self.reference, Reference::Watched(_))
     }
@@ -513,49 +356,13 @@ impl Pll {
             return None;
         };
         let text = format!("the PLL is outside its limits: {what} has {} MHz, allowed are {low} to {high} MHz", mega(value));
-        Some(("fpga-pll-range", text))
+        Some((Kind::Limits, text))
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn beat(hertz: u64, divider: u64) -> Beat {
-        Beat { start: 1_234, rising: true, rate: Rate::new(hertz, divider) }
-    }
-
-    /// 25.125 MHz has a period of 39.8 ns: after a million periods the walk must still be on the exact time.
-    #[test]
-    fn walking_never_drifts() {
-        for (hertz, divider) in [(48_000_000, 1), (25_125_000, 1), (10_000, 1), (12_000_000 * 67, 8 * 4), (1_000_000_007, 13)] {
-            let beat = beat(hertz, divider);
-            for rising_only in [false, true] {
-                let mut walker = Walker::new(beat, 0, rising_only);
-                for _ in 0..1_000_000 {
-                    walker.advance();
-                }
-                let edges = 1_000_000 * (1 + u128::from(rising_only));
-                let exact = 1_234 + edges * u128::from(divider) * 1_000_000_000 / (2 * u128::from(hertz));
-                assert_eq!(u128::from(walker.next), exact, "{hertz}/{divider}, rising only: {rising_only}");
-                // starting in the middle comes to the same place
-                let late = Walker::new(beat, walker.next, rising_only);
-                assert_eq!((late.next, late.index, late.rest), (walker.next, walker.index, walker.rest));
-            }
-        }
-    }
-
-    #[test]
-    fn rising_edges_are_found_for_both_polarities() {
-        // 10 MHz: edges every 50 ns
-        for (rising, expected) in [(true, [1_234, 1_334, 1_334, 1_334]), (false, [1_284, 1_284, 1_284, 1_384])] {
-            let beat = Beat { rising, ..beat(10_000_000, 1) };
-            assert_eq!([1_234, 1_235, 1_284, 1_334].map(|time| beat.rising_from(time)), expected);
-            assert_eq!(beat.edges_before(1_234), 0);
-            assert_eq!(beat.edges_before(1_235), 1);
-            assert_eq!(beat.edges_before(1_284), 1);
-        }
-    }
 
     /// The figures of `icepll -i 12 -o 25.125`: DIVR 0, DIVF 66, DIVQ 5, VCO 804 MHz.
     #[test]
