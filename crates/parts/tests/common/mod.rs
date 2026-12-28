@@ -25,7 +25,9 @@ pub fn part(line: &str) -> PartSpec {
 }
 
 pub fn board(lines: &[&str]) -> Fabric {
-    let parts: Vec<PartSpec> = lines.iter().map(|l| part(l)).collect();
+    board_of(lines.iter().map(|line| part(line)).collect())
+}
+pub fn board_of(parts: Vec<PartSpec>) -> Fabric {
     let mut nets: Vec<String> = parts.iter().flat_map(|p| &p.pins).filter_map(|p| p.net.clone()).collect();
     nets.sort();
     nets.dedup();

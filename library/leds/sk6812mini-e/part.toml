@@ -29,6 +29,12 @@ reset_us = { value = 80, page = 7, source = "data transmission time, Trst", quot
 channel_ma = 12
 idle_ma = 1
 
+# The footprint of KiCad counts the pads from the other corner, seen from the side it is soldered in from, and so does its symbol
+# LED:SK6812MINI-E in KiCad 10.0.0.
+[[package]]
+footprint = ["LED_SMD:*SK6812MINI-E*"]
+pads = { 1 = "GND", 2 = "DIN", 3 = "VDD", 4 = "DOUT" }
+
 [[package]]
 footprint = ["*SK6812MINI-E*", "*SK6812-MINI-E*"]
 page = 4

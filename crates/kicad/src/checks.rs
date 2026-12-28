@@ -5,14 +5,15 @@ use board::{BoardSpec, Finding, Kind, PartSpec, PinSpec, Severity};
 use library::models::{self, Model};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// `kinds`: electrical type of pads from the schematic symbols, by (reference, pad number).
-pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>) -> Vec<Finding> {
+/// `kinds`: electrical type of pads from the schematic symbols, by (reference, pad number). `left_open`: nets that end at a part which is
+/// left out on purpose, "do not populate".
+pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>, left_open: &BTreeSet<String>) -> Vec<Finding> {
     let board = Board::new(spec, kinds);
     let mut findings = Vec::new();
     board.supplies(&mut findings);
     board.outputs(&mut findings);
     board.capacitors(&mut findings);
-    board.lonely_nets(&mut findings);
+    board.lonely_nets(left_open, &mut findings);
     findings
 }
 
@@ -65,11 +66,18 @@ impl<'a> Board<'a> {
             let is_socket = matches!(part.model.as_str(), "Connector" | "UsbConnector" | "TestPoint" | crate::inside::MODULE);
             let is_supply =
                 |pin: &PinSpec| !is_socket && (roles.contains(pin.name.as_str()) || self.kind(part, pin) == "power_in");
-            for pin in part.pins.iter().filter(|pin| is_supply(pin) && alone(pin)) {
-                let place =
-                    if part.external { "is not connected".to_owned() } else { format!("(pad {}) is not connected", pin.number) };
+            // a board with a supply of its own may take only the data from a USB cable
+            let is_spare = |pin: &PinSpec| part.model == "UsbHost" && pin.name == "VBUS";
+            for pin in part.pins.iter().filter(|pin| is_supply(pin) && alone(pin) && !is_spare(pin)) {
+                // one of several pads for the same supply: the others keep the part running
+                let others = pins(part, &pin.name).any(|other| !alone(other));
+                let place = match (part.external, others) {
+                    (true, _) => "is not connected",
+                    (false, false) => &format!("(pad {}) is not connected", pin.number),
+                    (false, true) => &format!("(pad {}) is not connected like its other pads", pin.number),
+                };
                 // the symbol alone may be wrong: outputs of regulators inside a chip are often drawn as supplies
-                let is_certain = roles.contains(pin.name.as_str());
+                let is_certain = roles.contains(pin.name.as_str()) && !others;
                 findings.push(finding(
                     if is_certain { Severity::Error } else { Severity::Warning },
                     Kind::Power,
@@ -103,9 +111,14 @@ impl<'a> Board<'a> {
             let mut always: BTreeMap<&str, &str> = BTreeMap::new();
             // chip select net -> outputs it enables here
             let mut selected: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+            // outputs of parts that the library does not have, as they are drawn: open drains are often drawn so too
+            let mut drawn = BTreeSet::new();
             for (part, pin) in on_net {
                 let Some(model) = model(part) else { continue };
                 let by_symbol = part.model == "Unmodelled" && matches!(self.kind(part, pin), "output" | "power_out");
+                if by_symbol {
+                    drawn.insert(part.reference.as_str());
+                }
                 if model.outputs.contains(&pin.name.as_str()) || by_symbol {
                     always.insert(&part.reference, &pin.name);
                 }
@@ -118,8 +131,16 @@ impl<'a> Board<'a> {
             if always.len() > 1 {
                 let refs: Vec<&str> = always.keys().copied().collect();
                 let names: Vec<_> = always.iter().map(|(part, pin)| format!("{part}.{pin}")).collect();
-                let message = format!("{} are outputs and all drive {net}: they fight each other", names.join(" and "));
-                findings.push(finding(Severity::Error, Kind::Conflict, &refs, &[net], message));
+                let names = names.join(" and ");
+                let (severity, message) = if drawn.is_empty() {
+                    (Severity::Error, format!("{names} are outputs and all drive {net}: they fight each other"))
+                } else {
+                    let unknown = drawn.iter().copied().collect::<Vec<_>>().join(", ");
+                    let verb = if drawn.len() > 1 { "are" } else { "is" };
+                    let doubt = format!("whether they fight cannot be told, because {unknown} {verb} not in the library");
+                    (Severity::Info, format!("{names} are drawn as outputs and all go to {net}: {doubt}"))
+                };
+                findings.push(finding(severity, Kind::Conflict, &refs, &[net], message));
             }
             for (select, parts) in selected.iter().filter(|(_, parts)| parts.len() > 1) {
                 let refs: Vec<&str> = parts.iter().copied().collect();
@@ -152,7 +173,7 @@ impl<'a> Board<'a> {
         let mut volts: BTreeMap<&str, f64> = BTreeMap::new();
         let mut grounds: BTreeSet<&str> = BTreeSet::new();
         for part in &self.spec.parts {
-            grounds.extend(net_of(part, "NEG").filter(|_| matches!(part.model.as_str(), "Battery" | "LiPo")));
+            grounds.extend(net_of(part, "NEG").filter(|_| matches!(part.model.as_str(), "Battery" | "LiPo" | "Supply")));
             grounds.extend(net_of(part, "GND").filter(|_| matches!(part.model.as_str(), "UsbHost" | "Ldo" | "Buck" | "BuckSw")));
         }
         volts.extend(grounds.iter().map(|net| (*net, 0.0)));
@@ -181,7 +202,7 @@ impl<'a> Board<'a> {
         let through = |from, to, drop: f64| net(to).zip(at(from)).map(|(net, v)| (net, v - drop)).filter(|(_, v)| *v > 0.0);
         let both = |a, b| [through(a, b, 0.0), through(b, a, 0.0)].into_iter().flatten().collect();
         match part.model.as_str() {
-            "Battery" => net("POS").map(|net| (net, part.param_f64("volts", 0.0))).into_iter().collect(),
+            "Battery" | "Supply" => net("POS").map(|net| (net, part.param_f64("volts", 0.0))).into_iter().collect(),
             "LiPo" => net("POS").map(|net| (net, 4.2)).into_iter().collect(),
             "PowerPathCharger" => {
                 let limit = Some(part.param_f64("out_volts", 0.0)).filter(|volts| *volts > 0.0).unwrap_or(4.4);
@@ -253,8 +274,9 @@ impl<'a> Board<'a> {
         Some(1.0 + between(top, middle)? / between(middle, bottom)?)
     }
 
-    fn lonely_nets(&self, findings: &mut Vec<Finding>) {
-        let mut lonely: Vec<_> = self.nets.iter().filter(|(_, on_net)| on_net.len() == 1).collect();
+    fn lonely_nets(&self, left_open: &BTreeSet<String>, findings: &mut Vec<Finding>) {
+        let is_lonely = |(net, on_net): &(&&str, &Pins)| on_net.len() == 1 && !left_open.contains(**net);
+        let mut lonely: Vec<_> = self.nets.iter().filter(is_lonely).collect();
         lonely.sort_by_cached_key(|(net, _)| natural_key(net));
         for (net, on_net) in lonely {
             let (part, pin) = on_net[0];

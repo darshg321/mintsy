@@ -11,18 +11,31 @@ pub const FAMILIES: &[&str] = &[
     "LXCH", "4000",
 ];
 
+/// Prefixes of the 7400 series without letters for a family.
+const TTL_MAKERS: &[&str] = &["", "SN", "DM", "MC", "N", "HD"];
+
 /// True for any of `functions`, with the family and function as params, and what to call the chip.
 pub fn matches(functions: &[String], text: &str) -> Option<Captures> {
     let (family, function) = parse(text)?;
     let function = functions.iter().find(|wanted| wanted.eq_ignore_ascii_case(&function))?;
+    Some(captures(family, function))
+}
+
+fn captures(family: &str, function: &str) -> Captures {
     let chip = if family == "4000" { format!("CD{function}") } else { format!("74{}{function}", family.replace("TTL", "")) };
     // the small LVC gates run on 5 V, the big ones do not
     let family = if family == "LVC" && function.contains(['G', 'T']) { "LVC1G" } else { family };
-    Some(
-        [("chip", chip.as_str()), ("family", family), ("function", function)]
-            .map(|(key, text)| (key.to_owned(), text.into()))
-            .into(),
-    )
+    [("chip", chip.as_str()), ("family", family), ("function", function)].map(|(key, text)| (key.to_owned(), text.into())).into()
+}
+
+/// What was read in the name of a symbol, with the family that the value of the part has: a 74LVC8245 that is drawn as a
+/// 74AVC8T245 has the levels and the supply of an LVC chip.
+pub fn in_family_of(value: &str, read: &Captures) -> Captures {
+    let function = read.iter().find(|(key, _)| key == "function").and_then(|(_, text)| text.as_str());
+    match (function, parse(value)) {
+        (Some(function), Some((family, _))) => captures(family, function),
+        _ => read.clone(),
+    }
 }
 
 /// Family and function in a part number.
@@ -30,9 +43,13 @@ pub fn parse(text: &str) -> Option<(&'static str, String)> {
     let text = text.trim().to_ascii_uppercase();
     let letters = |text: &str| text.bytes().take_while(u8::is_ascii_uppercase).count();
     // the maker's prefix: SN, CD, MC, NLV...
-    let rest = &text[letters(&text)..];
+    let (maker, rest) = text.split_at(letters(&text));
     let (family, rest) = if let Some(rest) = rest.strip_prefix("74") {
         let (name, rest) = rest.split_at(letters(rest));
+        // without a family it must be one of those that made the original parts: a MAX7400 is a filter
+        if name.is_empty() && !TTL_MAKERS.contains(&maker) {
+            return None;
+        }
         let name = if name.is_empty() { "TTL" } else { name };
         (*FAMILIES.iter().find(|family| **family == name)?, rest)
     } else if ["CD4", "HEF4", "HCF4"].iter().any(|prefix| text.starts_with(prefix)) {
@@ -157,7 +174,7 @@ mod tests {
         ] {
             assert_eq!(parse(text), Some((family, function.to_owned())), "{text}");
         }
-        for text in ["SN74VMEH22501DGGR", "74xx", "LM7805", "CD74", "BC847", "", "é74HC00"] {
+        for text in ["MAX7400CSA", "TPL7407LA", "SN74VMEH22501DGGR", "74xx", "LM7805", "CD74", "BC847", "", "é74HC00"] {
             assert_eq!(parse(text), None, "{text}");
         }
     }

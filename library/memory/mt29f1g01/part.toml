@@ -55,4 +55,5 @@ quote = ["CS#", "SCK", "HOLD#/IO3"]
 pads = { 1 = "CS", 2 = "SDO", 3 = "WP", 4 = "GND", 5 = "SDI", 6 = "SCK", 7 = "HOLD", 8 = "VDD", 9 = "GND" }
 
 [[match]]
-when = [{ id = ["MT29F1G01ABAFD*", "MT29F1G01*"] }]
+# the ones with ABB instead of ABA run on 1.8 V and answer with another ID
+when = [{ id = ["MT29F1G01ABAFD*", "MT29F1G01"] }]

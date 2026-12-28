@@ -26,6 +26,17 @@ params = { position = 2 }
 when = [{ symbol = ["*:SW_SPDT"], pins = 3 }]
 note = "connects its middle pad to pad 1 until its position is set"
 
+# What is made is the footprint: one with open pads stays open, though its symbol may be drawn bridged.
+[[match]]
+when = [{ footprint = ["*Jumper-3*_Open_*", "*Jumper-3*_Open"], pins = 3 }]
+note = "open: its footprint has no copper between the pads"
+params = { position = 0 }
+
+[[match]]
+when = [{ footprint = ["*Jumper-3*_Bridged12_*", "*Jumper-3*_Bridged12"], pins = 3 }]
+note = "pads 1 and 2 joined by copper"
+params = { position = 1 }
+
 [[match]]
 when = [{ symbol = ["*:SolderJumper_3_Bridged12*", "*:Jumper_3_Bridged12*"], pins = 3 }]
 note = "pads 1 and 2 joined by copper"

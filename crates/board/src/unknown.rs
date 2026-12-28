@@ -63,7 +63,9 @@ impl Core {
             let nets = self.supplies_in(finding, pins.clone());
             let by_supply = nets.iter().find_map(|net| supplied_by[*net as usize]);
             if finding.kind == Kind::Limits {
-                return by_supply.and_then(note_of);
+                // currents that leak into a supply lift it only until somebody takes them, and what this part takes is not known
+                let taker = || nets.iter().filter(|net| !self.solver.is_stiff(**net)).find_map(|net| self.unknown_taker_on(*net));
+                return by_supply.or_else(taker).and_then(note_of);
             }
             if !matches!(finding.kind, Kind::Power | Kind::Level | Kind::Silent | Kind::Program) {
                 return None;
@@ -78,6 +80,39 @@ impl Core {
             at_pin.or(by_supply).and_then(note_of)
         };
         self.findings.iter().enumerate().map(explain).collect()
+    }
+    fn unknown_taker_on(&self, net: u32) -> Option<usize> {
+        let taker = self.takers.iter().find(|taker| taker.net == net && !taker.certain)?;
+        self.unknown.iter().position(|unknown| unknown.part.0 == taker.part)
+    }
+    /// For a supply that is missing, without another reason: the unknown part with an output on it. It may be one of several in a row, of
+    /// which none is known, but the first of them has its supply.
+    pub(crate) fn maker_of(&self, index: usize) -> Option<usize> {
+        let finding = &self.findings[index];
+        if finding.kind != Kind::Power || finding.severity > crate::Severity::Warning {
+            return None;
+        }
+        let nets = finding.nets.iter().filter_map(|name| self.net_named(name));
+        let maker = nets.filter(|net| self.is_dead(*net)).find_map(|net| self.maker_on(net, &mut Vec::new()))?;
+        let maker = &self.part_info[maker as usize].reference;
+        self.findings.iter().position(|finding| finding.kind == Kind::Library && finding.parts == [maker.as_str()])
+    }
+    fn is_dead(&self, net: u32) -> bool {
+        self.net_volts(net).is_none_or(|volts| volts.abs() < ALIVE_VOLTS)
+    }
+    /// An unknown part that gives something on a net, and that runs or may run because of another one.
+    fn maker_on(&self, net: u32, asked: &mut Vec<u32>) -> Option<u32> {
+        if asked.contains(&net) {
+            return None;
+        }
+        asked.push(net);
+        let mut makers = self.unknown.iter().filter(|unknown| unknown.gives.iter().any(|(_, given)| *given == net));
+        let maker = makers.find(|unknown| {
+            let pins = self.part_info[unknown.part.0 as usize].pins.iter().map(|pin| self.net(*pin));
+            let nets: Vec<u32> = pins.filter(|own| *own != NONE && *own != net && !self.solver.is_ground(*own)).collect();
+            nets.iter().any(|own| !self.is_dead(*own)) || nets.iter().any(|own| self.maker_on(*own, asked).is_some())
+        });
+        maker.map(|unknown| unknown.part.0)
     }
     /// Nets of the single pins among the things that a report is about, as in "U2 pin 13 (SCLK)".
     pub(crate) fn nets_at_pins(&self, refs: &[&str]) -> Vec<u32> {

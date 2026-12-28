@@ -1,0 +1,7 @@
+# Plug-in modules have no match: they go into a jack or terminal, or board.toml wires them up. Settings: volts, amps_max, connected.
+name = "Supply"
+description = "Mains adapter or bench supply with a voltage and a most current"
+status = "assumed"
+leaves_out = "ripple, how fast it reacts, inrush current"
+model = "Supply"
+params = { volts = 5.0, amps_max = 3.0 }

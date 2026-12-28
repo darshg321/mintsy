@@ -50,4 +50,5 @@ footprint = ["*SOIC-8*", "*SOP-8*", "*WSON-8*"]
 pads = { 1 = "CS", 2 = "DO", 3 = "WP", 4 = "GND", 5 = "DI", 6 = "CLK", 7 = "HOLD", 8 = "VCC" }
 
 [[match]]
-when = [{ id = ["W25Q64*"] }]
+# the versions with a W, like W25Q64JW, run on 1.8 V and answer with another ID
+when = [{ id = ["W25Q64", "W25Q64_*", "W25Q64-*", "W25Q64JV*", "W25Q64FV*", "W25Q64CV*", "W25Q64BV*"] }]

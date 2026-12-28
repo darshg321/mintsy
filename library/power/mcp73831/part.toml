@@ -55,7 +55,7 @@ pads = { 1 = "VCC", 2 = "VCC", 3 = "BAT", 4 = "BAT", 5 = "CHRG", 6 = "GND", 7 = 
 
 # Table 5-1 on page 15: STAT of the MCP73831 also drives high, that of the MCP73832 is open drain.
 [[match]]
-when = [{ id = ["MCP73831-2AC*", "MCP73831T-2AC*", "MCP73831"] }]
+when = [{ id = ["MCP73831-2AC*", "MCP73831T-2AC*", "MCP73831-2-*", "MCP73831T-2-*", "MCP73831"] }]
 params = { three_state = true }
 
 [[match]]

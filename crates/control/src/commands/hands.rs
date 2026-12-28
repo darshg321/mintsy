@@ -282,7 +282,10 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
         }
     }
     if wires.is_empty() {
-        let hint = match models::need(&model) {
+        // a part of the library goes by its own name or number
+        let own = models::need(&model).is_err().then(|| world.loaded.library.part(&model)).flatten();
+        let known = own.map_or_else(|| model.clone(), |(_, rule, _)| rule.model);
+        let hint = match models::need(&known) {
             Ok(known) if known.roles.is_empty() => format!("{model} has contacts with numbers"),
             Ok(known) => format!("{model} has {}", known.roles.join(", ")),
             Err(why) => format!("{why}; `plugs` lists the models"),
@@ -313,13 +316,17 @@ pub fn plugs(world: &mut World, args: &Args) -> Result {
         all.push(entry);
     }
     // a model that no board has used yet is not loaded only to be listed
-    let modules = library::Library::built_in()?.heads().filter(|entry| entry.category == "modules");
+    let library = library::Library::built_in()?;
+    let modules = library.heads().filter(|entry| entry.category == "modules").map(|entry| (&entry.model, &entry.model));
+    // displays are sold on boards of their own
+    let displays = library.heads().filter(|entry| entry.category == "displays").map(|entry| (&entry.id, &entry.model));
     let roles = |model: &str| {
         models::known(model).map_or(json!("not loaded: `plug` without `wires` tells them"), |model| json!(model.roles))
     };
-    let known: Map<String, Value> = modules.map(|entry| (entry.model.clone(), roles(&entry.model))).collect();
+    let known: Map<String, Value> = modules.chain(displays).map(|(name, model)| (name.clone(), roles(model))).collect();
     Ok(Answer::Now(json!({
         "plugs": all, "models_and_their_wires": known,
-        "more": "also a Switch, Led or Resistor on two wires; `plug` without `wires` says what the contacts of a model are called",
+        "more": "also any chip of the library by its name, with the wires that it has, and a Switch, Led or Resistor on two wires; \
+                 `plug` without `wires` says what the contacts are called",
     })))
 }

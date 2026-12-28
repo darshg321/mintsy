@@ -7,6 +7,8 @@ leaves_out = "noise, transients, foldback of the current limit, heat"
 model = "Ldo"
 assumed = "typical 1117 figures, not taken from this part's datasheet"
 params = { dropout = 1.1, vin_min = 1.5, vin_max = 15.0, amps_max = 1.0 }
+# for symbols without names: pads 1 to 3 and the tab are the same on all of them, in SOT-223 and TO-252
+pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }
 functions = { IN = ["VI", "VIN", "INPUT"], OUT = ["VO", "VOUT", "OUTPUT", "TAB"], GND = ["ADJ", "GND/ADJ"] }
 
 [[match]]

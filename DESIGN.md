@@ -210,6 +210,7 @@ Plug-ins (`external: true`), wired by the harness file:
 | Model | Pins | Params |
 |---|---|---|
 | `Battery` | `POS` `NEG` | `volts`, `ohms` |
+| `Supply` (adapter, bench supply) | `POS` `NEG` | `[volts]`, `[amps_max]`: above it the supply switches off and tries again; `[connected]` |
 | `UsbHost` | `VBUS` `DP` `DM` `CC` `GND` | `volts` |
 | `Esc4in1` | `VBAT` `GND` `M1`..`M4` `CURR` | `pole_pairs`, `kv`, `amps_scale` |
 | `CrsfReceiver` | `VCC` `GND` `TX` `RX` | |
@@ -370,6 +371,14 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
   `derived = "0.17 V / 4 mA"` says how a value follows from its quote. `checked = "2026-12-28, by ..."` says who has compared the entry with
   its documents, other than its author.
 
+**Which entry a part gets.** Its texts are tried in this order: the value, the order numbers in its fields, the name of its symbol. A text that goes on from the value
+("AMS1117-3.3" for "AMS1117") counts before it. When they name different parts, a finding says so. A value that the library does not know is not made into a known
+part by its symbol, except for diodes, gates, regulators and the like, which do the same whoever makes them; the report says "roughly" then.
+
+**Which pinout.** Of the `[[package]]`s whose pattern fits the footprint, the one with the same pads. When no pattern fits, the one with the pins of the symbol. The names
+in the symbol are then held against it (`crates/kicad/src/pinout.rs`): a name that the library has on another pad is a contradiction, and one finding of severity error says that one
+of the two has the pinout of another part or package. `pinout_tests.rs` does the same for all symbols of KiCad's libraries, which are only needed for that test.
+
 How to add a part, by hand or by an agent. Every step is a command, on the command line, in MCP and in the app:
 
 1. `parts new U3 BOARD` makes the entry from the symbol of U3: pads, names, maker's number, link of the datasheet. What only the datasheet knows
@@ -410,7 +419,13 @@ temperature_c = 31.5
 `plugged = { USB1 = false }` for plugs that are not in at first. The board file of a project (see "Projects") has the same form, with
 `[project]` for where it comes from; what was set, plugged and broken is in its `state.toml`.
 
-A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`.
+A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`. And `model` may be any
+part of the library by the name of its entry or a part number, like `oled-module` or `OLED-128x32`, with the wires that it has, called as they are
+printed on it (`crates/kicad/src/plugin.rs`). What runs a program, and boards with parts of their own, are only simulated where they are soldered on.
+
+**Where a supply goes in** (`crates/kicad/src/fits/inlet.rs`): a jack or terminal with one contact on ground and one on a net that feeds parts and that
+nothing on the board makes. It is offered as `SUPPLY-J1`, a `Supply` with the voltage that the name of the net or of the part says ("/5V", "24V"), else one that
+all parts behind it take. The names of the nets behind a fuse count too, and two terminals with one contact each are one place. A jack for a known voltage is in from the start, like a battery and a USB cable; everything else waits for `plug`.
 
 A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI, as text:
 
@@ -435,13 +450,17 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
   sentence. So use the same refs for the same trouble, and do not put numbers into them.
 - One plain sentence for someone holding the board: that something is wrong and with what. What was measured goes into the
   evidence, not the exact mistake or its repair. A plain `String` is a story without evidence.
-- A supply that leaves parts without power is reported by the board itself (`supplies.rs`), once per net, and every finding about
-  parts behind it gets it as its `cause`.
+- A supply that leaves parts without power is reported by the board itself (`inspect.rs`), once per net, and every finding about
+  parts behind it gets it as its `cause`. Parts that do not say what they need, processors and those without a model, are named too
+  (`PartSpec::takes`, `takers.rs`). When nothing feeds the net at all it says so, with the plug that would; a net that no source, no connector and no unknown
+  part leads to is an error.
 - **Good boards take their time.** Capacitors on enable pins, gates and resets are simulated, so these voltages rise slowly, and gates float until the firmware has set up its pins. A state
   that every start passes through is judged only after it has lasted (half a second for supplies and enable pins, a second for gates and inputs).
 - A supply that a working chip keeps switched off is a note, not a warning: `Part::held_off_by` names the gate or enable pin that holds a part off, and `Fabric::inspect` follows it, over
   resistors and further transistors, to a processor or an output. A supply that is off because of the wiring stays a warning.
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
+- When a master starts to talk on an I2C bus, the engine looks at what lets its lines go high (`pulls.rs`): resistors on the board, of a plugged-in module, or only
+  the weak ones inside a chip. The last is a finding when the rise time that follows from them and the capacitance of the wire is longer than UM10204 allows.
 - What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
   gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
   symbol (`PartSpec::gives`), and only if the part has an input that is alive.

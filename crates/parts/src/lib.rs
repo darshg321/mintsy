@@ -14,6 +14,7 @@ mod power;
 mod power_switch;
 mod regulator;
 mod speaker;
+mod supply;
 mod switch;
 mod trial;
 
@@ -37,6 +38,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Buck" | "BuckSw" => Box::new(regulator::Buck::new(spec)),
         "Battery" => Box::new(battery::Battery::new(spec)),
         "UsbHost" => Box::new(battery::UsbHost::new(spec)),
+        "Supply" => Box::new(supply::Supply::new(spec)),
         // logic
         "Logic" => return logic::new(spec),
         "DiodeArray" => Box::new(discrete::DiodeArray::new(spec)),
