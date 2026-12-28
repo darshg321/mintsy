@@ -45,8 +45,12 @@ fn stem(when: &str) -> String {
 }
 
 impl Project {
+    /// The file for a run that begins now. Two may begin within a second.
     pub fn run_file(&self, when: &str) -> PathBuf {
-        self.folder().join(RUNS).join(format!("{}.toml", stem(when)))
+        let folder = self.folder().join(RUNS);
+        let first = folder.join(format!("{}.toml", stem(when)));
+        let others = (2..10_000).map(|number| folder.join(format!("{}-{number}.toml", stem(when))));
+        [first.clone()].into_iter().chain(others).find(|file| !file.exists()).unwrap_or(first)
     }
     /// Newest first.
     pub fn runs(&self) -> Vec<Run> {

@@ -30,6 +30,7 @@ pub struct Keeper {
     /// Each memory as it was last written, as a sum of its bytes, or how much was written to a card.
     memories: BTreeMap<String, u64>,
     run: Run,
+    run_file: PathBuf,
     written_run: Run,
     /// Files of the serial ports, and how much of them is written.
     logs: BTreeMap<String, (PathBuf, u64)>,
@@ -49,7 +50,7 @@ fn sum(bytes: &[u8]) -> u64 {
 impl Keeper {
     pub fn new(project: Project, lock: Lock) -> Self {
         let run = Run { when: project::now(), ..Run::default() };
-        let (now, state) = (Instant::now(), String::new());
+        let (now, state, run_file) = (Instant::now(), String::new(), project.run_file(&run.when));
         Self {
             project,
             _lock: lock,
@@ -57,6 +58,7 @@ impl Keeper {
             state,
             memories: BTreeMap::new(),
             run,
+            run_file,
             written_run: Run::default(),
             logs: BTreeMap::new(),
             looked: now,
@@ -274,7 +276,7 @@ impl World {
         if run != keeper.written_run
             && let Ok(text) = toml::to_string(&run)
         {
-            keeper.disk.write(keeper.project.run_file(&run.when), text.into_bytes());
+            keeper.disk.write(keeper.run_file.clone(), text.into_bytes());
             keeper.written_run = run;
         }
     }
