@@ -264,8 +264,8 @@ impl Sources {
     }
 
     // ---- one edge at a time --------------------------------------------------------------------------------
-    /// The same with the other evaluator. Also returns how many edges there were.
-    pub fn run_events(&mut self, engine: &mut Engine, until: Ns) -> (Ns, u64) {
+    /// The same with the other evaluator, but no more than `most` edges. Also returns how many there were.
+    pub fn run_events(&mut self, engine: &mut Engine, until: Ns, most: u64) -> (Ns, u64) {
         let mut edges = 0;
         loop {
             let next = self.list.iter().filter_map(|source| source.walker.map(|walker| walker.next)).min();
@@ -297,7 +297,7 @@ impl Sources {
             }
             engine.tick(&self.batch);
             edges += 1;
-            if engine.has_changed() {
+            if engine.has_changed() || edges >= most {
                 self.past = self.past.max(time);
                 return (time, edges);
             }

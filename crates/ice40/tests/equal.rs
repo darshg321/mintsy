@@ -147,7 +147,7 @@ fn compare(circuit: &Circuit, inputs: &[Signal], watched: &[Signal], random: &mu
             }
             while b < end && events.watched_words() == before {
                 events.take_changed();
-                (b, _) = theirs.run_events(&mut events, end);
+                (b, _) = theirs.run_events(&mut events, end, u64::MAX);
             }
             check(&waves, &events, &|| format!("from {now} to {a} or {b} ns"))?;
             if a != b {

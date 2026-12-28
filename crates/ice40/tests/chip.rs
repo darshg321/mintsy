@@ -169,6 +169,19 @@ fn pads_do_what_the_verilog_says() {
     rig.run(100);
     assert_eq!(rig.level("9"), Level::Low);
 
+    // two outputs against each other leave a voltage that is neither low nor high; the input chooses all the same
+    for (volts, shows) in [(1.0, Level::High), (1.8, Level::Low), (1.0, Level::High), (3.3, Level::Low)] {
+        let hand = rig.hand("6");
+        rig.board.drive(hand, volts, 20.0);
+        rig.run(100);
+        // it has to pass through a real level in between, because the board tells only about changes
+        assert_eq!(rig.level("9"), shows, "{volts} V, Y = !A");
+        rig.drive("6", volts < 1.4);
+        rig.run(100);
+    }
+    rig.drive("6", true);
+    rig.run(100);
+
     // open drain with the pull-up of the pad
     assert_eq!((rig.level("11"), rig.level("12")), (Level::High, Level::High));
     rig.drive("11", false);
