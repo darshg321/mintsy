@@ -31,21 +31,25 @@ fn chips_become_serial_ports() {
     run(&mut computer, &mut fabric, 300);
     assert!(!computer.is_busy());
     let expected = [
-        ("U7 channel A", "/dev/ttyUSB0", true),
-        ("U6 channel A", "/dev/ttyUSB1", true),
-        ("U6 channel B", "/dev/ttyUSB2", true),
+        ("U6 channel A", "/dev/ttyUSB0", true),
+        ("U6 channel B", "/dev/ttyUSB1", true),
+        ("U7", "/dev/ttyUSB2", true),
         ("U8", "/dev/ttyACM0", true),
     ];
     assert_eq!(paths(&computer), expected);
     let names: Vec<_> =
-        computer.devices().map(|(part, device)| (part, device.vendor, device.product, device.name.clone())).collect();
+        computer.devices().map(|(_, part, device)| (part, device.vendor, device.product, device.name.clone())).collect();
     assert_eq!(
         names,
-        [("U6", 0x0403, 0x6010, "Dual RS232-HS".to_owned()), ("U8", 0x0483, 0x5740, "Virtual COM Port".to_owned()),]
+        [
+            ("U6", 0x0403, 0x6010, "Dual RS232-HS".to_owned()),
+            ("U7", 0x10C4, 0xEA60, "CP2102 USB to UART Bridge Controller".to_owned()),
+            ("U8", 0x0483, 0x5740, "Virtual COM Port".to_owned()),
+        ]
     );
     // data goes round: over the wire on channel B, through the bridge, and in capitals from the microcontroller
     let text = b"The quick brown fox jumps over the lazy dog, 0123456789, more than one packet of 64".to_vec();
-    for (index, capitals) in [(0, false), (2, false), (3, true)] {
+    for (index, capitals) in [(1, false), (2, false), (3, true)] {
         let port = computer.port(index).expect("port");
         port.settings = Settings { baud: 115_200, ..Settings::default() };
         port.send(&text);

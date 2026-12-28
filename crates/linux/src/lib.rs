@@ -1,0 +1,72 @@
+//! The few system calls of Linux that `boardsim exec` needs and the standard library does not have.
+//!
+//! This is the only crate with `unsafe` in it, for want of another way to call the kernel. It holds no simulator logic:
+//! each function is one call, or a short row of them, behind a safe interface.
+#![cfg(target_os = "linux")]
+#![cfg_attr(test, allow(clippy::unwrap_used))]
+mod gate;
+mod jail;
+mod terminal;
+mod trap;
+mod watch;
+
+pub use gate::Gate;
+pub use jail::Jail;
+pub use terminal::Terminal;
+pub use trap::{Answer, Call, Listener};
+pub use watch::{Seen, Watch};
+
+/// Error numbers a device answers with.
+pub mod error {
+    pub use libc::{EAGAIN, EBUSY, EFAULT, EINVAL, EIO, ENODATA, ENODEV, ENOENT, ENOTTY, EPIPE, ESHUTDOWN, ESRCH, ETIMEDOUT};
+}
+/// System calls that a `Jail` can stop at, by number.
+pub mod call {
+    pub use libc::{SYS_clock_nanosleep as CLOCK_NANOSLEEP, SYS_ioctl as IOCTL, SYS_nanosleep as NANOSLEEP};
+}
+
+use std::io;
+use std::os::fd::AsRawFd;
+use std::time::Duration;
+
+/// The result of a system call that returns -1 for an error.
+fn check(result: libc::c_int) -> io::Result<libc::c_int> {
+    if result < 0 { Err(io::Error::last_os_error()) } else { Ok(result) }
+}
+
+/// Time of one of the kernel's clocks in nanoseconds, `None` for one that does not exist.
+pub fn clock(id: i32) -> Option<u64> {
+    let mut time = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `time` is valid for writing; an unknown clock is an error.
+    check(unsafe { libc::clock_gettime(id, &raw mut time) }).ok()?;
+    Some(time.tv_sec as u64 * 1_000_000_000 + time.tv_nsec as u64)
+}
+
+/// Waits until one of these files has something to read or was closed, but not longer than this.
+pub fn wait_for_data<'a, F: AsRawFd + 'a>(files: impl Iterator<Item = &'a F>, time: Duration) {
+    let poll = |file: &F| libc::pollfd { fd: file.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    let mut polls: Vec<libc::pollfd> = files.map(poll).collect();
+    // rounded up, or a short time would be none at all
+    let time = time.as_micros().div_ceil(1000).min(60_000) as libc::c_int;
+    // SAFETY: as many `pollfd`s as the call is told, valid for reading and writing.
+    unsafe { libc::poll(polls.as_mut_ptr(), polls.len() as libc::nfds_t, time) };
+}
+
+/// While this lives, Ctrl-C and Ctrl-\ are left to the program that runs in the same terminal.
+#[derive(Debug)]
+pub struct Interrupts([(libc::c_int, libc::sighandler_t); 2]);
+
+impl Interrupts {
+    pub fn ignore() -> Self {
+        // SAFETY: ignoring a signal installs no handler.
+        Self([libc::SIGINT, libc::SIGQUIT].map(|signal| (signal, unsafe { libc::signal(signal, libc::SIG_IGN) })))
+    }
+}
+impl Drop for Interrupts {
+    fn drop(&mut self) {
+        for (signal, handler) in self.0 {
+            // SAFETY: this is what was there before.
+            unsafe { libc::signal(signal, handler) };
+        }
+    }
+}

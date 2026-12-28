@@ -204,7 +204,7 @@ impl Core {
         for index in self.solver.net_edges.range(net) {
             let index = self.solver.net_edges.at(index) as usize;
             let edge = &self.solver.edges[index];
-            if edge.part == self.pins[source.0 as usize].part {
+            if edge.feed || edge.part == self.pins[source.0 as usize].part {
                 continue;
             }
             let (out, far) =

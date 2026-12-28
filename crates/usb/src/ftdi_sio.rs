@@ -72,15 +72,31 @@ impl FtdiSio {
         if self.channels.len() == 1 { String::new() } else { format!(" channel {}", char::from(b'A' + index as u8)) }
     }
 
+    /// A request of its own is on its way.
+    pub fn is_asking(&self) -> bool {
+        self.channels.iter().any(|channel| !channel.requests.is_empty())
+    }
+    /// The port of an interface.
+    pub fn port_of(&self, interface: u8) -> Option<usize> {
+        Some(usize::from(interface)).filter(|index| *index < self.channels.len())
+    }
+    /// Somebody else has used the channel: nothing is known about it any more.
+    pub fn forget(&mut self, index: usize) {
+        if let Some(channel) = self.channels.get_mut(index) {
+            (channel.settings, channel.requests) = (None, VecDeque::new());
+        }
+    }
+
     pub fn poll(&mut self, device: &mut dyn UsbFunction, index: usize, port: &mut Port) {
         let (high_speed, several) = (matches!(self.release, 0x0700..=0x09FF), self.channels.len() > 1);
         let Some(channel) = self.channels.get_mut(index) else { return };
         let number = index as u8;
-        if !port.open {
-            channel.settings = None;
-            return;
+        if port.open {
+            channel.plan(port.settings, high_speed);
+        } else if channel.settings.take().is_some() {
+            // the program closed the port: DTR and RTS go away
+            channel.requests.push_back((MODEM_CONTROL, 0x0300, 0));
         }
-        channel.plan(port.settings, high_speed);
         while let Some((request, value, high)) = channel.requests.front().copied() {
             let [a, b] = value.to_le_bytes();
             // The port goes into the low half of the index. The one speed request of a chip with one channel at full
@@ -91,6 +107,10 @@ impl FtdiSio {
             }
             channel.requests.pop_front();
         }
+        if !port.open {
+            return;
+        }
+        port.settled = true;
         while let Some(packets) = device.bulk_in(0x81 + 2 * number, READ) {
             for packet in packets.chunks(channel.packet) {
                 if let [modem, _, data @ ..] = packet {

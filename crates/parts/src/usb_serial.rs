@@ -1,17 +1,24 @@
-//! USB to serial converters of which only the serial side is simulated: the computer has a serial port for each UART,
-//! and how it talks to the chip over USB stays out of it. FTDI chips have their real USB side, see `ftdi`.
+//! USB to serial converters. Those whose entry names a `protocol` are the real USB device for the computer and its
+//! drivers (`protocol`); of the others only the serial side is simulated, and the computer has a serial port all the same.
+//! FTDI chips can do more, see `ftdi`.
 //!
 //! What a terminal program would do can also be done with settings: `baud_a`, `send_a`, `rts_a`, `dtr_a`, and the same
 //! with `_b`.
+mod protocol;
+
 use crate::uart::Transmitter;
 use crate::usb_front::{UsbFront, wired};
-use board::{Ctx, Level, Line, Ns, Part, PartSpec, PinId, SerialByte, SerialPort};
+use board::{Control, Ctx, Level, Line, Ns, Part, PartSpec, PinId, SerialByte, SerialPort, UsbFunction};
+use library::Figures;
+use protocol::{Order, Protocol};
 use serde_json::{Map, Value, json};
 
 /// From the pull-up on D+ to a working serial port. A computer takes a moment to enumerate a device.
 const ENUMERATION: Ns = 100_000_000;
 const ENUMERATED: u32 = 100;
 const KEPT_CHARACTERS: usize = 1 << 16;
+/// Buffers of the chip in characters, to the board and to the computer: CP2102 datasheet, features. Others are alike.
+const BUFFERS: [usize; 2] = [640, 576];
 
 struct Channel {
     /// "U6 channel B"
@@ -22,6 +29,7 @@ struct Channel {
     /// RTS# and DTR#: low when the terminal program sets them.
     handshake: [Option<PinId>; 2],
     set: [bool; 2],
+    sends_break: bool,
     sender: Transmitter,
     received: Vec<u8>,
     /// The computer has a serial port.
@@ -35,11 +43,31 @@ pub(crate) struct UsbSerial {
     front: UsbFront,
     channels: Vec<Channel>,
     ready: bool,
+    protocol: Option<Protocol>,
+    /// D+ reaches a computer.
+    linked: bool,
+    /// A driver on the computer uses the USB side: it takes what it asks for, and the chip keeps only what it can.
+    open: bool,
+    /// CTS, DSR, RI and DCD as pins and whether they are active, and as the computer last heard.
+    modem_pins: [Option<PinId>; 4],
+    modem: [bool; 4],
+    told: Option<[bool; 4]>,
 }
 
 impl UsbSerial {
     pub fn new(spec: &PartSpec) -> Self {
-        Self { front: UsbFront::new(spec), channels: Vec::new(), ready: false }
+        let protocol = Protocol::new(&Figures::of(&spec.model, &spec.params));
+        Self {
+            front: UsbFront::new(spec),
+            channels: Vec::new(),
+            ready: false,
+            protocol,
+            linked: false,
+            open: false,
+            modem_pins: [None; 4],
+            modem: [false; 4],
+            told: None,
+        }
     }
 
     fn set_ready(&mut self, ctx: &mut Ctx, ready: bool) {
@@ -51,7 +79,11 @@ impl UsbSerial {
     }
     fn follow_host(&mut self, ctx: &mut Ctx) {
         ctx.cancel(ENUMERATED);
-        match (self.front.sees_host(ctx), self.ready) {
+        self.linked = self.front.sees_host(ctx);
+        if !self.linked {
+            (self.open, self.told) = (false, None);
+        }
+        match (self.linked, self.ready) {
             (true, false) => ctx.after(ENUMERATION, ENUMERATED),
             (false, true) => self.set_ready(ctx, false),
             _ => {}
@@ -64,7 +96,7 @@ impl UsbSerial {
         }
         for channel in &self.channels {
             let [rts, dtr] = channel.handshake;
-            for (pin, high) in [(channel.transmit, true), (rts, !channel.set[0]), (dtr, !channel.set[1])] {
+            for (pin, high) in [(channel.transmit, !channel.sends_break), (rts, !channel.set[0]), (dtr, !channel.set[1])] {
                 match pin {
                     Some(pin) if self.ready => ctx.drive_logic(pin, high),
                     // pins that the computer has not set up yet are inputs
@@ -73,6 +105,75 @@ impl UsbSerial {
                 }
             }
         }
+    }
+}
+
+impl UsbSerial {
+    /// What the driver on the computer asked for, now that the board is at hand.
+    fn obey(&mut self, ctx: &mut Ctx) {
+        let (Some(protocol), Some(channel)) = (&mut self.protocol, self.channels.first_mut()) else { return };
+        if protocol.orders.is_empty() {
+            return;
+        }
+        let mut opened = false;
+        for order in std::mem::take(&mut protocol.orders) {
+            match order {
+                Order::Open(on) => {
+                    (self.open, opened) = (on, on);
+                    channel.received.clear();
+                    channel.sends_break = false;
+                }
+                Order::Baud(baud) => channel.set_baud(ctx, baud),
+                Order::Rts(on) => channel.set[0] = on,
+                Order::Dtr(on) => channel.set[1] = on,
+                Order::Break(on) => channel.sends_break = on,
+                Order::PurgeToBoard => {
+                    channel.to_send.clear();
+                    let baud = channel.sender.baud;
+                    channel.sender.reset(ctx, baud);
+                }
+                Order::PurgeToComputer => channel.received.clear(),
+            }
+        }
+        if opened && !self.ready {
+            ctx.cancel(ENUMERATED);
+            self.set_ready(ctx, true);
+        }
+        self.drive_all(ctx);
+    }
+}
+
+impl UsbFunction for UsbSerial {
+    fn attached(&self) -> bool {
+        self.linked
+    }
+    fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
+        let (Some(protocol), Some(channel)) = (&mut self.protocol, self.channels.first()) else { return Control::Stall };
+        let queued = [channel.received.len(), channel.to_send.len() + channel.sender.queued()];
+        protocol.control(setup, data, self.modem, queued)
+    }
+    fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize {
+        let (Some(protocol), Some(channel)) = (&self.protocol, self.channels.first_mut()) else { return 0 };
+        // a request sent before it comes first
+        if endpoint != protocol.output || !self.open || !protocol.orders.is_empty() {
+            return 0;
+        }
+        let room = BUFFERS[0].saturating_sub(channel.to_send.len() + channel.sender.queued());
+        let taken = if data.len() <= room { data.len() } else { room - room % protocol.packet };
+        channel.to_send.extend(&data[..taken]);
+        taken
+    }
+    fn bulk_in(&mut self, endpoint: u8, limit: usize) -> Option<Vec<u8>> {
+        let (Some(protocol), Some(channel)) = (&self.protocol, self.channels.first_mut()) else { return None };
+        if endpoint == protocol.status {
+            let news = self.linked && self.told.replace(self.modem) != Some(self.modem);
+            return news.then(|| protocol.status_message(self.modem));
+        }
+        if endpoint != protocol.input || !self.open || channel.received.is_empty() {
+            return None;
+        }
+        let count = channel.received.len().min(limit).min(protocol.packet);
+        Some(channel.received.drain(..count).collect())
     }
 }
 
@@ -108,6 +209,8 @@ impl SerialPort for Channel {
 impl Part for UsbSerial {
     fn start(&mut self, ctx: &mut Ctx) {
         self.front.start(ctx);
+        self.modem_pins = ["CTS_A", "DSR_A", "RI_A", "DCD_A"].map(|role| wired(ctx, role));
+        self.front.start_pins(ctx, self.modem_pins.into_iter().flatten());
         for (index, letter) in ['A', 'B'].into_iter().enumerate() {
             let [transmit, receive, rts, dtr] = ["TXD", "RXD", "RTS", "DTR"].map(|role| wired(ctx, &format!("{role}_{letter}")));
             if transmit.is_none() && receive.is_none() {
@@ -123,6 +226,7 @@ impl Part for UsbSerial {
                 transmit,
                 handshake: [rts, dtr],
                 set: [false; 2],
+                sends_break: false,
                 sender,
                 received: Vec::new(),
                 ready: false,
@@ -145,7 +249,7 @@ impl Part for UsbSerial {
     fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
         self.front.on_power(ctx, on);
         if !on {
-            self.ready = false;
+            (self.ready, self.linked, self.open, self.told) = (false, false, false, None);
             for channel in &mut self.channels {
                 channel.ready = false;
                 let baud = channel.sender.baud;
@@ -154,6 +258,7 @@ impl Part for UsbSerial {
             ctx.cancel(ENUMERATED);
             return;
         }
+        self.modem = self.modem_pins.map(|pin| pin.is_some_and(|pin| ctx.level(pin) == Level::Low));
         for channel in &self.channels {
             if let Some(pin) = channel.receive {
                 ctx.listen(pin, channel.sender.baud, false);
@@ -164,12 +269,14 @@ impl Part for UsbSerial {
         self.follow_host(ctx);
     }
 
-    fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, _level: Level) {
+    fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
         if self.front.is_reset(pin) {
             self.front.update(ctx);
             self.follow_host(ctx);
         } else if self.front.is_data(pin) {
             self.follow_host(ctx);
+        } else if let Some(line) = self.modem_pins.iter().position(|own| *own == Some(pin)) {
+            self.modem[line] = level == Level::Low;
         }
     }
 
@@ -184,6 +291,9 @@ impl Part for UsbSerial {
 
     fn on_serial(&mut self, _ctx: &mut Ctx, pin: PinId, byte: SerialByte) {
         if let Some(channel) = self.channels.iter_mut().find(|channel| channel.receive == Some(pin) && channel.ready) {
+            if self.open && channel.received.len() >= BUFFERS[1] {
+                return; // the computer does not keep up, and the character is lost
+            }
             if channel.received.len() >= KEPT_CHARACTERS {
                 channel.received.drain(..KEPT_CHARACTERS / 2);
             }
@@ -194,7 +304,11 @@ impl Part for UsbSerial {
     fn serial(&mut self, index: usize) -> Option<&mut dyn SerialPort> {
         self.channels.get_mut(index).map(|channel| channel as &mut dyn SerialPort)
     }
+    fn usb(&mut self) -> Option<&mut dyn UsbFunction> {
+        self.protocol.is_some().then_some(self)
+    }
     fn on_usb(&mut self, ctx: &mut Ctx) {
+        self.obey(ctx);
         let mut lines_moved = false;
         for channel in &mut self.channels {
             if let Some(line) = channel.wanted.take() {
@@ -222,7 +336,7 @@ impl Part for UsbSerial {
         let ports: Map<String, Value> = self.channels.iter().map(port).collect();
         json!({
             "regulator": self.front.regulates(), "attached": self.front.attached, "ready": self.ready, "ports": ports,
-            "leaves_out": "USB traffic, the configuration memory, CTS and the other inputs",
+            "leaves_out": "parity, the configuration memory and GPIO pins",
         })
     }
 

@@ -9,7 +9,7 @@ use crate::state::{Command, Core, Net, PartInfo, Pin, PinInfo, level_at};
 use crate::trace::TraceEvent;
 use crate::{
     BoardSpec, Finding, Level, NetId, Ns, PartId, PartSpec, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound,
-    UsbFunction, Wave,
+    Story, Topic, UsbFunction, Wave,
 };
 use serde_json::{Value, json};
 use std::collections::HashMap;
@@ -212,7 +212,7 @@ impl Fabric {
                 match part.model.as_str() {
                     "Resistor" | "Ferrite" => {
                         let ohms = part.param_f64("ohms", 0.0).max(0.01);
-                        core.solver.edges.push(Edge { a, b, siemens: 1.0 / ohms, emf: 0.0, part: id, switched: false });
+                        core.solver.edges.push(Edge::new(a, b, 1.0 / ohms, id));
                         if ohms <= SERIES_OHMS {
                             core.joins.push(Join { a, b, part: id, video_only: false });
                         }
@@ -545,8 +545,15 @@ impl Fabric {
         let part = self.part(reference)?.0 as usize;
         self.parts[part].as_mut()?.contents()
     }
-    pub fn report(&mut self, severity: Severity, code: &'static str, refs: &[&str], message: impl FnOnce() -> String) {
-        self.core.report(severity, code, refs, message);
+    /// See `Ctx::report`.
+    pub fn report<S: Into<Story>>(
+        &mut self,
+        severity: Severity,
+        topic: impl Into<Topic>,
+        refs: &[&str],
+        story: impl FnOnce() -> S,
+    ) {
+        self.core.report(severity, topic, refs, story);
     }
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings
