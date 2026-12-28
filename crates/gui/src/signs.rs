@@ -367,29 +367,61 @@ fn feed(scene: &Scene, plug: &str) -> Option<String> {
     (high > low).then(|| volts(Some(((high - low) * 10.0).round() / 10.0)).replace("0 V", " V"))
 }
 
-/// The place of a display that the drawing shows. A part that is little more than its pins has none, and stands beside the board.
+/// The place of a display that the drawing shows: the largest piece of what its footprint draws that has no pads, because a
+/// display does not cover its own pins. A chip with pins all around has none, and what it shows stands beside the board.
 fn own_place(scene: &Scene, name: &str) -> Option<[f32; 4]> {
     let picture = &scene.board.picture;
     let part = &picture.parts[picture.find(name)?];
     let screen = &scene.now.screens[name];
-    let (width, height) = if screen.width == 0 { (16.0, 10.0) } else { (screen.width as f32, screen.height as f32) };
-    let fits = |[left, top, right, bottom]: [f32; 4]| {
-        let (w, h) = (right - left, bottom - top);
+    let shape = if screen.width == 0 { (16.0, 10.0) } else { (screen.width as f32, screen.height as f32) };
+    let pads = part.pads.iter().map(|pad| pad.bounds).fold(crate::shape::NOWHERE, crate::shape::joined);
+    free_place(part.reach, pads, [picture.width, picture.height], shape)
+}
+/// `reach` and `pads` as left, top, right and bottom. Where the part hangs over the edge of the board, it covers nothing there.
+fn free_place(reach: [f32; 4], pads: [f32; 4], [wide, tall]: [f32; 2], (width, height): (f32, f32)) -> Option<[f32; 4]> {
+    let size = |[a, b, c, d]: [f32; 4]| ((c - a).max(0.0), (d - b).max(0.0));
+    // of the picture that fits in
+    let shown = |place: [f32; 4]| {
+        let (w, h) = size(place);
         let scale = (w / width).min(h / height);
-        w.min(h) > 5.0 && width * height * scale * scale > 0.35 * w * h
+        width * height * scale * scale
     };
-    if fits(part.bounds) {
-        return Some(part.bounds);
+    let [left, top, right, bottom] = reach;
+    let around = |[a, b, c, d]: [f32; 4]| {
+        [
+            [left.max(c), top, right, bottom],
+            [left, top, right.min(a), bottom],
+            [left, top.max(d), right, bottom],
+            [left, top, right, bottom.min(b)],
+        ]
+    };
+    let (w, h) = size(reach);
+    let best = |pieces: [[f32; 4]; 4]| {
+        let piece = pieces.into_iter().max_by(|a, b| shown(*a).total_cmp(&shown(*b)))?;
+        let (free_w, free_h) = size(piece);
+        (free_w.min(free_h) > 5.0 && free_w * free_h > 0.5 * w * h && shown(piece) > 0.35 * free_w * free_h).then_some(piece)
+    };
+    best(around([0.0, 0.0, wide, tall])).or_else(|| best(around(pads)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_display_has_a_place_and_a_chip_has_none() {
+        let board = [40.0, 90.0];
+        // four pins at the edge of the board, and the display over the edge
+        let hanging = free_place([38.0, 70.0, 66.0, 80.0], [38.5, 71.0, 39.5, 79.0], board, (128.0, 64.0));
+        assert_eq!(hanging, Some([40.0, 70.0, 66.0, 80.0]));
+        // one on the board, with its contacts at one side
+        assert_eq!(
+            free_place([5.0, 5.0, 35.0, 25.0], [10.0, 23.0, 30.0, 25.0], board, (320.0, 200.0)),
+            Some([5.0, 5.0, 35.0, 23.0])
+        );
+        // a chip that puts text into a video picture
+        assert_eq!(free_place([5.0, 5.0, 11.4, 14.7], [5.0, 5.0, 11.4, 14.7], board, (720.0, 480.0)), None);
+        // a plug
+        assert_eq!(free_place([5.0, 5.0, 14.0, 30.0], [5.0, 8.0, 14.0, 27.0], board, (640.0, 480.0)), None);
     }
-    // where it hangs over the edge of the board, the part of it that covers nothing there
-    let [left, top, right, bottom] = part.reach;
-    let beside = [
-        [left.max(picture.width), top, right, bottom],
-        [left, top, right.min(0.0), bottom],
-        [left, top.max(picture.height), right, bottom],
-        [left, top, right, bottom.min(0.0)],
-    ];
-    let size = |[a, b, c, d]: &[f32; 4]| (c - a).max(0.0) * (d - b).max(0.0);
-    let largest = beside.into_iter().max_by(|a, b| size(a).total_cmp(&size(b)))?;
-    (size(&largest) > 0.5 * size(&part.reach) && fits(largest)).then_some(largest)
 }

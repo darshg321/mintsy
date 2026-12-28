@@ -6,6 +6,7 @@ mod events;
 mod files;
 mod http;
 mod mcp;
+mod open;
 mod page;
 mod serial_socket;
 #[cfg(test)]
@@ -13,8 +14,8 @@ mod tests;
 
 use control::commands::find;
 use control::{Args, Desk, Keep, text};
-use serde_json::{Map, Value};
-use std::path::{Path, PathBuf};
+use serde_json::{Map, Value, json};
+use std::io::{IsTerminal, Write};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -39,12 +40,12 @@ fn main() -> ExitCode {
 fn run(words: Vec<String>) -> Result<ExitCode, String> {
     let first = words.first().map_or("", String::as_str);
     match first {
-        "" if has_display() && app().is_some() => return open(&[]),
+        "" if open::is_possible() => return open::app(&[]),
         "" | "help" | "--help" | "-h" if words.len() < 2 => {
             print!("{}", cli::overview());
             return Ok(ExitCode::SUCCESS);
         }
-        "open" => return open(&words[1..]),
+        "open" => return open::app(&words[1..]),
         "--version" => {
             println!("boardsim {}", env!("CARGO_PKG_VERSION"));
             return Ok(ExitCode::SUCCESS);
@@ -86,6 +87,9 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
         return Ok(ExitCode::SUCCESS);
     }
     let given = cli::arguments(command, rest)?;
+    if command.name == "exec" && !given.contains_key("board") {
+        return exec_here(options.on.as_deref(), options.json, given);
+    }
     if command.name == "exec" && !options.json {
         let args = Args::new(command.name, command.args, given)?;
         return Ok(ExitCode::from(control::commands::exec::attended(&args)? as u8));
@@ -105,26 +109,64 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
     Ok(ExitCode::from(u8::from(result["good"] == false)))
 }
 
-fn has_display() -> bool {
-    ["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|name| std::env::var_os(name).is_some_and(|display| !display.is_empty()))
-}
-/// The app is a program of its own, so that this one stays small: beside it, or wherever programs are.
-fn app() -> Option<PathBuf> {
-    let beside = std::env::current_exe().ok().and_then(|own| own.parent().map(Path::to_path_buf));
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    beside.into_iter().chain(std::env::split_paths(&path)).map(|folder| folder.join("boardsim-gui")).find(|app| app.is_file())
-}
-/// `boardsim open BOARD`: the app takes the place of this program.
-fn open(words: &[String]) -> Result<ExitCode, String> {
-    if words.len() > 1 || words.first().is_some_and(|word| word.starts_with('-')) {
-        return Err("open takes one board: a folder, a file of a KiCad project or a board.toml".into());
+/// `boardsim exec -- PROGRAM`: with the running board. The program is started by the process that has the board, but it shall find
+/// everything as if it was started here.
+fn exec_here(on: Option<&str>, json: bool, mut given: Map<String, Value>) -> Result<ExitCode, String> {
+    let program = std::env::current_exe().map_err(|error| error.to_string())?;
+    let desk = Desk::new(Keep::Apart(program.clone()), None);
+    if let Some(name) = on {
+        desk.choose(name);
     }
-    if !has_display() {
-        return Err("there is no display here; `boardsim run BOARD` shows the board as a page".into());
+    let folder = std::env::current_dir().map_err(|error| format!("this folder: {error}"))?;
+    let environment: Map<String, Value> = std::env::vars_os()
+        .filter_map(|(name, value)| Some((name.into_string().ok()?, json!(value.into_string().ok()?))))
+        .collect();
+    let mut from = json!({ "folder": folder, "environment": environment });
+    let in_background = given.get("background") == Some(&Value::Bool(true));
+    // without a terminal the output takes the way of the commands, because not every pipe can be opened by another process
+    let has_terminal = !json && !in_background && std::io::stdin().is_terminal() && std::io::stdout().is_terminal();
+    let relays = !json && !in_background && !has_terminal;
+    if has_terminal {
+        from["terminal"] = json!(std::process::id());
     }
-    let app = app().ok_or("the app boardsim-gui is not beside this program; build it with `cargo build --release -p gui`")?;
-    let error = std::os::unix::process::CommandExt::exec(std::process::Command::new(&app).args(words));
-    Err(format!("{} does not start: {error}", app.display()))
+    if relays {
+        given.insert("background".into(), json!(true));
+    }
+    given.insert("from".into(), from);
+    let end = linux::catch_end();
+    let interrupter = desk.clone();
+    // Ctrl-C reaches this process and not the program, which then decides itself what to do
+    std::thread::spawn(move || {
+        while !end.load(Ordering::Relaxed) {
+            std::thread::sleep(LOOK);
+        }
+        let _ = interrupter.call("exec stop", Map::new());
+    });
+    let mut result = desk.call("exec", given)?;
+    if relays {
+        relay(&desk, &mut result)?;
+    }
+    if json {
+        println!("{result:#}");
+    } else if in_background {
+        print!("{}", text::render(&result));
+    }
+    if let Some(why) = result["ended"].as_str() {
+        return Err(why.to_owned());
+    }
+    Ok(ExitCode::from(result["exit_code"].as_i64().unwrap_or(0) as u8))
+}
+
+/// Prints what a program in the background says, until it has ended.
+fn relay(desk: &Arc<Desk>, result: &mut Value) -> Result<(), String> {
+    loop {
+        print!("{}", result["output"].as_str().unwrap_or_default());
+        let _ = std::io::stdout().flush();
+        if result["running"] == false && result["more"].is_null() {
+            return Ok(());
+        }
+        *result = desk.call("exec read", Map::from_iter([("seconds".to_owned(), json!(0.2))]))?;
+    }
 }
 
 /// `boardsim page`: the page without a board, to load one there.

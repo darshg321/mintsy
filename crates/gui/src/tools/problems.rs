@@ -16,8 +16,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
         let text = dim(ui, "Nothing wrong so far.");
         ui.label(text);
     }
-    for (index, problem) in serious.iter().enumerate() {
-        to = one(ui, board, now, problem, None, app.problem == Some(index)).or(to);
+    for problem in &serious {
+        to = one(ui, board, now, problem, None, app.problem.as_ref() == Some(&problem.message)).or(to);
     }
     let notes: Vec<&Problem> =
         now.problems.iter().filter(|problem| problem.weight == Weight::Note && problem.cause.is_none()).collect();

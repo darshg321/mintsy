@@ -47,7 +47,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             let taken = |reads: &Value| {
                 vec![
                     watts(reads["watts"].as_f64().unwrap_or(0.0)),
-                    format!("{} °C", number(reads["celsius"].as_f64().unwrap_or(0.0).round())),
+                    reads["celsius"].as_f64().map_or_else(String::new, |warm| format!("{} °C", number(warm.round()))),
                 ]
             };
             parts(&mut columns[last], "Taken by", &sum["parts"], taken, &mut to);

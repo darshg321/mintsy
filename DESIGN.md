@@ -297,7 +297,16 @@ params = { hz = 8e6 }
 [plugs.ESC1]             # a plug-in module and how its wires are soldered
 model = "Esc4in1"
 wires = { GND = "J2.1", VBAT = "J2.2", M1 = "J2.3" }
+
+[set.U11]                # as the command `set` does, right after the board was switched on
+temperature_c = 31.5
 ```
+
+`[board]` may also have `extends = "other/board.toml"` (or a bare project) to start from, `faults = ["cut U2.1"]`, and
+`plugged = { USB1 = false }` for plugs that are not in at first. `boardsim save FILE` writes such a file: `extends` with the board as it was
+loaded, and everything that was plugged in, programmed, set and broken since. It never writes over a file that somebody wrote by hand.
+
+A plug may also be a base part on two wires, as a hand holds it to a header: a `Switch`, `Led`, `Resistor` or `Capacitor`.
 
 A wire end is `REF.PAD` or a net name. Faults, on the command line or in the UI, as text:
 
@@ -428,7 +437,7 @@ over, and gets what the chips on the bus sent meanwhile; `fabric.pdm_bits` does 
 converter sound is a row of voltages, `ctx.send_sound` and `on_sound`: it follows wires, series resistors up to 220k and
 coupling capacitors, and `Sound::ohms` says what resistance it met. Voltages at rest are the solver's business, so an amplifier
 input without its coupling capacitor puts direct current on the speaker. Nobody plays I2S or PDM edge by edge yet. **Displays** offer
-`Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
+`Part::screen`, and so does a chip that writes into a video picture: what somebody sees who has a screen behind it. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.
 
 The world outside reaches parts by reference: `fabric.set`, `usb`, `serial`, `screen`, `take_sound`, `contents`.
 `Machine::ports` lists every serial port of the board, `Machine::serial` and `usb` use those of processors and parts alike.
@@ -459,6 +468,11 @@ The other way would have been a libusb of our own, loaded into the program. It w
 run time; those with their own copy (esptool and other packed tools, static ones, Rust's nusb) would pass it by, and it would
 need a preloaded library for the modem lines too, `unsafe` across some sixty functions of a C interface, and a second file next to the
 binary. The interface between libusb and the kernel is smaller, and the real libusb stays part of what is tested.
+
+**Whose board.** `exec BOARD` has one of its own that ends with the program. Without BOARD the program gets the board of the running
+session (`control::guest`): `usb::exec::Guest` does its work in steps, between which the session carries out commands, so that somebody can
+press the button the program waits for. The program has the USB devices for itself until it ends; the serial ports of the session are
+silent meanwhile. On a command line it gets the terminal it was started from, and Ctrl-C.
 
 **Time in `exec`.** The board never runs faster than the clock on the wall, except while the program sleeps or has just asked
 for a USB transfer, when there is nothing to lose (`--speed 1x` turns that off). When the simulation is slower than the real

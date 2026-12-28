@@ -315,9 +315,9 @@ fn problems_are_marked_listed_and_visited() {
     let message = bench.app().now.serious().next().unwrap().message.clone();
     assert!(bench.is_there(&message), "{message}");
     bench.key(Modifiers::NONE, Key::F8);
-    let first = bench.app().now.serious().next().unwrap().clone();
-    let named = first.parts.first().or(first.nets.first()).cloned();
-    assert_eq!(bench.app().chosen.as_ref().map(|thing| thing.name().to_owned()), named);
+    let app = bench.app();
+    let first = app.now.serious().find(|problem| Some(&problem.message) == app.problem.as_ref()).unwrap();
+    assert_eq!(app.chosen.as_ref().map(|thing| thing.name()), first.parts.first().or(first.nets.first()).map(String::as_str));
     // a part that the library does not have is said to be missing
     assert!(bench.is_there("not in the library yet"));
 }
@@ -384,7 +384,8 @@ fn the_window_is_as_it_was_left() {
     let bench = Bench::empty(Shelf::at(&kept));
     let now = bench.app();
     assert_eq!((now.docks.left, now.docks.tool, now.size), (docks.left, docks.tool, size));
-    assert_eq!(now.start.recent.first().map(|(name, _)| name.as_str()), Some("demo"));
+    // with a number if other boards of that name are running
+    assert!(now.start.recent.first().is_some_and(|(name, _)| name.starts_with("demo")), "{:?}", now.start.recent);
     let _ = std::fs::remove_dir_all(kept);
 }
 

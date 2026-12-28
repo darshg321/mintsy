@@ -94,9 +94,11 @@ fn button(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Sce
     {
         let text = if keep { "Let go" } else { "Hold" };
         let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::small(), if keep { c.panel } else { c.ink });
-        let field = Rect::from_center_size(at + vec2(0.0, size * 1.35 + 16.0), galley.size() + vec2(12.0, 4.0));
-        // the way to it leads over nothing that would close it
-        let bridge = Rect::from_min_max(pos2(field.left(), at.y), field.right_bottom());
+        // right below what counts as the button: neither covers the other, and the way from one to the other has no gap
+        let edge = at.y + (reach.y / 2.0).max(size * 1.35);
+        let chip_size = galley.size() + vec2(12.0, 4.0);
+        let field = Rect::from_min_size(pos2(at.x - chip_size.x / 2.0, edge + 4.0), chip_size);
+        let bridge = Rect::from_min_max(pos2(field.left(), edge), field.right_bottom());
         let chip = ui.interact(bridge, ui.scope_id().with(("keep", part)), Sense::click());
         chip.widget_info(|| WidgetInfo::selected(Role::Button, true, keep, format!("Keep {name} down")));
         let fill = if keep {

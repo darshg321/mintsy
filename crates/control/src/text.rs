@@ -42,7 +42,7 @@ fn is_simple(value: &Value) -> bool {
     }
 }
 fn is_empty(value: &Value) -> bool {
-    value.as_array().is_some_and(Vec::is_empty) || value.as_object().is_some_and(Map::is_empty)
+    value.as_array().is_some_and(Vec::is_empty) || value.as_object().is_some_and(|map| map.values().all(is_empty))
 }
 
 fn object(map: &Map<String, Value>, indent: usize, out: &mut String) {
@@ -62,7 +62,7 @@ fn object(map: &Map<String, Value>, indent: usize, out: &mut String) {
         }
     }
     // nothing wrong is worth saying
-    for (key, _) in shown.iter().filter(|(key, value)| is_empty(value) && key.contains("findings")) {
+    for (key, _) in shown.iter().filter(|(key, value)| is_empty(value) && (key.contains("findings") || key.contains("lacks"))) {
         *out += &format!("{margin}{}  none\n", words(key));
     }
 }
@@ -162,6 +162,7 @@ mod tests {
         ];
         assert_eq!(render(&value).lines().collect::<Vec<_>>(), wanted);
         assert_eq!(render(&json!({ "findings": [] })), "findings  none\n");
+        assert_eq!(render(&json!({ "library_lacks": { "missing": [], "roughly": [] } })), "library lacks  none\n");
         // commands can be copied as they are
         let steps = json!({ "steps": [{ "why": "a rule", "command": "tee x << END\n  a\nEND" }, { "why": "a driver", "command": "modprobe y" }] });
         assert_eq!(render(&steps), "steps\n  a rule\ntee x << END\n  a\nEND\n\n  modprobe y\n  a driver\n");
