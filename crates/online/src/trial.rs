@@ -18,7 +18,9 @@ pub struct Trial {
 /// Runs the board at `path` for `ms`.
 pub fn run(path: &str, ms: u64) -> Result<Trial, String> {
     let start = Instant::now();
-    let loaded = kicad::load_board(Path::new(path), kicad::Source::Schematic, &[]).map_err(|error| format!("{error:#}"))?;
+    // with the faults that the board file names, as a session has them
+    let faults = kicad::Harness::load(Path::new(path)).map(|harness| harness.state.faults).unwrap_or_default();
+    let loaded = kicad::load_board(Path::new(path), kicad::Source::Schematic, &faults).map_err(|error| format!("{error:#}"))?;
     let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
     if let Some(copper) = circuit::lay(&loaded, machine.board()) {
         copper.wait();
