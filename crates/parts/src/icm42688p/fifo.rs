@@ -1,13 +1,15 @@
-//! The 2 KB FIFO of the ICM-42688-P, chapter 6.
+//! The FIFO of the ICM-42688-P, chapter 6. The ICM-456xx use it too: their packets look the same.
 use std::collections::VecDeque;
 
 const BYTES: usize = 2048; // 6.3
+/// 6.2: a header with the "empty" bit set.
+const EMPTY: u8 = 0xFF;
 /// Longest packet, with 20-bit data.
 const LONGEST: usize = 20;
 
 /// What `FIFO_CONFIG1` asks for (6.4). High resolution wins over the other settings.
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Layout {
+pub(crate) struct Layout {
     header: u8,
     pub accel: bool,
     pub gyro: bool,
@@ -27,13 +29,25 @@ impl Layout {
             _ => layout(0x78, true, true, true, LONGEST),
         }
     }
-    /// 6.3: one packet stays free so that reading and writing never meet.
-    fn capacity(self) -> usize {
-        (BYTES / self.size - 1) * self.size
+    /// 8 bytes for one sensor, 16 for both, 20 with high resolution, as the ICM-456xx choose them.
+    pub fn of_sensors([accel, gyro]: [bool; 2], fine: bool, timestamp: bool) -> Option<Self> {
+        let size = match (accel, gyro) {
+            _ if fine => LONGEST,
+            (true, true) => 16,
+            (false, false) => return None,
+            _ => 8,
+        };
+        let flag = |on: bool, bit: u8| u8::from(on) * bit;
+        let header = flag(accel || fine, 0x40) | flag(gyro || fine, 0x20) | flag(fine, 0x10) | flag(timestamp && size > 8, 0x08);
+        Some(Self { header, accel: accel || fine, gyro: gyro || fine, fine, size })
+    }
+    /// The header bits that say "the rate changed since the last packet", for accelerometer and gyro.
+    pub fn with_flags(self, [accel, gyro]: [bool; 2]) -> Self {
+        Self { header: self.header | u8::from(accel) << 1 | u8::from(gyro), ..self }
     }
 }
 
-pub(super) struct Packet {
+pub(crate) struct Packet {
     /// Accel, then gyro: 16 bits each, or 20 in the fine layout.
     pub axes: [i32; 6],
     /// 8 bits, or 16 in the fine layout.
@@ -73,8 +87,12 @@ impl Packet {
     }
 }
 
-#[derive(Default)]
-pub(super) struct Fifo {
+pub(crate) struct Fifo {
+    /// Room in bytes, and packets of it that stay free.
+    bytes: usize,
+    spare: usize,
+    /// What reading an empty FIFO gives.
+    empty: u8,
     packets: VecDeque<([u8; LONGEST], usize)>,
     /// Bytes stored, and how many of them have been read from the first packet.
     stored: usize,
@@ -82,7 +100,14 @@ pub(super) struct Fifo {
     pub lost: u16,
 }
 
-pub(super) enum Stored {
+impl Default for Fifo {
+    /// 6.3: one packet stays free so that reading and writing never meet.
+    fn default() -> Self {
+        Self::new(BYTES, 1, EMPTY)
+    }
+}
+
+pub(crate) enum Stored {
     Yes,
     /// Stream mode: the oldest packet made room.
     Overwrote,
@@ -91,6 +116,14 @@ pub(super) enum Stored {
 }
 
 impl Fifo {
+    pub fn new(bytes: usize, spare: usize, empty: u8) -> Self {
+        Self { bytes, spare, empty, packets: VecDeque::new(), stored: 0, taken: 0, lost: 0 }
+    }
+    /// Another depth. Drops what is in it.
+    pub fn resize(&mut self, bytes: usize) {
+        self.bytes = bytes;
+        self.clear();
+    }
     /// Bytes waiting to be read.
     pub fn len(&self) -> usize {
         self.stored - self.taken
@@ -100,7 +133,7 @@ impl Fifo {
         (self.stored, self.taken) = (0, 0);
     }
     pub fn is_full(&self, layout: Layout) -> bool {
-        self.stored + layout.size > layout.capacity()
+        self.stored + layout.size > (self.bytes / layout.size - self.spare) * layout.size
     }
     pub fn push(&mut self, packet: &Packet, layout: Layout, big_endian: bool, stop_on_full: bool) -> Stored {
         let mut result = Stored::Yes;
@@ -128,18 +161,16 @@ impl Fifo {
             self.taken = 0;
         }
     }
-    /// The next byte; 0xFF is a header with the "empty" bit set (6.2).
+    /// The byte that `read` is going to return.
     pub fn peek(&self) -> u8 {
-        self.packets.front().map_or(0xFF, |(bytes, _)| bytes[self.taken])
+        self.packets.front().map_or(self.empty, |(bytes, _)| bytes[self.taken])
     }
-    /// Takes the next byte out.
     pub fn read(&mut self) -> u8 {
-        let value = self.peek();
-        if let Some((_, size)) = self.packets.front() {
-            self.taken += 1;
-            if self.taken == *size {
-                self.drop_first();
-            }
+        let Some((bytes, size)) = self.packets.front() else { return self.empty };
+        let (value, size) = (bytes[self.taken], *size);
+        self.taken += 1;
+        if self.taken == size {
+            self.drop_first();
         }
         value
     }

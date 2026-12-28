@@ -39,8 +39,9 @@ impl Machine {
         for part in board.processors().to_vec() {
             let reference = board.part_name(part).to_owned();
             let own = programs.iter().find(|p| p.processor == reference && p.into.is_none() && p.over.is_none());
-            let model = spec.parts.get(part.0 as usize).map_or("", |part| part.model.as_str());
-            match chips::start(model, &mut board, part, own.map(|program| program.file.as_path()))? {
+            let Some(entry) = spec.parts.get(part.0 as usize) else { continue };
+            let model = &entry.model;
+            match chips::start(entry, &mut board, part, own.map(|program| program.file.as_path()))? {
                 Some(chip) => processors.push(Slot { reference, chip }),
                 None => board.report(Severity::Error, "processor-missing", &[&reference], || {
                     format!("BoardSim has no CPU for {reference} ({model}): its program does not run and its pins float")

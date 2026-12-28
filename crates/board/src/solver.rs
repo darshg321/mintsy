@@ -106,6 +106,8 @@ pub(crate) struct Solver {
     stiff: Vec<bool>,
     /// Nets without edges, except ground.
     plain: Vec<bool>,
+    /// Plain nets whose voltage matters to nobody but the logic levels of their pins.
+    signal_only: Vec<bool>,
     /// Rail voltage the signal nets were last solved with.
     published: Vec<f64>,
     /// Change of current drawn from a rail since it was last solved.
@@ -149,6 +151,7 @@ impl Solver {
             }
         }
         self.plain = (0..nets as u32).map(|net| Some(net) != ground && self.net_edges.range(net).is_empty()).collect();
+        self.signal_only = self.plain.clone();
         self.stiff = vec![false; nets];
         self.published = vec![f64::NAN; nets];
         self.pending = vec![0.0; nets];
@@ -182,8 +185,14 @@ impl Solver {
     /// The net that has moved, if it is the only one and nothing else can move because of it.
     pub fn take_single(&mut self) -> Option<u32> {
         match self.changed[..] {
-            [net] if self.dirty.is_empty() && self.plain[net as usize] => self.next_changed(),
+            [net] if self.dirty.is_empty() && self.signal_only[net as usize] => self.next_changed(),
             _ => None,
+        }
+    }
+    /// Something reacts to the voltage of this net: it always takes the long way through `Fabric::settle`.
+    pub fn watch(&mut self, net: u32) {
+        if let Some(flag) = self.signal_only.get_mut(net as usize) {
+            *flag = false;
         }
     }
     /// Give up on a board that never settles.

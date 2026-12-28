@@ -127,12 +127,14 @@ share a name.
 | Model | Pins | Params |
 |---|---|---|
 | `STM32F405` | `PA0`..`PH1`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
+| `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
 | `ICM42688P` | `VDD` `VDDIO` `GND` `CS` `SCLK` `SDI` `SDO` `INT1` `INT2` `RESV` | |
 | `BMP280` | `VDD` `VDDIO` `GND` `CSB` `SCK` `SDI` `SDO` | |
 | `W25Q128` | `VCC` `GND` `CS` `CLK` `DI` `DO` `WP` `HOLD` | |
 | `AT7456E` | `DVDD` `AVDD` `PVDD` `DGND` `AGND` `PGND` `CS` `SCLK` `SDIN` `SDOUT` `RESET` `VIN` `VOUT` `SAG` `LOS` `VSYNC` `HSYNC` `SYNC_IN` `CLKIN` `XFB` `CLKOUT` `EP` `NC` | |
 | `MAX3421E` | `VCC` `VL` `GND` `SS` `SCLK` `MOSI` `MISO` `INT` `RES` `DP` `DM` `VBCOMP` `XI` `XO` `GPIN0`.. `GPOUT0`.. `GPX` | |
-| `UsbSerial` | `VCCIO` `VCORE` `VPHY` `VPLL` `VREGIN` `VREGOUT` `GND` `DP` `DM` `OSCI` `OSCO` `REF` `RESET` `PWREN` `TXD_A` `RXD_A` `RTS_A` `DTR_A` .. `_B` | `rails`, `regulator_input`, `regulator_volts`, `crystal_hz`, `reference_ohms` |
+| `UsbSerial` (UART bridges, CP2102, CH340..) | `VCC` `VCCIO` `VREGIN` `VREGOUT` `V3` `VBUS` `GND` `DP` `DM` `OSCI` `OSCO` `RESET` `TXD_A` `RXD_A` `RTS_A` `CTS_A` `DTR_A` .. `_B` | `rails`, `usb_id`, `product`, `regulator_input`, `regulator_volts`, `crystal_hz`, `pin_volts_max` |
+| `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
 | `Ldo` | `IN` `OUT` `EN` `GND` `PG` `NC` | `volts`, `dropout`, `vin_min`, `vin_max` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min`, `vin_max`, `ratio_min` (Vin/Vout) |
 | `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
@@ -177,6 +179,29 @@ Supplies, sound, cards and USB devices. *Plug* marks a plug-in module, `[key]` a
 | `Boost` | `VIN` `SW` `VOUT` `FB` `EN` `GND` `NC`; without `VOUT` the diode at `SW` leads to the output | `vref` or `volts`, `vin_min`, `vin_stop`, `vin_max`, `out_max`, `switch_amps`, `short_amps`, `pass_through`, `pass_ohms`, `efficiency` |
 | `PowerPathCharger` | `IN` `OUT` `BAT` `GND` `TS` `CE` `EN1` `EN2` `ILIM` `ISET` `ITERM` `TMR` `TD` `SYSOFF` `PGOOD` `CHG` | figures of the BQ2407x entry |
 | `LiPo` (plug) | `POS` `NEG` `NTC` | `[level]` in percent, `[capacity_mah]`, `[speed]` (hours of battery life per hour), `[temperature_c]`, `[connected]`, `ohms`, `amps_max`, `protected` |
+
+Sensors, displays, expanders and memories on I2C and SPI (`crates/parts/src/bus_chips`, `crates/library/src/bus_chips.rs`).
+`SCL` and `SDA` are also the clock and data input of SPI on chips that have both. Their figures are those of the entries:
+
+| Model | Pins |
+|---|---|
+| `SHT4x` | `VDD` `GND` `SCL` `SDA` `EP` |
+| `SGP4x` | `VDD` `VDDH` `GND` `SCL` `SDA` `NC` |
+| `QMC6309` | `VDD` `GND` `SCL` `SDA` |
+| `TCS34xx` | `VDD` `GND` `SCL` `SDA` `INT` `NC` |
+| `ST25DVxxKC` | `VDD` `GND` `SCL` `SDA` `GPO` `V_EH` `AC0` `AC1` `EP` |
+| `ICM456xx` | `VDD` `VDDIO` `GND` `CS` `SCL` `SDA` `SDO` `INT1` `INT2` `RESV` |
+| `MCP23xxx` | `VDD` `GND` `SCL` `SDA` `SDO` `CS` `A0`..`A2` `RESET` `INTA` `INTB` `GPA0`..`GPB7`; the small ones have `GPA` and `INTA` |
+| `SSD1306` | `VDD` `GND` `SCL` `SDA` `CS` `DC` `RES` `BS0`..`BS2`, `VPANEL` (the pin VCC) `VBAT` `VCOMH` `IREF` `C1P`..; param `height` 64 or 32 |
+
+A chip there is a `Device` in `shell.rs`: it says what its registers or commands do, and the shell handles supplies, levels,
+start-up time, address pins and both buses.
+
+**Settings of sensors** have the same names on every chip: `temperature_c`, `humidity_rh`, `pressure_pa`, `altitude_m`,
+`light_lux` with `light_color` (`[red, green, blue]` shares) and `ir_uw_cm2`, `field_ut` (`[x, y, z]`) or `heading` (degrees),
+`accel_g`, `gyro_dps`, `voc_ppb`, `nox_ppb`, and `noise` (`true` or a factor on the datasheet's figure; off by default). An NFC tag
+has `phone` (`true` while one lies on the antenna), `phone_writes` (a web address), `phone_sends` (bytes for the mailbox) and
+`phone_receives`; its `describe` shows the records under `ndef`, and under `phone` what that phone sees.
 
 ## Parts library
 
@@ -332,6 +357,9 @@ processor. It lasts until the pin is driven, released or gets another clock. Lis
 phase exactly, without drift. A pin that needs every edge calls `ctx.want_edges(pin, true)` or `fabric.want_edges` and gets
 level changes while the clock runs; everybody else pays nothing. `level` of a clocked wire is its resting level unless
 somebody wants edges; `sample(pin, time)` is always right.
+
+**A part as SPI master** (an FTDI chip) sends whole bytes too: `ctx.send_spi(wires, value, hz, mode)` when the last clock of
+the byte is due; the answer comes back in `on_spi`.
 
 **Sound** (`send_sound`, `on_sound`) follows wires, series resistors and coupling capacitors like video. **Displays** offer
 `Part::screen`. **Voltages** that matter as such (a VGA DAC) are watched with `ctx.watch_volts`.

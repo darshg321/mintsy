@@ -411,6 +411,7 @@ impl Part for Bmp280 {
             ctx.limit_volts(supply, -0.3, supply_max);
         }
         self.pins = Some(pins);
+        ctx.pull(pins.csb, pins.vddio, self.sheet.csb_pull_up);
         pins.limit_signals(ctx, supply_vddio[1] + self.sheet.signal_headroom);
     }
 
@@ -434,7 +435,6 @@ impl Part for Bmp280 {
                 format!("{name} runs above its {limit:.1} V limit and may be damaged")
             });
         }
-        ctx.drive(pins.csb, volts, self.sheet.csb_pull_up);
         self.spi_only = ctx.level(pins.csb) == Level::Low;
         self.reset(ctx);
     }

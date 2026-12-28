@@ -2,7 +2,7 @@
 //!
 //! Registers live in plain arrays so a bus read is one array access. Everything derived from them (scales, ODR,
 //! interrupt pin set-up) is recomputed when a register is written, which is rare.
-mod fifo;
+pub(crate) mod fifo;
 mod interrupts;
 mod registers;
 

@@ -47,7 +47,9 @@ const FIGHTING_SIEMENS: f64 = 1.0 / 200.0;
 impl SpiLink {
     pub fn new(part: u32, pins: [PinId; 4], quad: Option<[PinId; 2]>, core: &Core) -> Self {
         let [select, clock, input, output] = pins;
-        let (clock, input, output) = (core.signal(clock), core.signal(input), core.signal(output));
+        // a chip without an output names its input twice
+        let sends = if input == output { NONE } else { core.signal(output) };
+        let (clock, input, output) = (core.signal(clock), core.signal(input), sends);
         let bits = SpiBits::new(pins, quad);
         Self { part, select, clock, input, output, pins, selected: false, clocked: 0, unheard: 0, bits }
     }
@@ -65,7 +67,9 @@ pub(crate) fn joined(a: u32, b: u32) -> bool {
 
 impl Fabric {
     // ---- SPI ---------------------------------------------------------------------------------------------
-    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad.
+    /// One SPI byte from a processor. A pin is `None` when the firmware has not routed that signal to a pad. Chips that take
+    /// whole bytes do not care when it is called between the first and the last clock. If somebody on the wires follows
+    /// single edges (`spi_by_edges`) call it when the first clock is due, because that is where the edges begin.
     pub fn spi_transfer(
         &mut self,
         sck: Option<PinId>,
@@ -125,9 +129,11 @@ impl Fabric {
                 let (ns, part) = (self.core.now, PartId(part as u32));
                 self.core.trace.push(TraceEvent::Spi { ns, part, mosi: sent, miso: received });
             }
+            // displays only listen: they have no output, see `SpiTarget::pins`
+            let silent = link.pins[3] == link.pins[2];
             if half_duplex && !talking && miso.is_some() {
                 self.core.spi_half_duplex(link, miso);
-            } else if !listening || (!talking && miso.is_some()) {
+            } else if !listening || (!talking && !silent && miso.is_some()) {
                 self.core.spi_miswired(link, [mosi, miso], [output, input]);
             }
             if !talking {
@@ -145,6 +151,8 @@ impl Fabric {
         let played = if self.core.edge_pins > 0 { self.play_spi([sck, mosi, miso], value, hz, mode) } else { None };
         match answer {
             Some((_, byte)) => byte,
+            // data in and out on one wire: the master hears itself
+            None if joined(output, input) => value,
             None => played.unwrap_or_else(|| self.core.idle_byte(miso)),
         }
     }
@@ -260,6 +268,8 @@ impl Fabric {
                 continue;
             }
             match self.i2c_active.iter_mut().find(|(bus, _)| *bus == scl) {
+                // the general call is meant for everybody
+                _ if address == 0 => self.i2c_active.push((scl, link.part)),
                 Some((_, other)) => {
                     let other = PartId(std::mem::replace(other, link.part));
                     self.core.i2c_clash(other, part, address);
@@ -281,12 +291,12 @@ impl Fabric {
     }
     pub fn i2c_write(&mut self, scl: Option<PinId>, value: u8) -> bool {
         self.trace_i2c(scl, I2cKind::Write, value);
-        let taken = self.with_i2c(scl, |target, ctx| target.write(ctx, value)).unwrap_or(false);
+        let taken = self.with_i2c(scl, |target, ctx| target.write(ctx, value), |a, b| a | b).unwrap_or(false);
         self.play_i2c_later(scl, I2cMove::Byte { value, taken });
         taken
     }
     pub fn i2c_read(&mut self, scl: Option<PinId>) -> u8 {
-        let value = self.with_i2c(scl, |target, ctx| target.read(ctx)).unwrap_or(0xFF);
+        let value = self.with_i2c(scl, |target, ctx| target.read(ctx), |a, b| a & b).unwrap_or(0xFF);
         self.trace_i2c(scl, I2cKind::Read, value);
         // whether the master takes it is only known when it goes on or stops
         self.play_i2c_later(scl, I2cMove::Byte { value, taken: true });
@@ -304,22 +314,37 @@ impl Fabric {
     }
     pub fn i2c_stop(&mut self, scl: Option<PinId>) {
         self.trace_i2c(scl, I2cKind::Stop, 0);
-        self.with_i2c(scl, |target, ctx| target.stop(ctx));
+        self.with_i2c(scl, |target, ctx| target.stop(ctx), |(), ()| ());
         self.play_i2c_later(scl, I2cMove::Stop);
         self.i2c_active.retain(|(bus, _)| Some(*bus) != scl);
     }
     fn i2c_responder(&self, scl: Option<PinId>) -> Option<u32> {
         self.i2c_active.iter().find(|(bus, _)| Some(*bus) == scl).map(|(_, part)| *part)
     }
-    fn with_i2c<R>(&mut self, scl: Option<PinId>, action: impl FnOnce(&mut dyn crate::I2cTarget, &mut Ctx) -> R) -> Option<R> {
-        let part = self.i2c_responder(scl)?;
-        if !self.core.part_info[part as usize].powered {
-            return None;
+    /// Lets the chip that was addressed act, or all of them after a general call.
+    fn with_i2c<R>(
+        &mut self,
+        scl: Option<PinId>,
+        mut action: impl FnMut(&mut dyn crate::I2cTarget, &mut Ctx) -> R,
+        both: impl Fn(R, R) -> R,
+    ) -> Option<R> {
+        let mut result = None;
+        for index in 0..self.i2c_active.len() {
+            let (bus, part) = self.i2c_active[index];
+            if Some(bus) != scl || !self.core.part_info[part as usize].powered {
+                continue;
+            }
+            let Some(target) = self.parts[part as usize].as_mut().and_then(|p| p.i2c()) else { continue };
+            let own = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
+            result = Some(match result {
+                Some(other) => both(other, own),
+                None => own,
+            });
         }
-        let target = self.parts[part as usize].as_mut()?.i2c()?;
-        let result = action(target, &mut Ctx { core: &mut self.core, part: PartId(part) });
-        self.settle();
-        Some(result)
+        if result.is_some() {
+            self.settle();
+        }
+        result
     }
     fn trace_i2c(&mut self, scl: Option<PinId>, kind: I2cKind, byte: u8) {
         if self.core.trace.on {

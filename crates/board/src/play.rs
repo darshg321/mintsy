@@ -134,44 +134,55 @@ impl Fabric {
         });
         let queue = &mut self.core.plays[index].edges;
         let end = queue.back().map(|(at, _)| *at);
-        queue.extend(edges(end.unwrap_or(0).max(self.core.now)));
+        queue.extend(edges(end.unwrap_or(0).max(self.core.at)));
         if end.is_none() {
             self.play_due(sender);
         }
     }
-    /// Makes the edges that are due and plans the next one.
+    /// Makes the edges that are due and plans the next one. More than one is due when the sender is a processor that
+    /// catches up with another; each still carries its own time.
     pub(crate) fn play_due(&mut self, sender: PinId) {
-        let Some(index) = self.core.plays.iter().position(|play| play.sender == sender) else { return };
-        let play = &mut self.core.plays[index];
-        let mut rests = None;
-        while let Some((_, rest)) = play.edges.pop_front_if(|(at, _)| *at <= self.core.now) {
-            rests = Some(rest);
-        }
-        let next = play.edges.front().map(|(at, _)| *at);
-        if let Some(rests) = rests {
+        let stamp = self.core.at;
+        while let Some(index) = self.core.plays.iter().position(|play| play.sender == sender) {
+            let play = &mut self.core.plays[index];
+            let Some((at, rests)) = play.edges.front().copied() else { break };
+            if at > self.core.now {
+                self.core.schedule(at, PLAY_TIMERS, sender.0);
+                break;
+            }
+            play.edges.pop_front();
             let drive = if rests { play.rest } else { strong(play.other) };
+            if rests && play.edges.is_empty() {
+                self.core.plays.remove(index);
+            }
+            self.core.at = at;
             self.core.solver.set_drive(sender.0 as usize, drive);
+            self.settle();
         }
-        match next {
-            Some(at) => self.core.schedule(at, PLAY_TIMERS, sender.0),
-            None if rests == Some(true) => _ = self.core.plays.remove(index),
-            None => {}
-        }
+        self.core.at = stamp;
+    }
+
+    /// Somebody on the wires of an SPI master follows single edges, see `spi_transfer`.
+    pub fn spi_by_edges(&self, sck: Option<PinId>, mosi: Option<PinId>) -> bool {
+        self.core.bits_wanted([sck, mosi])
     }
 
     // ---- SPI, at once --------------------------------------------------------------------------------------
     /// Clocks a byte over the wires bit by bit if somebody wants that, and returns what arrived at `miso`. It all happens
-    /// within the call, because the caller needs the answer; the edges are stamped with the times they belong to.
+    /// within the call, because the caller needs the answer; the edges are stamped with the times they belong to, beginning
+    /// with the time of the call. Bytes that are handed over faster than they travel follow each other without a gap.
     pub(crate) fn play_spi(&mut self, pins: [Option<PinId>; 3], value: u8, hz: u32, mode: u8) -> Option<u8> {
         let [sck, mosi, miso] = pins;
         let sck = sck.filter(|_| self.core.bits_wanted([sck, mosi]))?;
-        let start = self.core.at;
+        let (stamp, signal) = (self.core.at, self.core.signal(sck));
+        let free = self.spi_free.iter().position(|(clock, _)| *clock == signal);
+        let start = free.map_or(stamp, |index| self.spi_free.swap_remove(index).1.max(stamp));
         let time = |half: u64| start + half * 500_000_000 / u64::from(hz.max(1));
         let resting = [Some(sck), mosi].map(|pin| pin.map(|pin| (pin, self.core.solver.drives[pin.0 as usize])));
         let volts = self.core.info(sck).io_volts;
         let drive = |high: bool| strong(if high { volts } else { 0.0 });
         let (idle, late) = (mode & 2 != 0, mode & 1 != 0);
-        self.expanding = self.core.signal(sck);
+        self.expanding = signal;
         let mut answer = 0;
         for bit in 0..8 {
             if late {
@@ -192,7 +203,8 @@ impl Fabric {
             self.play_edge(time(16), pin, drive);
         }
         self.expanding = NONE;
-        self.core.at = start;
+        self.spi_free.push((signal, time(16)));
+        self.core.at = stamp;
         Some(answer)
     }
     fn play_edge(&mut self, at: Ns, pin: PinId, drive: Drive) {

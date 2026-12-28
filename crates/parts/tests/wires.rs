@@ -412,7 +412,8 @@ fn analyse(b: &mut Bench) -> String {
                 bits.push(sda);
             } else if bits.len() == 9 {
                 let byte = bits[..8].iter().fold(0, |byte, bit| byte << 1 | u8::from(*bit));
-                text += &format!("{byte:02X}{} ", if bits[8] { "n" } else { "a" });
+                text += &format!("{byte:02X}");
+                text += if bits[8] { "n " } else { "a " };
                 bits.clear();
             }
         } else if pin == data {
@@ -480,7 +481,7 @@ fn a_wiggling_master_gets_its_wiring_mistakes_explained() {
         }
         found(&b)
     };
-    assert!(with(|_| {}).is_empty());
+    assert_eq!(with(|_| {}), [""; 0]);
     let swapped = with(|pins| (pins[4].1, pins[5].1) = ("MISO", "MOSI"));
     assert!(swapped.contains(&"spi-swapped"), "{swapped:?}");
     assert_eq!(with(|pins| pins[4].1 = "OPEN"), ["spi-no-mosi"]);
@@ -499,9 +500,9 @@ fn a_wiggling_master_gets_its_wiring_mistakes_explained() {
 /// Pulls a line low or lets it go, 2.5 us each.
 fn line(b: &mut Bench, net: &str, high: bool) {
     if high {
-        b.release(net)
+        b.release(net);
     } else {
-        set(b, net, false)
+        set(b, net, false);
     }
     b.wait(2_500);
 }
@@ -536,7 +537,7 @@ fn a_wiggling_i2c_master_gets_its_wiring_mistakes_explained() {
         found(&b)
     };
     let pulls = [("R1", "SCK"), ("R2", "MOSI")];
-    assert!(with(false, &pulls).is_empty());
+    assert_eq!(with(false, &pulls), [""; 0]);
     assert_eq!(with(true, &pulls), ["i2c-swapped"]);
     assert_eq!(with(false, &pulls[..1]), ["i2c-bus-low"], "no pull-up on SDA");
     assert_eq!(with(false, &pulls[1..]), ["i2c-bus-low"], "no pull-up on SCL");

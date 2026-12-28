@@ -267,7 +267,9 @@ name = "esp32s3"
 version = "0.1.0"
 dependencies = [
  "board",
+ "parts",
  "serde_json",
+ "xtensa",
 ]
 
 [[package]]
@@ -414,6 +416,7 @@ name = "machine"
 version = "0.1.0"
 dependencies = [
  "board",
+ "esp32s3",
  "library",
  "parts",
  "serde_json",

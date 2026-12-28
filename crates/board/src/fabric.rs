@@ -66,6 +66,8 @@ pub struct Fabric {
     pub(crate) i2c_data: Vec<(PinId, PinId)>,
     /// Clock signal of the SPI byte that is being played as edges, `NONE` otherwise. The chips on it have heard the byte.
     pub(crate) expanding: u32,
+    /// Clock signals on which bytes were played as edges, and when the last one ends.
+    pub(crate) spi_free: Vec<(u32, Ns)>,
     /// Bursts on the wires, per signal, one per sending pin.
     pub(crate) waves: Vec<Vec<(PinId, Rc<Wave>)>>,
     /// Who sent the last character on each signal and when it ends.
@@ -139,6 +141,7 @@ impl Fabric {
             i2c_active: Vec::new(),
             i2c_data: Vec::new(),
             expanding: NONE,
+            spi_free: Vec::new(),
             waves: vec![Vec::new(); nets],
             talking: vec![(PinId(NONE), 0); nets],
             moved: Vec::new(),
@@ -291,6 +294,11 @@ impl Fabric {
             .flat_map(|(part, info)| info.rails.iter().flat_map(move |r| [(r.supply, part as u32), (r.ground, part as u32)]));
         let rails: Vec<_> = rails.map(|(pin, part)| (core.net(pin), part)).filter(|(net, _)| *net != NONE).collect();
         core.supplied_by = Lists::new(count, rails.iter().copied());
+        for net in 0..count as u32 {
+            if !core.electrical_on.range(net).is_empty() || !core.supplied_by.range(net).is_empty() {
+                core.solver.watch(net);
+            }
+        }
         core.set_windows();
 
         for (index, part) in self.parts.iter_mut().enumerate() {
@@ -720,6 +728,10 @@ impl Fabric {
             Command::Clock { pin, volts, clock } => self.carry_clock(pin, volts, clock),
             Command::WantEdges { pin, on } => self.set_wants_edges(pin, on),
             Command::WantBits { pin, on } => self.want_bits(pin, on),
+            Command::Spi { part, wires: [sck, mosi, miso], value, hz, mode } => {
+                let answer = self.spi_transfer(sck, mosi, miso, value, hz, mode);
+                self.call(part.0 as usize, |part, ctx| part.on_spi(ctx, answer));
+            }
             Command::Video { pin, signal } => {
                 if self.core.pin_info[pin.0 as usize].video == signal {
                     return;

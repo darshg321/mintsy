@@ -4,6 +4,7 @@ mod analog;
 pub mod at7456e;
 mod battery;
 pub mod bmp280;
+mod bus_chips;
 mod camera;
 mod compass;
 mod crsf;
@@ -13,6 +14,7 @@ mod electrical;
 mod esc;
 mod fet;
 mod font;
+mod ftdi;
 mod gps;
 pub mod icm42688p;
 mod inputs;
@@ -23,6 +25,7 @@ mod power;
 mod power_switch;
 mod regulator;
 mod uart;
+mod usb_front;
 mod usb_serial;
 pub mod w25q128;
 
@@ -37,7 +40,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "W25Q128" => w25q128::new(spec),
         "AT7456E" => at7456e::new(spec),
         "MAX3421E" => max3421e::new(spec),
-        "UsbSerial" => Box::new(usb_serial::UsbSerial::new(spec)),
+        "UsbSerial" | "Ftdi" => usb_front::new(spec),
         // passives. Resistors, ferrites, crystals and coupling capacitors are part of the fabric itself.
         "Capacitor" => match spec.param_f64("volts_max", 0.0) {
             rating if rating > 0.0 => Box::new(passive::Capacitor::new(rating)),
@@ -73,6 +76,6 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Qmc5883l" => Box::new(compass::Qmc5883l::new(spec)),
         "AnalogCamera" => Box::new(camera::AnalogCamera::new(spec)),
         "VtxTramp" => Box::new(camera::VtxTramp::new(spec)),
-        _ => return power::model(spec),
+        _ => return bus_chips::model(spec).or_else(|| power::model(spec)),
     })
 }

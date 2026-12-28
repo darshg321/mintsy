@@ -51,7 +51,7 @@ impl SpiBits {
             shift: 0,
             out: 0xFF,
             lanes: Lanes::default(),
-            data: [Some(input), Some(output), quad.map(|q| q[0]), quad.map(|q| q[1])],
+            data: [Some(input), Some(output).filter(|output| *output != input), quad.map(|q| q[0]), quad.map(|q| q[1])],
             driven: 0,
             rising: true,
             started: 0,
