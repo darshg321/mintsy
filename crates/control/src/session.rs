@@ -164,6 +164,9 @@ struct Runner {
     screens: BTreeMap<String, Arc<Screen>>,
     generation: u64,
     last_publish: Instant,
+    /// Somebody wants it to end.
+    ending: bool,
+    /// It has ended, and everything is on the disk.
     ended: bool,
 }
 
@@ -181,12 +184,13 @@ impl Runner {
             screens: BTreeMap::new(),
             generation: 0,
             last_publish: Instant::now(),
+            ending: false,
             ended: false,
         }
     }
 
     fn run(&mut self, inbox: &Receiver<Order>) {
-        while !self.ended {
+        while !self.ending {
             // somebody who waits for simulated time gets it as fast as possible, unless the board runs anyway
             let hurry = !self.running && !self.waiting.is_empty();
             // a program that has the board plugged in sets the pace itself
@@ -299,7 +303,7 @@ impl Runner {
                 }
             }
             Order::Detach { client } => self.world.terminals.detach(client),
-            Order::End => self.ended = true,
+            Order::End => self.ending = true,
         }
     }
 

@@ -221,6 +221,7 @@ fn an_agents_journey() {
 
     // tomorrow it goes on with what is plugged in, programmed and broken today
     agent.must("fault", &json!({ "fault": "value R2 100" }));
+    agent.must("run", &json!({ "seconds": 0.05 }));
     let capture = agent.must("capture", &json!({ "nets": ["/LED"], "seconds": 0.0002 }));
     assert!(Path::new(capture["file"].as_str().unwrap()).starts_with(demo.0.join("demo/recordings")), "{capture}");
     agent.must("project_view", &json!({ "set": { "zoom": 2.5 } }));
@@ -235,7 +236,7 @@ fn an_agents_journey() {
     let recordings = agent.must("recordings", &json!({}));
     let levels = recordings["recordings"].as_array().unwrap().iter().find(|own| own["kind"] == "levels").unwrap();
     let shown = agent.must("recording", &json!({ "name": levels["name"] }));
-    assert!(shown["nets"][0]["edges"].as_array().is_some_and(|edges| edges.len() > 100), "{shown}");
+    assert!(shown["nets"][0]["edge_list"].as_array().is_some_and(|edges| edges.len() > 100), "{shown}");
     agent.must("run", &json!({ "seconds": 0.05 }));
     assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "running");
     agent.must("stop", &json!({}));
@@ -396,7 +397,7 @@ fn another_computer_can_use_the_board_but_not_this_computer() {
         );
     }
     let (status, says) = ask("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001, "file": saved }));
-    assert!(status == 400 && says.contains("writes a file"), "{says}");
+    assert!(status == 400 && says.contains("writes to the disk"), "{says}");
     assert!(!made.exists() && !saved.exists());
     assert_eq!(bench.ask("POST /drop?name=1&path=board.toml", &phone, "x").0, 403);
     // everything that a hand and a meter do goes on working, and the page does not offer the rest
