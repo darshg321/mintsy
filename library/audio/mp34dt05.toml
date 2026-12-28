@@ -1,0 +1,38 @@
+name = "MP34DT05-A"
+description = "PDM microphone, port on top"
+manufacturer = "STMicroelectronics"
+parts = ["MP34DT05TR-A", "MP34DT05-A"]
+lcsc = ["C2688664"]
+status = "tested"
+leaves_out = "frequency response, distortion near the overload point, supply current; the modulator is of second order"
+model = "PdmMic"
+
+[[datasheet]]
+title = "DS12239"
+revision = "5"
+url = "https://www.st.com/resource/en/datasheet/mp34dt05-a.pdf"
+sha256 = "abd3b4903e81c5e385008dd6fa14ff734932261228d177aa31d2870cb74ed3da"
+
+[functions]
+DATA = ["DOUT"]
+LR = ["L/R"]
+
+[rules]
+supply = { value = [1.6, 3.6], source = "table 2" }
+supply_max = { value = 5.0, source = "table 5" }
+input_levels = { value = [0.35, 0.65], source = "table 2, VIOL and VIOH" }
+clock_hz = { value = [1200000, 3250000], source = "table 4, normal mode" }
+sleep_hz = { value = 230000, source = "table 4, power-down mode" }
+sensitivity_dbfs = { value = -26, source = "table 2" }
+snr_db = { value = 64, source = "table 2" }
+dc_offset = { value = 0.0, source = "not in the data sheet" }
+wake_us = { value = 10000, source = "table 2, turn-on time from the first clock edge" }
+start_us = { value = 0, source = "part of the turn-on time" }
+side_pull_down = { value = 200000, source = "8.1: L/R is connected to GND through 200k inside" }
+
+[[package]]
+footprint = ["*MP34DT0*", "*LGA-4*"]
+pads = { 1 = "VDD", 2 = "LR", 3 = "CLK", 4 = "DATA", 5 = "GND" }
+
+[[match]]
+when = [{ id = ["MP34DT05*"] }]

@@ -28,6 +28,7 @@ short_amps = { value = 0.35, source = "6.5, ILIM_CHG below 0.4 V at the output" 
 enable_volts = { value = 1.2, source = "6.5, VEN_H" }
 pass_ohms = { value = 0.068, source = "6.5, high-side RDS(on)" }
 efficiency = { value = 0.9, source = "7.3.4, equation 2" }
+start_us = { value = 700, source = "6.5, tSS" }
 idle_amps = { value = 0.000021, source = "6.5, IQ into VIN and VOUT" }
 
 [params]
