@@ -193,7 +193,8 @@ impl Shape {
     fn write(&self, pen: &mut Pen) {
         match self {
             Self::Line(points) => pen.line(points.iter().copied(), false),
-            Self::Loop(points) => pen.line(points.iter().copied(), true),
+            // not closed by a command: that would only be seen by who fills it
+            Self::Loop(_) => pen.line(self.points(), false),
             Self::Circle(centre, radius) => pen.circle(*centre, *radius),
             Self::Arc([start, mid, end]) => pen.arc(*start, *mid, *end),
         }

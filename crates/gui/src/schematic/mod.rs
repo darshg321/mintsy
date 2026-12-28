@@ -33,7 +33,7 @@ const LEAST: f32 = 2.5;
 const FAINT: f32 = 0.75;
 const FAINT_LETTERS: f32 = 0.5;
 /// Values are written this large, if there is room for it, and not at all below the second size.
-const VALUE: f32 = 13.0;
+const VALUE: f32 = 15.0;
 const SMALLEST_VALUE: f32 = 7.0;
 /// Between two measurements of currents.
 const EVERY: Duration = Duration::from_secs(1);
@@ -458,7 +458,8 @@ fn write_value(painter: &Painter, text: &str, room: [f32; 4], side: i8, upright:
         return;
     }
     let (long, high) = if upright { (field.height(), field.width()) } else { (field.width(), field.height()) };
-    let size = (high * 0.8).min(VALUE);
+    // digits do not fill the height of a line
+    let size = (high * 1.15).min(VALUE);
     if size < SMALLEST_VALUE {
         return;
     }

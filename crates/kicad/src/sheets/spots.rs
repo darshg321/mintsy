@@ -8,7 +8,7 @@ use std::collections::BTreeSet;
 /// Size of the squares that are free or not.
 const STEP: f64 = 0.635;
 /// Room for a number like "3.30 V" in the usual size of letters: along and across.
-const LONG: f64 = 5.4;
+const LONG: f64 = 5.8;
 const HIGH: f64 = 1.5;
 /// Between a wire or a part and its number.
 const GAP: f64 = 0.4;
@@ -49,7 +49,12 @@ struct Taken {
     columns: usize,
     rows: usize,
     cells: Vec<u32>,
+    /// The net whose wire, pin or label goes through a square, `NOBODY` or `SEVERAL`.
+    owners: Vec<u32>,
 }
+
+const NOBODY: u32 = u32::MAX;
+const SEVERAL: u32 = u32::MAX - 1;
 
 /// The square a length falls into, or the last one.
 fn square(value: f64, most: usize) -> usize {
@@ -61,7 +66,7 @@ impl Taken {
         // no paper is larger than a few metres
         let count = |length: f64| (length.clamp(0.0, 5000.0) / STEP).ceil() as usize + 1;
         let (columns, rows) = (count(width), count(height));
-        Self { columns, rows, cells: vec![0; (columns + 1) * (rows + 1)] }
+        Self { columns, rows, cells: vec![0; (columns + 1) * (rows + 1)], owners: vec![NOBODY; columns * rows] }
     }
 
     fn take(&mut self, [left, top, right, bottom]: [f64; 4]) {
@@ -70,6 +75,27 @@ impl Taken {
             let start = (row + 1) * (self.columns + 1) + 1;
             self.cells[start + from..=start + to].fill(1);
         }
+    }
+
+    fn own(&mut self, net: Option<usize>, room: [f64; 4]) {
+        let net = net.map_or(SEVERAL, |net| net as u32);
+        for at in self.squares(room) {
+            let owner = &mut self.owners[at];
+            *owner = if *owner == NOBODY || *owner == net { net } else { SEVERAL };
+        }
+    }
+
+    /// Whether something of another net is closer than a square: then a number there would seem to belong to that.
+    fn is_misleading(&self, net: usize, [left, top, right, bottom]: [f64; 4]) -> bool {
+        let around = [left - STEP, top - STEP, right + STEP, bottom + STEP];
+        self.squares(around).any(|at| self.owners[at] != NOBODY && self.owners[at] != net as u32)
+    }
+
+    fn squares(&self, [left, top, right, bottom]: [f64; 4]) -> impl Iterator<Item = usize> + use<> {
+        let (from, to) = (square(left, self.columns - 1), square(right, self.columns - 1));
+        let columns = self.columns;
+        (square(top, self.rows - 1)..=square(bottom, self.rows - 1))
+            .flat_map(move |row| (from..=to).map(move |at| row * columns + at))
     }
 
     fn sum(&mut self) {
@@ -135,7 +161,16 @@ pub fn find(sheet: &mut SheetDrawing) {
     }
     // wires are asked about more finely: a number stands close to its own one
     for wire in &sheet.wires {
-        pieces(&wire.paints).for_each(|piece| taken.take(boxed(piece, 0.0)));
+        for piece in pieces(&wire.paints) {
+            taken.take(boxed(piece, 0.0));
+            taken.own(wire.net, boxed(piece, 0.0));
+        }
+    }
+    for label in sheet.labels.iter().filter(|label| label.kind != LabelKind::Directive) {
+        taken.own(label.net, label.bounds);
+    }
+    for pin in sheet.symbols.iter().flat_map(|symbol| &symbol.pins).filter(|pin| !pin.hidden) {
+        taken.own(pin.net, boxed([Point::new(pin.x, pin.y), Point::new(pin.to[0], pin.to[1])], 0.0));
     }
     taken.sum();
     sheet.spots = nets(sheet, &taken);
@@ -245,7 +280,7 @@ fn along(net: usize, [a, b]: [Point; 2], side: f64, taken: &Taken) -> Option<(f6
     let (start, end) = widest.filter(|(start, end)| end - start + STEP / 2.0 >= LONG)?;
     let (along, width) = (f64::midpoint(start, end), end - start + STEP / 2.0);
     // enough is enough; then reading from left to right and above the wire count
-    let merit = width.min(3.0 * LONG) + if upright { 0.0 } else { LONG } + if side < 0.0 { 0.5 } else { 0.0 };
+    let merit = width.min(3.0 * LONG) + if upright { 0.0 } else { LONG } + if side < 0.0 { LONG / 2.0 } else { 0.0 };
     let (x, y) = if upright { (middle, along) } else { (along, middle) };
     let at = shortened(if upright { [line, along] } else { [along, line] });
     Some((merit, NetSpot { net, x: short(x), y: short(y), width: short(width), height: HIGH, upright, at }))
@@ -264,7 +299,8 @@ fn close(net: usize, room: [f64; 4], taken: &Taken, others: &[[f64; 4]]) -> Opti
         let beside = steps().flat_map(|y| [(right + out + half, middle_y + y), (left - out - half, middle_y + y)]);
         for (x, y) in above.chain(beside) {
             let distance = (x - middle_x).abs() / 2.0 + (y - middle_y).abs();
-            if best.is_none_or(|(nearest, ..)| distance < nearest) && is_free(across(x, y, LONG, HIGH, false)) {
+            let own = across(x, y, LONG, HIGH, false);
+            if best.is_none_or(|(nearest, ..)| distance < nearest) && is_free(own) && !taken.is_misleading(net, own) {
                 best = Some((distance, x, y));
             }
         }

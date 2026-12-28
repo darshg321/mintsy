@@ -65,6 +65,7 @@ impl Theme {
         let (ground, panel, field, hover, chosen) = (own("ground")?, own("panel")?, own("field")?, own("hover")?, own("chosen")?);
         let grounds = [ground, panel, field, hover];
         let text_colour = |key: &str| own(key).map(|colour| on(colour, &grounds, light(panel) < 0.18));
+        let ink = on(own("ink")?, &[ground, panel, field, hover, chosen], light(panel) < 0.18);
         let (dim, warning) = (text_colour("dim")?, text_colour("warning")?);
         let of_sheet = |key: &str| match &table["sheet"][key] {
             Value::Null => Ok(None),
@@ -77,12 +78,12 @@ impl Theme {
             hover,
             chosen,
             line: own("line")?,
-            ink: on(own("ink")?, &[ground, panel, field, hover, chosen], light(panel) < 0.18),
+            ink,
             dim,
             accent: text_colour("accent")?,
             error: text_colour("error")?,
             warning,
-            sheet: Inks::new(&of_sheet, [ground, panel, dim, warning])?,
+            sheet: Inks::new(&of_sheet, [ground, panel, ink, dim, warning])?,
         };
         let board = coat_of(colour("board", "mask")?, Some(colour("board", "silk")?), Some(colour("board", "pad")?));
         Ok(Self { name, dark, colours, board, file: None, text: text.to_owned() })

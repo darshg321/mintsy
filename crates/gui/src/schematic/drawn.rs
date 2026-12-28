@@ -117,6 +117,9 @@ pub enum Under {
     Box(usize),
 }
 
+/// Lines wider than this many millimetres have round ends that can be seen.
+const THICK: f32 = 0.2;
+
 fn small(value: f64) -> f32 {
     value as f32
 }
@@ -145,7 +148,11 @@ struct Pile {
 impl Pile {
     fn paint(&mut self, paint: &Paint, net: Option<usize>, symbol: Option<usize>) {
         let pieces = shape::pieces(&paint.d);
-        let patch = if paint.width > 0.0 { Patch::lines(&pieces, small(paint.width)) } else { Patch::areas(&pieces) };
+        let patch = match small(paint.width) {
+            width if width > THICK => Patch::lines(&pieces, width),
+            width if width > 0.0 => Patch::thin_lines(&pieces, width),
+            _ => Patch::areas(&pieces),
+        };
         let layer = Layer { role: paint.role, own: paint.colour.map(colour), net, symbol, letters: 0.0, patch };
         if paint.role.is_ground() { self.grounds.push(layer) } else { self.lines.push(layer) }
     }
@@ -164,7 +171,7 @@ impl Pile {
             }
         }
         for (text, lines) in groups {
-            let patch = Patch::lines(&lines, small(text.pen));
+            let patch = Patch::thin_lines(&lines, small(text.pen));
             let own = text.colour.map(colour);
             self.letters.push(Layer { role: text.role, own, net, symbol, letters: small(text.high), patch });
         }
