@@ -32,6 +32,7 @@ fn with_figures(line: &str) -> String {
         Some("I2sMic") => "ICS-43434",
         _ => return line.into(),
     };
+    linked::register();
     let library = library::Library::built_in().expect("library");
     let entry = library.entries().iter().find(|found| found.name == entry).expect("entry");
     entry.rules.iter().fold(line.into(), |line, (key, figure)| format!("{line} {key}:{}", figure.value))

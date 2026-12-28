@@ -2,8 +2,8 @@
 //! TAOS135 of August 2012. The registers of both are the same but for a few; the older one has a command byte in front.
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Light, Line, unknown};
-use crate::bmp280::{Noise, noise_factor};
 use board::{Kind, Ns, Part, PartSpec, Setting, Severity, Story};
+use kit::noise::{Noise, noise_factor};
 use library::Figures;
 use serde_json::{Value, json};
 

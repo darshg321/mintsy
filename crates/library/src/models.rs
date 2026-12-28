@@ -1,45 +1,13 @@
 //! The model table of DESIGN.md: which models there are, their pin roles and the figures they need from an entry.
 
+pub use board::Model;
+
 mod devices;
 mod power;
 mod sound;
 
-#[derive(Debug, Clone, Copy)]
-pub struct Model {
-    pub name: &'static str,
-    /// Role names; empty when pins are named by pad number.
-    pub roles: &'static [&'static str],
-    /// Without these the model cannot work, so a part lacking one is not identified as this model.
-    pub required: &'static [&'static str],
-    /// (supply, return) pairs that must be wired for the part to run.
-    pub supplies: &'static [(&'static str, &'static str)],
-    /// Pins that always drive their net.
-    pub outputs: &'static [&'static str],
-    /// (output, chip select): drives only while selected.
-    pub shared_output: Option<(&'static str, &'static str)>,
-    /// A plug-in module, wired by the harness.
-    pub external: bool,
-    /// Runs a program: listed in `BoardSpec::processors`, and simulated by a crate of its own instead of by `parts`.
-    pub processor: bool,
-    /// Pads without a role of their own are inputs and outputs, called after the pad number.
-    pub numbered_io: bool,
-    /// Figures an entry must have for this model.
-    pub needs: &'static [&'static str],
-}
-
-pub(crate) const CHIP: Model = Model {
-    name: "",
-    roles: &[],
-    required: &[],
-    supplies: &[],
-    outputs: &[],
-    shared_output: None,
-    external: false,
-    processor: false,
-    numbered_io: false,
-    needs: &[],
-};
-const PLUG: Model = Model { external: true, ..CHIP };
+pub(crate) const CHIP: Model = Model::CHIP;
+const PLUG: Model = Model::PLUG;
 
 /// Every pin name in `library/logic/`.
 const LOGIC_PINS: &[&str] = &[
@@ -127,26 +95,6 @@ pub const MODELS: &[Model] = &[
             "gyro_noise_dps",
             "accel_noise_g",
             "temperature_lsb",
-        ],
-        ..CHIP
-    },
-    Model {
-        name: "BMP280",
-        roles: &["VDD", "VDDIO", "GND", "CSB", "SCK", "SDI", "SDO"],
-        required: &["VDD", "VDDIO", "GND", "CSB", "SCK", "SDI", "SDO"],
-        supplies: &[("VDD", "GND"), ("VDDIO", "GND")],
-        needs: &[
-            "supply_vdd",
-            "supply_vddio",
-            "supply_max",
-            "signal_headroom",
-            "input_levels",
-            "csb_pull_up",
-            "spi_max_hz",
-            "i2c_addresses",
-            "start_up_us",
-            "trim_copied_us",
-            "chip_id",
         ],
         ..CHIP
     },
@@ -387,12 +335,25 @@ pub const MODELS: &[Model] = &[
     Model { name: "VtxTramp", roles: &["VCC", "GND", "VIDEO", "DATA"], supplies: &[("VCC", "GND")], ..PLUG },
 ];
 
+/// Models in the base. The others are in modules, see `loader`.
 pub fn all() -> impl Iterator<Item = &'static Model> {
     MODELS.iter().chain(crate::bus_chips::MODELS).chain(power::MODELS).chain(devices::MODELS).chain(sound::MODELS)
 }
 
+/// Loads the module of a model that is not in the base.
 pub fn find(name: &str) -> Option<&'static Model> {
-    all().find(|model| model.name == name)
+    need(name).ok()
+}
+/// The same, with the reason why there is none.
+pub fn need(name: &str) -> Result<&'static Model, String> {
+    if let Some(model) = all().find(|model| model.name == name) {
+        return Ok(model);
+    }
+    loader::find(name)?.map(|(model, _)| model).ok_or_else(|| format!("nobody has a model called {name}"))
+}
+/// A model that can be asked about without loading anything.
+pub(crate) fn known(name: &str) -> Option<&'static Model> {
+    all().find(|model| model.name == name).or_else(|| loader::loaded(name))
 }
 
 /// "PA0" from "PA0", "`PA0_WKUP`", "PC14-OSC32_IN" or "PB2/BOOT1".

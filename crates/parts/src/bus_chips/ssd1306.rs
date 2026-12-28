@@ -509,7 +509,7 @@ impl Device for Ssd1306 {
     fn set(&mut self, _io: &mut Io, key: &str, _value: &Value) -> Result<(), String> {
         unknown(key)
     }
-    fn screen(&self) -> Option<&Screen> {
+    fn screen(&mut self) -> Option<&Screen> {
         Some(&self.screen)
     }
 }

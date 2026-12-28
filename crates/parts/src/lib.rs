@@ -4,7 +4,6 @@
 mod analog;
 pub mod at7456e;
 mod battery;
-pub mod bmp280;
 mod bus_chips;
 mod camera;
 pub mod card;
@@ -41,7 +40,6 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     Some(match spec.model.as_str() {
         // chips
         "ICM42688P" => icm42688p::new(spec),
-        "BMP280" => bmp280::new(spec),
         "W25Q128" => w25q128::new(spec),
         "AT7456E" => at7456e::new(spec),
         "MAX3421E" => max3421e::new(spec),
@@ -87,7 +85,8 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
                 .or_else(|| power::model(spec))
                 .or_else(|| card::model(spec))
                 .or_else(|| usb_device::model(spec))
-                .or_else(|| sound::model(spec));
+                .or_else(|| sound::model(spec))
+                .or_else(|| loader::make(spec));
         }
     })
 }

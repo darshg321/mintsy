@@ -92,9 +92,9 @@ pub struct Bench {
 impl Bench {
     pub fn new(setup: &Setup) -> Result<Self, String> {
         let loaded: Loaded =
-            load_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
+            registered_board(&workspace().join(setup.file), Source::Schematic, &setup.faults).map_err(|e| format!("{e:#}"))?;
         let Loaded { spec, programs, checks, .. } = loaded;
-        let mut machine = Machine::new(&spec, parts::model, &programs)?;
+        let mut machine = Machine::new(&spec, linked::model, &programs)?;
         let computer = Computer::new(&mut machine, spec.parts.iter().map(|part| part.reference.as_str()));
         Ok(Self { machine, computer, spec, checks })
     }
@@ -144,4 +144,10 @@ impl Bench {
     pub fn part(&mut self, reference: &str) -> Value {
         self.machine.board().describe()["parts"][reference]["state"].take()
     }
+}
+
+/// The library's models are linked into the tests instead of being loaded from files.
+fn registered_board(file: &std::path::Path, source: Source, faults: &[String]) -> Result<kicad::Loaded, String> {
+    linked::register();
+    load_board(file, source, faults).map_err(|error| format!("{error:#}"))
 }

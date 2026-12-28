@@ -79,6 +79,7 @@ fn a_chip_without_the_engine() {
     let host = [("VBUS", "VBUS2"), ("DP", "DP2"), ("DM", "DM2"), ("GND", "GND")];
     let mut second = part("PC2", "UsbHost", &json!({}), &host);
     second.external = true;
+    linked::register();
     let library = library::Library::built_in().expect("library");
     let entry = library.entry("ft232r").expect("entry");
     let pads = [("VREGIN", "VCC"), ("VCCIO", "VCC"), ("GND", "GND"), ("DP", "DP2"), ("DM", "DM2"), ("DBUS0", "D0")];

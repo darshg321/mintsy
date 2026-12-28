@@ -229,8 +229,11 @@ fn merge_plug(plug: &mut Plug, table: PlugTable) -> Result<()> {
 
 fn check_plug(plug: &Plug) -> Result<()> {
     let plugs = || models::all().filter(|m| m.external).map(|m| m.name).collect::<Vec<_>>().join(", ");
-    let Some(model) = models::find(&plug.model).filter(|model| model.external) else {
-        bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs());
+    let model = match models::need(&plug.model) {
+        Ok(model) if model.external => model,
+        // there is one, and it says why it cannot be used
+        Err(why) if loader::promised(&plug.model) => bail!("{why}"),
+        _ => bail!("'{}' is not a plug-in model. There are: {}", plug.model, plugs()),
     };
     if let Some(role) = plug.wires.keys().find(|role| !model.roles.contains(&role.as_str())) {
         bail!("{} has no wire {role}. It has: {}", model.name, model.roles.join(", "));

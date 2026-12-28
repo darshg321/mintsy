@@ -1,8 +1,8 @@
 //! QMC6309 magnetometer. Section and table numbers refer to QST's preliminary datasheet 13-52-22, revision A.
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Field, Sampler, unknown};
-use crate::bmp280::{Noise, noise_factor};
 use board::{Kind, Ns, Part, PartSpec, Setting, Severity};
+use kit::noise::{Noise, noise_factor};
 use library::Figures;
 use serde_json::{Value, json};
 

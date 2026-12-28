@@ -114,7 +114,7 @@ pub(crate) trait Device {
         Vec::new()
     }
     fn set(&mut self, io: &mut Io, key: &str, value: &Value) -> Result<(), String>;
-    fn screen(&self) -> Option<&Screen> {
+    fn screen(&mut self) -> Option<&Screen> {
         None
     }
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
@@ -519,7 +519,7 @@ impl<D: Device> Part for Shell<D> {
     fn i2c(&mut self) -> Option<&mut dyn I2cTarget> {
         (self.wired && !self.common.sheet.addresses.is_empty()).then_some(self as &mut dyn I2cTarget)
     }
-    fn screen(&self) -> Option<&Screen> {
+    fn screen(&mut self) -> Option<&Screen> {
         self.device.screen()
     }
     fn contents(&mut self) -> Option<&mut Vec<u8>> {

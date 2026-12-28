@@ -2,8 +2,8 @@
 //!
 //! The model is given a pressure and a temperature and looks for the raw ADC words that Bosch's own compensation
 //! formula turns back into them, so the firmware's maths is exercised for real.
-use board::{Ctx, I2cTarget, Kind, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
-use library::Figures;
+use board::{Ctx, Figures, I2cTarget, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
+use kit::noise::{Noise, noise_factor};
 use serde_json::{Value, json};
 
 const US: Ns = 1_000;
@@ -81,35 +81,6 @@ fn altitude_to_pressure(metres: f64) -> f64 {
     101_325.0 * (1.0 - metres / 44_330.77).max(0.0).powf(1.0 / 0.190_263)
 }
 
-/// Repeatable white noise: `SplitMix64` through Box-Muller, seeded by the part's reference.
-pub(crate) struct Noise {
-    state: u64,
-}
-
-impl Noise {
-    pub(crate) fn new(name: &str) -> Self {
-        let seed = name.bytes().fold(0xCBF2_9CE4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
-        Self { state: seed }
-    }
-    fn uniform(&mut self) -> f64 {
-        self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.state;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        ((z ^ (z >> 31)) >> 11) as f64 / (1_u64 << 53) as f64
-    }
-    /// Mean 0, standard deviation 1.
-    pub(crate) fn gauss(&mut self) -> f64 {
-        let radius = (-2.0 * (1.0 - self.uniform()).ln()).sqrt();
-        radius * (std::f64::consts::TAU * self.uniform()).cos()
-    }
-}
-
-/// `noise` as a param or setting: true, false or a factor on the datasheet value.
-pub(crate) fn noise_factor(value: Option<&Value>) -> f64 {
-    value.map_or(0.0, |v| v.as_f64().unwrap_or(if v.as_bool() == Some(true) { 1.0 } else { 0.0 })).max(0.0)
-}
-
 /// One output channel with its IIR memory (3.3.3), kept in 1/256 of an ADC step.
 #[derive(Clone, Copy, Default)]
 struct Channel {
@@ -180,7 +151,7 @@ struct Sheet {
 
 impl Sheet {
     fn read(spec: &PartSpec) -> Self {
-        let figures = Figures::of(&spec.model, &spec.params);
+        let figures = Figures::new(&spec.params);
         Self {
             supply_vdd: figures.range("supply_vdd"),
             supply_vddio: figures.range("supply_vddio"),
@@ -588,6 +559,29 @@ impl I2cTarget for Bmp280 {
         self.phase = Phase::Address;
     }
 }
+
+pub const BMP280: Model = Model {
+    name: "BMP280",
+    roles: &["VDD", "VDDIO", "GND", "CSB", "SCK", "SDI", "SDO"],
+    required: &["VDD", "VDDIO", "GND", "CSB", "SCK", "SDI", "SDO"],
+    supplies: &[("VDD", "GND"), ("VDDIO", "GND")],
+    needs: &[
+        "supply_vdd",
+        "supply_vddio",
+        "supply_max",
+        "signal_headroom",
+        "input_levels",
+        "csb_pull_up",
+        "spi_max_hz",
+        "i2c_addresses",
+        "start_up_us",
+        "trim_copied_us",
+        "chip_id",
+    ],
+    ..Model::CHIP
+};
+
+board::module! { parts: { &BMP280 => |spec| Some(new(spec)) } }
 
 #[cfg(test)]
 mod tests {

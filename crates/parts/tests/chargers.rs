@@ -8,6 +8,7 @@ const S: u64 = 1_000_000_000;
 
 /// A part line with the figures of a library entry; `variant` is the text that its `[[match]]` recognises.
 fn with_figures(line: &str, entry: &str, variant: &str) -> String {
+    linked::register();
     let library = library::Library::built_in().expect("library");
     let index = library.entries().iter().position(|found| found.name == entry).expect("entry");
     let rule = library.rules().iter().find(|rule| rule.entry == index && format!("{:?}", rule.when).contains(variant));

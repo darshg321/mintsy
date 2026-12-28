@@ -1,0 +1,16 @@
+[package]
+name = "linked"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Every model of the library linked into one program, for tests: no files to build or load, and debuggers see everything"
+
+[lints]
+workspace = true
+
+[dependencies]
+board.workspace = true
+library.workspace = true
+loader.workspace = true
+parts.workspace = true
+bmp280.workspace = true

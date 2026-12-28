@@ -5,8 +5,8 @@
 use super::sensirion::{Answer, Wait, crc, serial};
 use super::shell::{self, Device, Io, MS};
 use super::{Air, number_in, unknown};
-use crate::bmp280::{Noise, noise_factor};
 use board::{Kind, Ns, Part, PartSpec, Setting};
+use kit::noise::{Noise, noise_factor};
 use library::Figures;
 use serde_json::{Value, json};
 

@@ -6,10 +6,10 @@ pub(crate) mod fifo;
 mod interrupts;
 mod registers;
 
-use crate::bmp280::{Noise, noise_factor};
 use board::{Ctx, I2cTarget, Kind, Lanes, Level, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use fifo::{Fifo, Layout, Packet, Stored};
 use interrupts::IntLine;
+use kit::noise::{Noise, noise_factor};
 use library::Figures;
 use registers::{
     ACCEL_CONFIG0, ACCEL_DATA_X1, DATA_READY, DEFAULTS, DEVICE_CONFIG, FIFO_CONFIG, FIFO_CONFIG1, FIFO_CONFIG2, FIFO_CONFIG3,

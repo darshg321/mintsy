@@ -330,7 +330,7 @@ impl Part for VgaMonitor {
         })
     }
 
-    fn screen(&self) -> Option<&Screen> {
+    fn screen(&mut self) -> Option<&Screen> {
         Some(&self.screen)
     }
 }

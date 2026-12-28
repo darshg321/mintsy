@@ -2,8 +2,8 @@
 use super::sensirion::{Answer, Wait, serial, ticks};
 use super::shell::{self, Device, Io};
 use super::{Air, unknown};
-use crate::bmp280::{Noise, noise_factor};
 use board::{Kind, Ns, Part, PartSpec, Setting};
+use kit::noise::{Noise, noise_factor};
 use library::Figures;
 use serde_json::{Value, json};
 

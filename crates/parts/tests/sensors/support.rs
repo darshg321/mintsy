@@ -6,6 +6,7 @@ use serde_json::{Value, json};
 
 /// The part with this number as the library describes it. Net "" means the pad is not connected.
 pub fn chip(reference: &str, number: &str, pins: &[(&str, &str)]) -> PartSpec {
+    linked::register();
     let library = Library::built_in().unwrap();
     let found = library.rules().iter().find_map(|rule| {
         let fits = |when: &&Condition| when.footprint.is_empty() && when.pins.is_none_or(|count| count == pins.len());

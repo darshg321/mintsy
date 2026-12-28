@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 
 /// One part of every entry, on wires of its own.
 fn parts() -> Vec<(String, PartSpec)> {
+    linked::register();
     let library = Library::built_in().unwrap();
     let specs = library.rules().iter().map(|rule| {
         let roles = library::models::find(&rule.model).map_or(&[][..], |model| model.roles);
@@ -40,7 +41,7 @@ fn parts() -> Vec<(String, PartSpec)> {
 fn alone(part: &PartSpec) -> Fabric {
     let nets = part.pins.iter().filter_map(|pin| pin.net.clone()).collect();
     let spec = BoardSpec { name: "alone".into(), nets, parts: vec![part.clone()], ..BoardSpec::default() };
-    Fabric::new(&spec, parts::model).unwrap()
+    Fabric::new(&spec, linked::model).unwrap()
 }
 
 /// Values at both ends of what is offered, and one in between.
@@ -105,7 +106,7 @@ fn leds_count_the_time_they_are_lit() {
     parts[0].params.insert("volts".into(), json!(5.0));
     parts[2].params.insert("ohms".into(), json!(1000.0));
     let nets = ["GND", "/A", "/B", "/C"].map(String::from).into();
-    let mut fabric = Fabric::new(&BoardSpec { nets, parts, ..BoardSpec::default() }, parts::model).unwrap();
+    let mut fabric = Fabric::new(&BoardSpec { nets, parts, ..BoardSpec::default() }, linked::model).unwrap();
     let mut press = |at: u64, closed: bool| {
         fabric.advance_to(at);
         fabric.set("S1", "closed", &json!(closed)).unwrap();

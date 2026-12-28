@@ -75,6 +75,7 @@ impl Project {
 /// Runs a program with the board plugged in. The FPGA is empty, or has the design that a board file gives it.
 fn exec(board: &Path, blank: bool, program: &[String]) -> Value {
     let given = json!({ "board": board, "blank": blank, "program": program });
+    linked::register();
     Desk::new(Keep::Here, None).call("exec", given.as_object().unwrap().clone()).unwrap()
 }
 fn printed(result: &Value) -> &str {
@@ -105,6 +106,7 @@ struct Session(Arc<Desk>);
 impl Session {
     fn new(board: &Path, faults: &[&str]) -> Self {
         control::keep_apart();
+        linked::register();
         let session = Self(Desk::new(Keep::Here, None));
         let name = format!("icey-{:?}-{}", std::thread::current().id(), std::process::id());
         session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name }));

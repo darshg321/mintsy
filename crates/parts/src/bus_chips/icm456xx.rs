@@ -5,9 +5,9 @@
 //! can be written and read, and switching a function on is reported.
 use super::shell::{self, Device, Framing, Io, REGISTERS};
 use super::{Line, number_in, unknown, vector};
-use crate::bmp280::{Noise, noise_factor};
 use crate::icm42688p::fifo::{Fifo, Layout, Packet, Stored};
 use board::{Kind, Ns, Part, PartSpec, Setting, Severity};
+use kit::noise::{Noise, noise_factor};
 use library::Figures;
 use serde_json::{Value, json};
 

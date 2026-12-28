@@ -9,8 +9,11 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+kit.workspace = true
 library.workspace = true
+loader.workspace = true
 serde_json.workspace = true
 
 [dev-dependencies]
 kicad.workspace = true
+linked.workspace = true

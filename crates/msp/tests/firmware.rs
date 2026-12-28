@@ -38,6 +38,7 @@ impl Usb {
 
 fn mini_air() -> Option<Usb> {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../boards/mini-air");
+    linked::register();
     let loaded = kicad::load_board(&path, kicad::Source::Schematic, &[]);
     let loaded = match loaded {
         Ok(loaded) => loaded,
@@ -50,7 +51,7 @@ fn mini_air() -> Option<Usb> {
         eprintln!("skipped: no firmware image");
         return None;
     }
-    let mut machine = Machine::new(&loaded.spec, parts::model, &loaded.programs).expect("a board that can run it");
+    let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).expect("a board that can run it");
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
     Some(Usb { machine, computer })
 }

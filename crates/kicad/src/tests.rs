@@ -79,6 +79,7 @@ fn demo() -> (Harness, Netlist) {
 fn built(faults: &[&str]) -> Result<Built> {
     let (harness, netlist) = demo();
     let faults: Vec<String> = faults.iter().map(|fault| (*fault).to_owned()).collect();
+    linked::register();
     build(Library::built_in().map_err(anyhow::Error::msg)?, &harness, netlist, BTreeMap::new(), &faults)
 }
 
@@ -101,6 +102,7 @@ fn codes(built: &Built) -> Vec<&'static str> {
 }
 
 fn identified(component: &Component) -> Identified {
+    linked::register();
     identify::identify(Library::built_in().unwrap(), component)
 }
 
@@ -274,6 +276,7 @@ fn harness_overrides_win_over_the_library() {
     let ten = |value: f64| Override { params: [("ohms".to_owned(), value.into())].into_iter().collect(), ..Override::default() };
     harness.overrides.insert("R1".into(), ten(10.0));
     harness.overrides.insert("R2".into(), ten(20.0));
+    linked::register();
     let library = Library::built_in().unwrap();
     let faults = ["value R2 1k".to_owned()];
     let result = build(library, &harness, netlist.clone(), BTreeMap::new(), &faults).unwrap();
@@ -292,6 +295,7 @@ fn with_programs(chips: &[&str], firmware: Option<&str>, programs: &[&str]) -> R
     let program =
         |chip: &&str| ((*chip).to_owned(), Program { processor: (*chip).into(), file: "own.bin".into(), ..Program::default() });
     harness.programs = programs.iter().map(program).collect();
+    linked::register();
     build(Library::built_in().unwrap(), &harness, netlist, BTreeMap::new(), &[])
 }
 

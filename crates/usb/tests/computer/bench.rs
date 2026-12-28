@@ -195,7 +195,7 @@ pub fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
     match spec.model.as_str() {
         "Fpga" => Some(Box::new(Fpga { size: spec.param_f64("size", 0.0) as usize, ..Fpga::default() })),
         "VirtualPort" => Some(Box::<VirtualPort>::default()),
-        _ => parts::model(spec),
+        _ => linked::model(spec),
     }
 }
 

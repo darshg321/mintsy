@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*"]
+members = ["crates/*", "library/models/*"]
 
 [workspace.package]
 version = "0.1.0"
@@ -20,6 +20,10 @@ ice40 = { path = "crates/ice40" }
 machine = { path = "crates/machine" }
 control = { path = "crates/control" }
 parts = { path = "crates/parts" }
+kit = { path = "crates/kit" }
+loader = { path = "crates/loader" }
+linked = { path = "crates/linked" }
+bmp280 = { path = "library/models/bmp280" }
 usb = { path = "crates/usb" }
 linux = { path = "crates/linux" }
 msp = { path = "crates/msp" }
@@ -74,3 +78,10 @@ inherits = "release"
 lto = "off"
 codegen-units = 16
 incremental = true
+
+# models with code of their own, compiled to files. They catch their own panics, which `abort` would not let them.
+[profile.module]
+inherits = "release"
+panic = "unwind"
+debug = false
+strip = true

@@ -75,7 +75,7 @@ pub trait Part {
     /// The answer to `ctx.usb_packet`. It is known at once; on the wire the transaction takes until `took` from now.
     fn on_usb_reply(&mut self, _ctx: &mut Ctx, _took: Ns, _reply: UsbReply) {}
     /// The picture on a display or monitor.
-    fn screen(&self) -> Option<&Screen> {
+    fn screen(&mut self) -> Option<&Screen> {
         None
     }
     /// The sound a speaker made since the last call, or the picture of what a recorder got.
@@ -275,6 +275,14 @@ impl Ctx<'_> {
     }
     pub fn release(&mut self, pin: PinId) {
         self.core.queue.push_back(Command::Release { pin });
+    }
+
+    /// Lets go of every pin, as a dead chip does.
+    pub(crate) fn let_go(&mut self) {
+        for pin in self.core.part_info[self.part.0 as usize].pins.clone() {
+            self.release(pin);
+            self.load(pin, 0.0);
+        }
     }
 
     /// Output-high voltage and input thresholds. Defaults: 3.3 V, 0.8 V, 2.0 V.
