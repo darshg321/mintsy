@@ -7,14 +7,16 @@ use crate::soc::Soc;
 use board::{Kind, Ns, Severity};
 use cortexm::{Cycles, Memory};
 
-/// DS8626 table 38: 2 ms typical. Kept shorter because start-up loops count iterations, and the core model
+/// DS8626 table 38 (page 101): 2 ms typical. Kept shorter because start-up loops count iterations, and the core model
 /// does not charge flash wait states for them.
 const HSE_START: Ns = 500_000;
 /// DS8626 table 43: 75 to 200 us.
 const PLL_LOCK: Ns = 100_000;
-/// DS8626 table 39: 2 s typical.
-const LSE_START: Ns = 200_000_000;
+/// DS8626 table 39 (page 102): 2 s typical.
+const LSE_START: Ns = 2_000_000_000;
 const LSI_START: Ns = 15_000;
+/// A program that switches to the PLL and sets the dividers of the buses a moment later has not run them too fast.
+const SETTLED: Ns = 100_000;
 
 /// Why the chip restarted; each sets its own bit in `RCC_CSR`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -76,6 +78,8 @@ pub(crate) struct Rcc {
     pll_sai: Source,
     lsi: Source,
     lse: Source,
+    /// When to look at the clocks of the buses, after the last change.
+    look_at: Option<Ns>,
     /// System clock in use: 0 HSI, 1 HSE, 2 PLL.
     active: u32,
     /// HCLK cycles per APB1 and APB2 clock.
@@ -116,6 +120,7 @@ impl Rcc {
             pll_sai: Source::default(),
             lsi: Source::default(),
             lse: Source::default(),
+            look_at: None,
             active: 0,
             apb_div: [1; 2],
             tim_div: [1; 2],
@@ -331,6 +336,33 @@ impl Soc {
         }
         if changed {
             self.check_clocks();
+            self.rcc.look_at = Some(now + SETTLED);
+        }
+        match self.rcc.look_at {
+            Some(at) if at <= now => {
+                self.rcc.look_at = None;
+                self.check_buses();
+            }
+            Some(at) => {
+                let at = next.map_or(at, |next| next.min(at));
+                self.events.set(slot::RCC, self.clock.cycles_at(at));
+            }
+            None => {}
+        }
+    }
+
+    /// The buses run at the speed the program has settled on.
+    fn check_buses(&mut self) {
+        let limits = self.chip.limits.apb;
+        for (bus, limit) in limits.into_iter().enumerate() {
+            let hz = self.clock.hz() / u64::from(self.rcc.apb_div[bus]);
+            // where the whole chip is too fast that has been said
+            if hz > limit && self.clock.hz() <= self.chip.limits.hclk {
+                let (name, hz, limit) = (self.mcu_name.clone(), hz as f64 / 1e6, limit as f64 / 1e6);
+                self.fabric.report(Severity::Warning, Kind::Limits, &[&name], || {
+                    format!("{name}: its APB{} bus runs at {hz:.0} MHz but is rated for {limit:.0} MHz", bus + 1)
+                });
+            }
         }
     }
 
@@ -356,14 +388,6 @@ impl Soc {
                 let text =
                     format!("it runs at {:.0} MHz with {set} flash wait states but needs {needed}; it will crash", mhz(hz));
                 mistakes.push((Severity::Error, Kind::Limits, text));
-            }
-            for (bus, limit) in limits.apb.into_iter().enumerate() {
-                let bus_hz = hz / u64::from(r.apb_div[bus]);
-                if bus_hz > limit {
-                    let text =
-                        format!("its APB{} bus runs at {:.0} MHz but is rated for {:.0} MHz", bus + 1, mhz(bus_hz), mhz(limit));
-                    mistakes.push((Severity::Warning, Kind::Limits, text));
-                }
             }
         }
         if r.family == Family::F4

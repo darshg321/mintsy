@@ -17,12 +17,12 @@ url = "https://www.st.com/resource/en/datasheet/stm32f411ce.pdf"
 sha256 = "d1a6c24c17fad99dc1cce858e91475d7c53ab1bc029e1c119bb3e60f0e92a64c"
 
 [rules]
-hclk_mhz = { value = 100, source = "table 14, fHCLK (page 63)" }
-apb1_mhz = { value = 50, source = "table 14, fPCLK1 (page 63)" }
-apb2_mhz = { value = 100, source = "table 14, fPCLK2 (page 63)" }
-wait_state_mhz = { value = 30, source = "table 15, fFlashmax at 2.7 to 3.6 V (page 65)" }
-vdd_min = { value = 1.7, source = "table 14, VDD (page 63)" }
-vdd_max = { value = 3.6, source = "table 14, VDD (page 63)" }
+hclk_mhz = { value = 100, page = 63, source = "table 14, fHCLK" }
+apb1_mhz = { value = 50, page = 63, source = "table 14, fPCLK1" }
+apb2_mhz = { value = 100, page = 63, source = "table 14, fPCLK2" }
+wait_state_mhz = { value = 30, page = 65, source = "table 15, fFlashmax at 2.7 to 3.6 V" }
+vdd_min = { value = 1.7, page = 63, source = "table 14, VDD" }
+vdd_max = { value = 3.6, page = 63, source = "table 14, VDD" }
 
 
 [functions]

@@ -2,6 +2,7 @@ name = "Inverters"
 description = "74x04, 1G04, 2G04, 3G04, CD4069, CD4049"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -26,17 +27,47 @@ title = "SCHS046 (CD4049UB, CD4050B)"
 url = "https://www.ti.com/lit/ds/symlink/cd4050b.pdf"
 sha256 = "0d1ae0a435e619f3f6272b4464b1288346ca4a5b6b81d8ecd6d4794651b81016"
 
+[[datasheet]]
+title = "SCES195 (SN74LVC2G04)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc2g04.pdf"
+sha256 = "6eafa90cd5ec20afcd2dd92496581da3a0b684d47814cb73934daae71f29f6e7"
+
+[[datasheet]]
+title = "SCES363 (SN74LVC3G04)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc3g04.pdf"
+sha256 = "4590ad98f6a28d534fbe89e477f2886b88f7b8fc1d6004dc320386688c27b5e3"
+
 [[cell]]
+page = 10
+source = "function table"
+quote = ["L H", "H L"]
 units = "123456"
 in = ["#A"]
 out = ["#Y"]
 rows = ["D:d"]
 
 [[match]]
-when = [{ logic = ["04", "4069"] }]
+when = [{ logic = ["4069"] }]
+
+[match.rules]
+levels = { value = [{ from = 0, share = [0.2, 0.8] }, { from = 15, share = [0.167, 0.833] }], page = 6, source = "static characteristics, VIL and VIH: no input buffer, so a narrower range than the rest of the family", quote = ["VO = 4.5 V, VDD = 5 V, all temperatures 1", "VO = 9 V, VDD = 10 V, all temperatures 2", "VO = 13.5 V, VDD = 15 V, all temperatures 2.5", "VO = 0.5 V, VDD = 5 V, all temperatures 4", "VO = 1 V, VDD = 10 V, all temperatures 8", "VO = 1.5 V, VDD = 15 V, all temperatures 12.5"], datasheet = "SCHS054 (CD4069UB)", derived = "1 / 5 and 4 / 5, 2 / 10 and 8 / 10, 2.5 / 15 and 12.5 / 15" }
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCHS054 (CD4069UB)"
+page = 3
+source = "pin functions; input A and output G are 1A and 1Y here, B and H 2A and 2Y, C and I, D and J, E and K, F and L"
+quote = ["A 1", "B 3", "C 5", "D 9", "E 11", "F 13"]
+pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
+
+[[match]]
+when = [{ logic = ["04"] }]
+
+[[match.package]]
+footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1Y 2", "2A 3", "2Y 4", "3A 5", "3Y 6", "GND 7", "4Y 8", "9 4A", "5Y 10", "11 5A", "12 6Y", "13 6A", "14 VCC"]
 pads = { 1 = "1A", 2 = "1Y", 3 = "2A", 4 = "2Y", 5 = "3A", 6 = "3Y", 7 = "GND", 8 = "4Y", 9 = "4A", 10 = "5Y", 11 = "5A", 12 = "6Y", 13 = "6A", 14 = "VCC" }
 
 [[match]]
@@ -44,6 +75,10 @@ when = [{ logic = ["1G04"], pins = 5 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES214 (SN74LVC1G04)"
+page = 3
+source = "pin functions"
+quote = ["NC 1", "A 2", "GND 3", "4 Y", "5 VCC"]
 pads = { 1 = "NC", 2 = "1A", 3 = "GND", 4 = "1Y", 5 = "VCC" }
 
 [[match]]
@@ -51,6 +86,10 @@ when = [{ logic = ["2G04"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES195 (SN74LVC2G04)"
+page = 3
+source = "pin functions"
+quote = ["1A 1", "GND 2", "2A 3", "4 2Y", "5 VCC", "6 1Y"]
 pads = { 1 = "1A", 2 = "GND", 3 = "2A", 4 = "2Y", 5 = "VCC", 6 = "1Y" }
 
 [[match]]
@@ -58,14 +97,23 @@ when = [{ logic = ["3G04"], pins = 8 }]
 
 [[match.package]]
 footprint = ["", "*SOP-8*", "*SOP8*", "*SM8*", "*SSOP*", "*DCT*", "*DCU*"]
+datasheet = "SCES363 (SN74LVC3G04)"
+page = 1
+source = "pin functions"
+quote = ["1A 1", "3Y 2", "2A 3", "GND 4", "5 2Y", "6 3A", "7 1Y", "8 VCC"]
 pads = { 1 = "1A", 2 = "3Y", 3 = "2A", 4 = "GND", 5 = "2Y", 6 = "3A", 7 = "1Y", 8 = "VCC" }
 
 [[match]]
 when = [{ logic = ["4049"] }]
 
 [match.rules]
-input_max = { value = 15.0, source = "absolute maximum ratings: inputs may be above the supply, to translate down" }
+input_max = { value = 15.0, page = 6, source = "the highest input it is specified with; inputs may be above the supply (page 1), but a limit is not given", quote = "VOUT = 1.5V, VIN = 0 or 15V, VCC = 15V", datasheet = "SCHS046 (CD4049UB, CD4050B)" }
+levels = { value = [{ from = 0, share = [0.2, 0.8] }, { from = 15, share = [0.167, 0.833] }], page = 7, source = "VIL of page 7 and VIH of the CD4049UB: no input buffer, so a narrower range than the rest of the family", quote = ["VOUT = 0.5V, VCC = 5V TA = 25°C 4", "VOUT = 1V, VCC = 10V TA = 25°C 8", "VOUT = 1.5V, VCC = 15V TA = 25°C 12.5"], datasheet = "SCHS046 (CD4049UB, CD4050B)", derived = "4 / 5, 8 / 10, 12.5 / 15 and as much below" }
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCHS046 (CD4049UB, CD4050B)"
+page = 3
+source = "CD4049UB, a drawing; output and input of the same inverter are G and A, H and B, I and C, J and D, K and E, L and F"
+quote = "Figure 4-1. CD4049UB D, DW, N, NS, and PW"
 pads = { 1 = "VCC", 2 = "1Y", 3 = "1A", 4 = "2Y", 5 = "2A", 6 = "3Y", 7 = "3A", 8 = "GND", 9 = "4A", 10 = "4Y", 11 = "5A", 12 = "5Y", 13 = "NC", 14 = "6A", 15 = "6Y", 16 = "NC" }

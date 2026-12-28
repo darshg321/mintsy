@@ -18,12 +18,12 @@ url = "https://www.st.com/resource/en/datasheet/stm32f103rc.pdf"
 sha256 = "c61db5e362b62f2fa8307d6bd07728e8a6adab0f453653aa7eace4b1cfc848bc"
 
 [rules]
-hclk_mhz = { value = 72, source = "table 10, fHCLK (page 44)" }
-apb1_mhz = { value = 36, source = "table 10, fPCLK1 (page 44)" }
-apb2_mhz = { value = 72, source = "table 10, fPCLK2 (page 44)" }
+hclk_mhz = { value = 72, page = 44, source = "table 10, fHCLK" }
+apb1_mhz = { value = 36, page = 44, source = "table 10, fPCLK1" }
+apb2_mhz = { value = 72, page = 44, source = "table 10, fPCLK2" }
 wait_state_mhz = { value = 24, source = "RM0008 3.3.3, FLASH_ACR: a wait state above 24 MHz, two above 48 MHz" }
-vdd_min = { value = 2.0, source = "table 10, VDD (page 44)" }
-vdd_max = { value = 3.6, source = "table 10, VDD (page 44)" }
+vdd_min = { value = 2.0, page = 44, source = "table 10, VDD" }
+vdd_max = { value = 3.6, page = 44, source = "table 10, VDD" }
 
 
 [functions]

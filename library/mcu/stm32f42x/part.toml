@@ -17,12 +17,12 @@ url = "https://www.st.com/resource/en/datasheet/stm32f429zi.pdf"
 sha256 = "6bc029f6d681b76cf16663e56edc4faba1d75f77b0ad91d1fd07d40631aec8bf"
 
 [rules]
-hclk_mhz = { value = 180, source = "table 17, fHCLK with over-drive (page 95)" }
-apb1_mhz = { value = 45, source = "table 17, fPCLK1 with over-drive (page 95)" }
-apb2_mhz = { value = 90, source = "table 17, fPCLK2 with over-drive (page 95)" }
-wait_state_mhz = { value = 30, source = "table 18, fFlashmax at 2.7 to 3.6 V (page 97)" }
-vdd_min = { value = 1.7, source = "table 17, VDD (page 95)" }
-vdd_max = { value = 3.6, source = "table 17, VDD (page 95)" }
+hclk_mhz = { value = 180, page = 95, source = "table 17, fHCLK with over-drive" }
+apb1_mhz = { value = 45, page = 95, source = "table 17, fPCLK1 with over-drive" }
+apb2_mhz = { value = 90, page = 95, source = "table 17, fPCLK2 with over-drive" }
+wait_state_mhz = { value = 30, page = 97, source = "table 18, fFlashmax at 2.7 to 3.6 V" }
+vdd_min = { value = 1.7, page = 95, source = "table 17, VDD" }
+vdd_max = { value = 3.6, page = 95, source = "table 17, VDD" }
 
 
 [functions]

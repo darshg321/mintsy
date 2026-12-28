@@ -3,7 +3,8 @@ description = "Digital temperature sensor, 16 bit, I2C and SMBus"
 manufacturer = "Texas Instruments"
 parts = ["TMP117MAIDRVR", "TMP117AIDRVR", "TMP117AIDRVRG4", "TMP117NAIDRVR"]
 status = "tested"
-leaves_out = "accuracy, noise, self-heating, supply current, the 1.8 V that it needs above 70 °C, bus timeout, the unique ID in EEPROM1 to EEPROM3 (they start at 0), wear of the EEPROM"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "accuracy, noise, self-heating, current for the bus and for programming the EEPROM, the 1.8 V that it needs above 70 °C, bus timeout, the unique ID in EEPROM1 to EEPROM3 (they start at 0), wear of the EEPROM"
 model = "TMP117"
 
 [[datasheet]]
@@ -32,6 +33,9 @@ factory = { value = [0x0220, 0x6000, 0x8000, 0x0000], page = 25, source = "table
 chip_id = { value = 0x0117, page = 25, source = "table 7-3", quote = "0Fh R 0117h Device_ID" }
 step_c = { value = 0.0078125, page = 13, source = "table 7-1", quote = "0.0078125 °C RESOLUTION" }
 temperature_range = { value = [-55, 150], page = 5, source = "section 6.3", quote = "TA Operating free-air temperature –55 150 °C" }
+active_ua = { value = 135, page = 6, source = "section 6.5, typical", quote = "Active Conversion, serial bus inactive 135 220 μA" }
+standby_ua = { value = 1.25, page = 6, source = "section 6.5, typical", quote = "Serial bus inactive. SCL, SDA, and ADD0 = V+. TA ISB Standby current(4) 1.25 3.1 μA" }
+shutdown_ua = { value = 0.15, page = 6, source = "section 6.5, at 25 C, typical", quote = "Shutdown current 0.15 0.5 μA" }
 
 [[package]]
 footprint = ["*WSON-6*"]

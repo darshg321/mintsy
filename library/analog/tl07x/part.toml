@@ -3,6 +3,7 @@ description = "JFET-input op-amps, dual and quad"
 manufacturer = "Texas Instruments"
 parts = ["TL072CDR", "TL074CN"]
 status = "tested"
+checked = "2026-12-28, by agent facts-a"
 leaves_out = "offset, bias current, bandwidth, slew rate, noise. Only DC levels: signals through capacitors and oscillators do not work"
 model = "OpAmp"
 by_pad = true
@@ -14,17 +15,21 @@ url = "https://www.ti.com/lit/ds/symlink/tl072.pdf"
 sha256 = "e884f5ddb351d5652c811182d05e696dc57f101c3c7a40b63f23d072e3b9136a"
 
 [rules]
-volts_min = { value = 4.5, source = "recommended operating conditions" }
-volts_max = { value = 40.0, source = "recommended operating conditions" }
-drop_high = { value = 1.5, source = "electrical characteristics, output swing from the positive rail" }
-drop_low = { value = 1.5, source = "electrical characteristics, output swing from the negative rail" }
-headroom = { value = 0.0, source = "electrical characteristics, common-mode range below the positive rail" }
+volts_min = { value = 4.5, page = 11, source = "section 5.3; 10 V in the NS and PS packages and for the TL07xM", quote = "All other devices 4.5 40" }
+volts_max = { value = 40.0, page = 11, source = "section 5.3; 30 V in the NS and PS packages and for the TL07xM", quote = "All other devices 4.5 40" }
+drop_high = { value = 1.5, page = 15, source = "section 5.8, at 30 V with 10 kOhm, typical", quote = "RL = 10 kΩ ±12 ±13.5", derived = "15 V - 13.5 V" }
+drop_low = { value = 1.5, page = 15, source = "section 5.8, at 30 V with 10 kOhm, typical", quote = "RL = 10 kΩ ±12 ±13.5", derived = "15 V - 13.5 V" }
+headroom_low = { value = 4.0, page = 11, source = "section 5.3, recommended input voltage; typically 3 V are enough at 30 V (page 15)", quote = "All other devices (VCC–) + 4 (VCC+) + 0.1", derived = "4 V above VCC-" }
+headroom = { value = 0.0, page = 15, source = "section 5.8, typical; 4 V are the limit that holds for all", quote = "VCM ±11 –12 to 15 V", derived = "15 V - 15 V" }
 
 [[match]]
 when = [{ id = ["TL072*"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 5
+source = "table 4-3"
+quote = ["1OUT 1", "1IN– 2", "1IN+ 3", "VCC– 4", "2IN+ 5", "2IN– 6", "2OUT 7", "VCC+ 8"]
 pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V-", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "V+" }
 
 [[match]]
@@ -32,4 +37,7 @@ when = [{ id = ["TL074*"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 8
+source = "table 4-6"
+quote = ["1OUT 1", "1IN– 2", "1IN+ 3", "VCC+ 4", "2IN+ 5", "2IN– 6", "2OUT 7", "3OUT 8", "3IN– 9", "3IN+ 10", "VCC– 11", "4IN+ 12", "4IN– 13", "4OUT 14"]
 pads = { 1 = "1OUT", 2 = "1IN-", 3 = "1IN+", 4 = "V+", 5 = "2IN+", 6 = "2IN-", 7 = "2OUT", 8 = "3OUT", 9 = "3IN-", 10 = "3IN+", 11 = "V-", 12 = "4IN+", 13 = "4IN-", 14 = "4OUT" }

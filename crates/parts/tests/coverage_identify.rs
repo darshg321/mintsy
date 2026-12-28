@@ -142,6 +142,7 @@ fn logic() {
     }
     rows.push(("SN74LXCH8T245PWR", "Package_SO:TSSOP-24", 24, "Logic"));
     rows.push(("SN74AXC8T245_UQFN", "antmicro:UQFN-24_4x2mm", 24, "Logic"));
+    rows.push(("SN74AVC4T245PWR", "Package_SO:TSSOP-16", 16, "Logic"));
     rows.push(("SN74LVCH16T245DGG", "Package_SO:TSSOP-48", 48, "Logic"));
     check("logic", &rows);
 }

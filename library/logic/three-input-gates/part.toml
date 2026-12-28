@@ -2,6 +2,7 @@ name = "Three-input gates"
 description = "74x10 NAND, 74x11 AND, 74x27 NOR and their 1G versions"
 manufacturer = "Texas Instruments"
 status = "tested"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "delays, setup and hold times, maximum clock, supply current. Flip-flops start low, in a real chip at random"
 model = "Logic"
 by_pad = true
@@ -26,7 +27,20 @@ title = "SCES487 (SN74LVC1G11)"
 url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g11.pdf"
 sha256 = "05464c6cc1df6867150f87b4ce274f41f34e1f7135fc81174f5b9cef70e3d561"
 
+[[datasheet]]
+title = "SCES486 (SN74LVC1G10)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g10.pdf"
+sha256 = "7ca982a8e45a30707af30e67674fe26dd63cc62c8092cd9fcb674fb9fed75835"
+
+[[datasheet]]
+title = "SCES488 (SN74LVC1G27)"
+url = "https://www.ti.com/lit/ds/symlink/sn74lvc1g27.pdf"
+sha256 = "a569fc21b4fa29cbcf909d803fb5b5ea6fbb08f3983492aebe28669e5911626d"
+
 [[cell]]
+page = 10
+source = "function table"
+quote = ["H H H L", "L X X H", "X L X H", "X X L H"]
 units = "123"
 in = ["#A", "#B", "#C"]
 out = ["#Y"]
@@ -37,6 +51,9 @@ when = [{ logic = ["10"] }]
 
 [[match.package]]
 footprint = ["*"]
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1B 2", "2A 3", "2B 4", "2C 5", "2Y 6", "GND 7", "3Y 8", "9 3A", "10 3B", "11 3C", "12 1Y", "13 1C", "14 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "2A", 4 = "2B", 5 = "2C", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "3C", 12 = "1Y", 13 = "1C", 14 = "VCC" }
 
 [[match]]
@@ -44,6 +61,10 @@ when = [{ logic = ["1G10"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES486 (SN74LVC1G10)"
+page = 3
+source = "pin functions"
+quote = ["A 1", "GND 2", "B 3", "4 Y", "5 VCC", "6 C"]
 pads = { 1 = "1A", 2 = "GND", 3 = "1B", 4 = "1Y", 5 = "VCC", 6 = "1C" }
 
 [[match]]
@@ -51,9 +72,17 @@ when = [{ logic = ["11"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS084 (SN74HC11)"
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1B 2", "2A 3", "2B 4", "2C 5", "2Y 6", "GND 7", "3Y 8", "9 3A", "10 3B", "11 3C", "12 1Y", "13 1C", "14 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "2A", 4 = "2B", 5 = "2C", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "3C", 12 = "1Y", 13 = "1C", 14 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS084 (SN74HC11)"
+page = 10
+source = "function table"
+quote = ["H H H H", "L X X L", "X L X L", "X X L L"]
 units = "123"
 in = ["#A", "#B", "#C"]
 out = ["#Y"]
@@ -64,9 +93,17 @@ when = [{ logic = ["1G11"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES487 (SN74LVC1G11)"
+page = 3
+source = "pin functions"
+quote = ["A 1", "GND 2", "B 3", "4 Y", "5 VCC", "6 C"]
 pads = { 1 = "1A", 2 = "GND", 3 = "1B", 4 = "1Y", 5 = "VCC", 6 = "1C" }
 
 [[match.cell]]
+datasheet = "SCES487 (SN74LVC1G11)"
+page = 10
+source = "function table"
+quote = ["H H H H", "L X X L", "X L X L", "X X L L"]
 units = "123"
 in = ["#A", "#B", "#C"]
 out = ["#Y"]
@@ -77,9 +114,17 @@ when = [{ logic = ["27"] }]
 
 [[match.package]]
 footprint = ["*"]
+datasheet = "SCLS088 (SN74HC27)"
+page = 3
+source = "pin functions"
+quote = ["1A 1", "1B 2", "2A 3", "2B 4", "2C 5", "2Y 6", "GND 7", "3Y 8", "9 3A", "10 3B", "11 3C", "12 1Y", "13 1C", "14 VCC"]
 pads = { 1 = "1A", 2 = "1B", 3 = "2A", 4 = "2B", 5 = "2C", 6 = "2Y", 7 = "GND", 8 = "3Y", 9 = "3A", 10 = "3B", 11 = "3C", 12 = "1Y", 13 = "1C", 14 = "VCC" }
 
 [[match.cell]]
+datasheet = "SCLS088 (SN74HC27)"
+page = 10
+source = "function table"
+quote = ["H X X L", "X H X L", "X X H L", "L L L H"]
 units = "123"
 in = ["#A", "#B", "#C"]
 out = ["#Y"]
@@ -90,9 +135,17 @@ when = [{ logic = ["1G27"], pins = 6 }]
 
 [[match.package]]
 footprint = ["", "*SOT*", "*SC-70*", "*SC70*", "*TSOP*", "*DBV*", "*DCK*"]
+datasheet = "SCES488 (SN74LVC1G27)"
+page = 3
+source = "pin functions"
+quote = ["A 1", "GND 2", "B 3", "4 Y", "5 VCC", "6 C"]
 pads = { 1 = "1A", 2 = "GND", 3 = "1B", 4 = "1Y", 5 = "VCC", 6 = "1C" }
 
 [[match.cell]]
+datasheet = "SCES488 (SN74LVC1G27)"
+page = 13
+source = "function table"
+quote = ["L L L H", "L L H L", "L H L L", "H L L L", "H H L L"]
 units = "123"
 in = ["#A", "#B", "#C"]
 out = ["#Y"]

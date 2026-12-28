@@ -4,7 +4,8 @@ manufacturer = "TDK InvenSense"
 parts = ["ICM-45605"]
 lcsc = ["C38673635"]
 status = "tested"
-leaves_out = "motion functions and self-test (eDMP), FIFO compression, external sensors, I3C, 3-wire SPI, FSYNC, trimming tolerances"
+checked = "2026-12-28, by agent facts-a"
+leaves_out = "motion functions and self-test (eDMP), FIFO compression, external sensors, I3C, 3-wire SPI, FSYNC, trimming tolerances, how many events a wake-on-motion interrupt waits for, the louder accelerometer noise above 8 g"
 model = "ICM456xx"
 
 [[datasheet]]
@@ -23,26 +24,31 @@ INT2 = ["FSYNC"]
 RESV = ["RESV*", "MAS_DA", "MAS_CLK", "NC"]
 
 [rules]
-supply = { value = [1.71, 3.6], source = "table 3, VDD" }
-supply_vddio = { value = [1.08, 3.6], source = "table 3, VDDIO" }
-supply_max = { value = 4.0, source = "table 9" }
-signal_headroom = { value = 0.5, source = "table 9" }
-input_levels = { value = [0.3, 0.7], source = "table 4: VIL and VIH as shares of VDDIO" }
-i2c_addresses = { value = [104, 105], source = "table 4, by AP_AD0" }
-address_open = { value = true, source = "table 10: AP_AD0 has a pull-up inside" }
-cs_pull_up = { value = 100000, source = "table 10 names a weak pull-up without a figure; an assumption" }
-spi_max_hz = { value = 24000000, source = "table 7" }
-start_up_us = { value = 1000, source = "table 4, start-up time for register access" }
-chip_id = { value = 229, source = "section 17.58" }
-gyro_start_us = { value = 35000, source = "table 1, gyro start-up time, typical" }
-accel_start_us = { value = 10000, source = "table 2, from sleep to valid data" }
-gyro_noise_dps = { value = 0.0038, source = "table 1, per root hertz" }
-accel_noise_g = { value = 7e-05, source = "table 2, per root hertz, up to 8 g" }
-six_axes_ua = { value = 420, page = 19, source = "supply currents, typical", quote = "6-Axis Gyroscope + Accelerometer (1600Hz ODR) 420 µA" }
-sleep_ua = { value = 2.2, page = 19, source = "supply currents, typical", quote = "Full-Chip Sleep Mode At 25ºC 2.2 µA" }
+supply = { value = [1.71, 3.6], page = 19, source = "table 3", quote = "VDD 1.71 1.8 3.6 V" }
+supply_vddio = { value = [1.08, 3.6], page = 19, source = "table 3; 1.1 V at least with I3C", quote = "VDDIO 1.08* 1.8 3.6 V" }
+supply_max = { value = 4.0, page = 25, source = "table 9", quote = ["Supply Voltage, VDD -0.5 V to +4 V", "Supply Voltage, VDDIO -0.5 V to +4 V"] }
+signal_headroom = { value = 0.5, page = 25, source = "table 9: FSYNC, SCL and SDA are named, taken for all signals", quote = "Input Voltage Level (FSYNC, SCL, SDA) -0.5 V to VDDIO + 0.5 V" }
+input_levels = { value = [0.3, 0.7], page = 20, source = "table 4: VIL and VIH as shares of VDDIO", quote = ["VIL, LOW-Level Input Voltage -0.5V 0.3*VDDIO V", "VIH, High Level Input Voltage 0.7*VDDIO V"] }
+i2c_addresses = { value = [104, 105], page = 20, source = "table 4, by AP_AD0", quote = ["AP_AD0 = 0 1101000", "AP_AD0 = 1 1101001"], derived = "binary 1101000 = 104, 1101001 = 105" }
+address_open = { value = true, page = 26, source = "table 10, notes to pin 1 (AP_SDO / AP_AD0)", quote = "By default, internal pull-up is enabled" }
+cs_pull_up = { value = 100000, source = "not in the datasheet: table 10 names a weak pull-up without a figure; an assumption" }
+spi_max_hz = { value = 24000000, page = 23, source = "table 7, at VDDIO of 1.71 V and more; 20 MHz below", quote = "fSPC, SCLK Clock Frequency Default 20 24 MHz" }
+start_up_us = { value = 1000, page = 20, source = "table 4", quote = "Start-up time for register read/write From power-up 1 ms" }
+chip_id = { value = 229, page = 100, source = "section \"WHO_AM_I\"", quote = "Reset value: 0xE5" }
+gyro_start_us = { value = 35000, page = 17, source = "table 1, typical; 45 ms at most", quote = "Gyroscope Start-Up Time Time from gyro enable to gyro drive ready 35 45 ms" }
+accel_start_us = { value = 10000, page = 18, source = "table 2, from sleep to valid data", quote = "From sleep mode to valid data 10 ms" }
+gyro_noise_dps = { value = 0.0038, page = 17, source = "table 1, per root hertz at 10 Hz", quote = "Rate Noise Spectral Density @ 10 Hz, 25°C 0.0038 º/s /√Hz" }
+accel_noise_g = { value = 7e-05, page = 18, source = "table 2, per root hertz, up to 8 g; 80 ug at 16 g", quote = "@ 10 Hz; Up to ±8g FSR 70 µg/√Hz" }
+six_axes_ua = { value = 420, page = 19, source = "table 3, low-noise mode at 1600 Hz, typical", quote = "6-Axis Gyroscope + Accelerometer (1600Hz ODR) 420 µA" }
+sleep_ua = { value = 2.2, page = 19, source = "table 3, typical", quote = "Full-Chip Sleep Mode At 25ºC 2.2 µA" }
+accel_ua = { value = 120, page = 19, source = "table 3, low-noise mode at 1600 Hz, typical", quote = "3-Axis Accelerometer (1600Hz ODR) 120 µA" }
+gyro_ua = { value = 360, page = 19, source = "table 3, low-noise mode at 1600 Hz, typical", quote = "3-Axis Gyroscope (1600Hz ODR) 360 µA" }
 
 [[package]]
 footprint = ["*LGA-14*"]
+page = 29
+source = "figure 4; the names of table 10 (pages 26 to 28)"
+quote = ["AP_SDO / AP_AD0 1", "RESV / MAS_DA 2", "RESV / MAS_CLK 3", "INT1 / INT 4", "8 VDD", "9 INT2", "10 RESV", "11 RESV", "AP_SDA / AP_SDIO / AP_SDI AP_SCL / AP_SCLK AP_CS 13 12 14", "6 5 7 ... VDDIO GND RESV"]
 pads = { 1 = "SDO", 2 = "RESV", 3 = "RESV", 4 = "INT1", 5 = "VDDIO", 6 = "GND", 7 = "RESV", 8 = "VDD", 9 = "INT2", 10 = "RESV", 11 = "RESV", 12 = "CS", 13 = "SCL", 14 = "SDA" }
 
 [[match]]

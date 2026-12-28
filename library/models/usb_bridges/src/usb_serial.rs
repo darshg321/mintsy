@@ -16,8 +16,8 @@ use serde_json::{Map, Value, json};
 const ENUMERATION: Ns = 100_000_000;
 const ENUMERATED: u32 = 100;
 const KEPT_CHARACTERS: usize = 1 << 16;
-/// Buffers of the chip in characters, to the board and to the computer: CP2102 datasheet, features. Others are alike.
-const BUFFERS: [usize; 2] = [640, 576];
+/// Buffers in characters, to the board and to the computer, of a chip whose entry says nothing: those of the CP2102.
+const BUFFERS: [f64; 2] = [640.0, 576.0];
 
 struct Channel {
     /// "U6 channel B"
@@ -43,6 +43,8 @@ pub(crate) struct UsbSerial {
     channels: Vec<Channel>,
     ready: bool,
     protocol: Option<Protocol>,
+    /// Characters it keeps on their way to the board and to the computer.
+    buffers: [usize; 2],
     /// D+ reaches a computer.
     linked: bool,
     /// A driver on the computer uses the USB side: it takes what it asks for, and the chip keeps only what it can.
@@ -55,12 +57,15 @@ pub(crate) struct UsbSerial {
 
 impl UsbSerial {
     pub fn new(spec: &PartSpec) -> Self {
-        let protocol = Protocol::new(&Figures::new(&spec.params));
+        let figures = Figures::new(&spec.params);
+        let protocol = Protocol::new(&figures);
+        let buffers = figures.range("buffers");
         Self {
             front: UsbFront::new(spec),
             channels: Vec::new(),
             ready: false,
             protocol,
+            buffers: if buffers[0] > 0.0 { buffers } else { BUFFERS }.map(|size| size as usize),
             linked: false,
             open: false,
             modem_pins: [None; 4],
@@ -157,7 +162,7 @@ impl UsbFunction for UsbSerial {
         if endpoint != protocol.output || !self.open || !protocol.orders.is_empty() {
             return 0;
         }
-        let room = BUFFERS[0].saturating_sub(channel.to_send.len() + channel.sender.queued());
+        let room = self.buffers[0].saturating_sub(channel.to_send.len() + channel.sender.queued());
         let taken = if data.len() <= room { data.len() } else { room - room % protocol.packet };
         channel.to_send.extend(&data[..taken]);
         taken
@@ -269,7 +274,7 @@ impl Part for UsbSerial {
     }
 
     fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
-        if self.front.is_reset(pin) {
+        if self.front.is_switch(pin) {
             self.front.update(ctx);
             self.follow_host(ctx);
         } else if self.front.is_data(pin) {
@@ -290,7 +295,7 @@ impl Part for UsbSerial {
 
     fn on_serial(&mut self, _ctx: &mut Ctx, pin: PinId, byte: SerialByte) {
         if let Some(channel) = self.channels.iter_mut().find(|channel| channel.receive == Some(pin) && channel.ready) {
-            if self.open && channel.received.len() >= BUFFERS[1] {
+            if self.open && channel.received.len() >= self.buffers[1] {
                 return; // the computer does not keep up, and the character is lost
             }
             if channel.received.len() >= KEPT_CHARACTERS {
