@@ -15,6 +15,7 @@ fn sessions() -> PathBuf {
 fn program(words: &[&str]) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_boardsim"));
     command.args(words).env("BOARDSIM_SESSIONS", sessions());
+    command.env("XDG_STATE_HOME", sessions()); // the last boards of a person are no place for tests
     command
 }
 fn boardsim(words: &[&str]) -> Output {
