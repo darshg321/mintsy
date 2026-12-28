@@ -88,7 +88,9 @@ fn a_sheet_looks_as_in_kicad() {
     }
     // KiCad plots the lines of a text one by one
     let rest: Vec<&str> = boxes.iter().filter(|(_, rooms)| !rooms.is_empty()).map(|(text, _)| *text).collect();
-    assert!(found > 370 && found + 30 > count, "{found} of {count}");
+    let several = inks(sheet).flat_map(|ink| &ink.texts).filter(|text| text.text.contains('\n'));
+    let lines: usize = several.map(|text| text.text.lines().count()).sum();
+    assert!(count > 400 && found + lines == count, "{found} and {lines} of {count}");
     for text in rest {
         let mut all = inks(sheet).flat_map(|ink| &ink.texts);
         assert!(all.any(|own| own.text.contains('\n') && own.text.contains(text)), "'{text}' is missing");
