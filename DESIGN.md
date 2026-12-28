@@ -152,6 +152,7 @@ share a name.
 |---|---|---|
 | `STM32` | `PA0`..`PK15`, `VREF+`, `BOOT0`, `NRST`, `VBAT`, `VDD`, `VDDA`, `VSS`, `VSSA`, `VCAP_1`, `VCAP_2` | |
 | `ESP32S3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO48` (`TXD0` is `GPIO43`, `RXD0` `GPIO44`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` `LNA_IN` too | `flash_mb`, `psram_mb`, `psram_lines` (4 or 8), `mac`, `seed` |
+| `ESP32C3` | module: `3V3` `GND` `EN` `GPIO0`..`GPIO21` (`TXD0` is `GPIO21`, `RXD0` `GPIO20`); bare chip: `VDD3P3` `VDD3P3_RTC` `VDD3P3_CPU` `VDDA` `VDD_SPI` `XTAL_P` `XTAL_N` | as `ESP32S3`, without PSRAM |
 | `RP2040` | `GPIO0`..`GPIO29`, `QSPI_SS` `QSPI_SCLK` `QSPI_SD0`..`QSPI_SD3`, `USB_DP` `USB_DM`, `XIN` `XOUT`, `RUN` `TESTEN` `SWCLK` `SWDIO`, `IOVDD` `DVDD` `USB_VDD` `ADC_AVDD` `VREG_VIN` `VREG_VOUT` `GND` | `flash_kb` for a module with its flash inside, `run_ma`, `sleep_ma`, `dormant_ma`, `seed` |
 | `Ws2812` | `VDD` `GND` `DIN` `DOUT` | `count` LEDs in the part, `supply`, `high_ns`, `reset_us`, `high_share` |
 | `Tft` | `VDD` `GND` `SCK` `SDI` `SDO` `CS` `DC` `RES`, `LEDA` `LEDK` (the LEDs behind the glass) or `BL` (a module's switch) | `memory` and `glass` ([columns, rows]), `offset` of the glass in the memory, `normally_dark` (IPS: right colours only with the inversion), `blue_first`, `frame_hz`, `identity`, `light_volts` `light_ohms` `light_amps` |
@@ -167,7 +168,7 @@ share a name.
 | `Ftdi` (real USB side: UART, bit-bang, MPSSE) | supplies as `UsbSerial` and `VCORE` `VPHY` `VPLL` `REF` `PWREN` `SUSPEND`; channels by bus: `ADBUS0`..`7` `ACBUS0`..`7` `BDBUS0` .. `DDBUS7`, or `DBUS0`..`7` `CBUS0`..`4` | as `UsbSerial` and `buses`, `release`, `packet`, `fifo_bytes`, `mpsse_channels`, `control_bus`, `drive_zero` |
 | `Ldo` | `IN` `OUT` `EN` `GND` `PG` `FB` `NC` | `volts` (the highest output, if `vref` at `FB` sets it), `dropout` at `dropout_amps` (less current needs less, in proportion; without a current it counts at any) or `dropout_points` ([[A, V], ...], for bipolar ones), `vin_min`, `vin_max`, `vin_abs` and `en_abs` (volts that destroy the pin), `amps_max`, `enable_volts` / `disable_volts` (on for sure from, off for sure up to), `en_float` (state of an open enable pin), `discharge_ohms`, `quiescent_ua` |
 | `Buck` | `VIN` `VOUT` `SW` `FB` `EN` `GND` `DNC` | `vref`, `vin_min` (starts there), `uvlo_hysteresis`, `vin_rated` (asked for), `vin_max`, `vin_abs`, `en_abs`, `fb_abs`, `ratio_min` (Vin/Vout), `duty_max`, `efficiency`, `quiescent_ua`, enable as the `Ldo`, `en_low` |
-| `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max` |
+| `Resistor` / `Capacitor` | `1` `2` | `ohms` / `farads`, `volts_max`. From 1 nF on (`board::CHARGES_FROM`) a capacitor from a signal wire to ground or a supply keeps its voltage and moves it with R x C of what is on the wire (`crates/board/src/charge.rs`): reset pins rise slowly, a wire that is let go stays. It never jumps and never leaves the circuit; a supply without a source is not lifted by it. A driver below 100 ohms takes it along at once; wires that a regulator feeds are left alone |
 | `Ferrite` | `1` `2` | `ohms` (treat as a small resistor) |
 | `Diode` / `Led` | `A` `K` | `vf`, `amps_max` / `vf`, `color` |
 | `PMosfet` / `NMosfet` | `G` `S` `D` | `vgs_th`, `rds_on`, `vgs_max` |
@@ -437,8 +438,11 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
 | `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
+| `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core` |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
-| `esp32s3` | module `library/models/esp32s3`: memory map, boot ROM, flash cache, peripherals, two cores, `Processor` |
+| `riscv` | in `library/cores`: RISC-V core, RV32 with the extensions and habits that a `Config` names; machine and user mode, PMP, triggers |
+| `esp` | in `library/cores`: the ESP32-S3 generation around any core: boot ROM, flash cache, peripherals, pins, `Processor`. A `Chip` describes one of them |
+| `esp32s3` `esp32c3` | modules in `library/models`: the cores of the chip, put into `esp` |
 | `avr` | in `library/cores`: the 8-bit AVR core (AVRe, AVRe+), checked against simavr instruction by instruction |
 | `avr8` | module `library/models/avr8`: Microchip's AVR chips; what is in each says a file made from Microchip's device descriptions (`chips/*.json`), so a chip with the same units is a file and a library entry |
 | `usb` | what the computer does: drivers for serial chips, FTDI MPSSE programming, serving USB devices to real programs |
@@ -462,6 +466,12 @@ goes back, so a processor may find it up to a turn ahead; what it does is still 
 its turn earlier may lie up to 1 us in the future (handle it when the chip gets there), one from a processor that has its
 turn later is up to 1 us old. A processor whose program is missing leaves its pins as an erased chip does. `Err` from
 `run_until` means the program cannot go on; the board and the other processors do, and a new supply or a reset may help.
+
+**One family, several chips** (`library/cores/esp`). The peripherals have the registers, signals and interrupt sources of the ESP32-S3. A relative
+has the same peripherals with other numbers, so it is a table: `chips/c3.rs` says what it has and where its signals and interrupts belong,
+`chips/c3_registers.rs` where its registers and fields are in the ESP32-S3, and `layout.rs` translates at the bus. No peripheral asks which chip it is in,
+except where the hardware really differs (a field of `Chip`). The tables are made from the register headers of ESP-IDF, in which both chips have
+the same names for the same things.
 
 **Programs.** `firmware = "x.hex"` in `[board]` is short for a board with one processor. The long form:
 
@@ -558,6 +568,16 @@ an entry; what differs in its converter or clock fuses is in `adc.rs` and `power
 `Processor::flash` is an ELF file with flash, EEPROM and fuses. The tests in `src/tests/reference.rs` compare whole programs with another simulator edge by edge
 and show what a firmware sends; `poll.rs` of the core skips rounds of loops that change nothing, so a register whose value depends on the time of the read needs
 its answer in `Bus::steady_until`.
+
+**ESP32 chips.** `esp` is written after the ESP32-S3. A `Chip` (`chips/s3.rs`, `chips/c3.rs`) says what another one has: address map, boot ROM, pads, number of
+units, clock and reset bits, interrupt sources, and where registers that both have lie elsewhere (`layout.rs`; `chips/c3_registers.rs` is made from the headers of
+ESP-IDF). What the manuals describe alike is one model, so what is repaired for one chip is repaired for both. `boot` (`cargo run -p esp --example boot -- flash.bin`)
+runs a flash image on a bare chip and prints UART0. No cache lines are modelled: a core that wants something from a cache that the
+other core has frozen waits, whatever it is, and one that wants something from a cache that is off gets the error that the chip gives. Checked for the ESP32-C3: sketches of Arduino, the releases of MicroPython and Tasmota, and esptool with its stub.
+
+**Loops that wait** (`corekit::Poll`) are skipped by whole rounds, in both cores of these chips, when a round leaves registers and memory as they were. A loop that only reads needs
+`Bus::steady`. One that gives a command in every round, such as asking a flash chip whether it is still erasing, needs a bus that knows whether that was the same command
+with the same result, and until when it will be: `Bus::again`, and `Bus::pass` for what is still under way. Nothing else may differ after that, neither time nor instructions.
 
 **Capacitors.** One between a supply and ground is only counted. One between two signals passes edges on and charges with the time constant that
 the wires around it give (`parts/src/coupling.rs`): the reset pulse of an Arduino comes from there. Capacitors from a signal to ground do nothing yet.

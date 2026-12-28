@@ -816,6 +816,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "corekit"
+version = "0.1.0"
+
+[[package]]
 name = "cortexm"
 version = "0.1.0"
 
@@ -1226,13 +1230,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "esp"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "corekit",
+ "linked",
+ "otg",
+ "riscv",
+ "serde_json",
+ "xtensa",
+]
+
+[[package]]
+name = "esp32c3"
+version = "0.1.0"
+dependencies = [
+ "board",
+ "esp",
+ "riscv",
+]
+
+[[package]]
 name = "esp32s3"
 version = "0.1.0"
 dependencies = [
  "board",
- "linked",
- "otg",
- "serde_json",
+ "esp",
  "xtensa",
 ]
 
@@ -2140,6 +2164,7 @@ dependencies = [
  "crsf",
  "ecp5",
  "esc",
+ "esp32c3",
  "esp32s3",
  "gps_ublox",
  "hdmi_monitor",
@@ -3316,6 +3341,13 @@ dependencies = [
  "wasm-bindgen-futures",
  "web-sys",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "riscv"
+version = "0.1.0"
+dependencies = [
+ "corekit",
 ]
 
 [[package]]
@@ -5062,6 +5094,9 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 [[package]]
 name = "xtensa"
 version = "0.1.0"
+dependencies = [
+ "corekit",
+]
 
 [[package]]
 name = "yoke"

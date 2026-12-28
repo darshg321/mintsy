@@ -9,7 +9,7 @@ kind = "connector"
 
 [[match]]
 when = [
-  { symbol = ["Connector:*", "Connector_*:*", "*:Conn_*", "*:Bus_*"] },
+  { symbol = ["*Connector*:*", "*:Conn_*", "*:Bus_*"] },
   { refs = ["J", "CN", "CON", "CONN", "P"] },
   { id = ["Conn_0*", "Conn_1*", "Conn_2*"] },
   { footprint = ["*PIN-HEADER*", "*PIN_HEADER*", "*PinHeader*", "*PinSocket*"] },

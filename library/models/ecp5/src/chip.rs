@@ -12,6 +12,8 @@ use std::collections::VecDeque;
 
 /// How often supplies are looked at that did not cross a logic threshold.
 const HOUSEKEEPING: Ns = 500_000;
+/// A supply may take its time: a regulator is often held back by a capacitor at its enable pin.
+const PATIENCE: Ns = 500_000_000;
 /// Inputs that nobody drives are looked for so long after the start of a design.
 const SETTLED: Ns = 10_000_000;
 /// The supplies that the power-on reset watches, in the order of `Figures::power_on`.
@@ -30,6 +32,8 @@ pub struct Ecp5 {
     check_at: Ns,
     floats_at: Option<Ns>,
     powered: bool,
+    /// Without its supplies since then.
+    dark_since: Ns,
     pub(crate) figures: Figures,
     events: Vec<PinEvent>,
     /// Events whose time has not come, in the order of their time.
@@ -59,6 +63,7 @@ impl Ecp5 {
             check_at: 0,
             floats_at: None,
             powered: false,
+            dark_since: 0,
             figures,
             events: Vec::new(),
             later: VecDeque::new(),
@@ -92,6 +97,7 @@ impl Ecp5 {
         };
         if powered != self.powered {
             self.powered = powered;
+            self.dark_since = self.now;
             if powered {
                 self.judge_supplies(board);
                 self.forget(board);
@@ -102,7 +108,7 @@ impl Ecp5 {
                 self.pins.release(board);
             }
         }
-        if !powered && self.now >= HOUSEKEEPING {
+        if !powered && self.now - self.dark_since >= PATIENCE {
             self.report_no_power(board);
         }
         self.look_at_reset(true, board);

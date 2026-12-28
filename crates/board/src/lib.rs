@@ -5,6 +5,7 @@
 //! faults show up as the behaviour they would cause.
 mod bounce;
 mod bus;
+mod charge;
 mod checks;
 mod chip_guard;
 mod clock;
@@ -49,6 +50,7 @@ mod wires;
 pub use host;
 
 pub use bus::I2cResult;
+pub use charge::CHARGES_FROM;
 pub use chip_guard::{lend, processor as guarded_processor};
 pub use clock::Clock;
 pub use copper::{Arrival, Copper, Curve, Reply, Source};

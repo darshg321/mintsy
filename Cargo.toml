@@ -17,6 +17,9 @@ library = { path = "crates/library" }
 cortexm = { path = "library/cores/cortexm" }
 fpga = { path = "library/cores/fpga" }
 xtensa = { path = "library/cores/xtensa" }
+corekit = { path = "library/cores/corekit" }
+esp = { path = "library/cores/esp" }
+riscv = { path = "library/cores/riscv" }
 avr = { path = "library/cores/avr" }
 otg = { path = "library/cores/otg" }
 stm32 = { path = "library/models/stm32" }
@@ -32,6 +35,7 @@ spi_nand = { path = "library/models/spi_nand" }
 analog_switch = { path = "library/models/analog_switch" }
 tft = { path = "library/models/tft" }
 esp32s3 = { path = "library/models/esp32s3" }
+esp32c3 = { path = "library/models/esp32c3" }
 ice40 = { path = "library/models/ice40" }
 ecp5 = { path = "library/models/ecp5" }
 avr8 = { path = "library/models/avr8" }

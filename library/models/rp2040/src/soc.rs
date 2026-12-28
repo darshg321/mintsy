@@ -452,8 +452,10 @@ impl Soc {
         if has(block::IO_QSPI) {
             self.gpio_reset(true, false);
         }
-        if has(block::PADS_BANK0) || has(block::PADS_QSPI) {
-            self.gpio_reset(has(block::PADS_QSPI), true);
+        for (block, qspi) in [(block::PADS_BANK0, false), (block::PADS_QSPI, true)] {
+            if has(block) {
+                self.gpio_reset(qspi, true);
+            }
         }
         self.irq_changed();
     }
@@ -583,7 +585,10 @@ impl Soc {
     /// Blocks on the slow bus, by their place: 16 KB each from 0x4000_0000.
     fn apb_read(&mut self, block: u32, offset: u32) -> Option<u32> {
         if let Some(what) = self.system.in_reset(block) {
-            self.held_in_reset(what);
+            // the SDK looks whether a PLL runs already before it takes it out of reset
+            if !matches!(block, 10 | 11) {
+                self.held_in_reset(what);
+            }
             return Some(0);
         }
         let now = self.now;
@@ -610,7 +615,8 @@ impl Soc {
     }
     /// For a read-modify-write: registers that do something when they are read are not used that way.
     fn apb_peek(&mut self, block: u32, offset: u32) -> u32 {
-        let reads_have_effects = matches!((block, offset), (13..=16, 0 | 8) | (17 | 18, 0x10 | 0x40..=0x68) | (19 | 21, 0x0C));
+        let reads_have_effects =
+            matches!((block, offset), (13 | 14, 0) | (15 | 16, 8) | (17 | 18, 0x10 | 0x40..=0x68) | (19 | 21, 0x0C));
         if reads_have_effects { 0 } else { self.apb_read(block, offset).unwrap_or(0) }
     }
     fn apb_write(&mut self, block: u32, offset: u32, value: u32) -> Option<()> {
