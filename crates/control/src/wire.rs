@@ -9,11 +9,19 @@ use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 /// Names a folder of one's own for sessions, apart from all others on this computer.
 const SESSIONS: &str = "BOARDSIM_SESSIONS";
+
+static APART: OnceLock<PathBuf> = OnceLock::new();
+
+/// From now on this program neither sees nor shows a board outside of a folder of its own. Every test calls this first: a board
+/// that somebody uses on this computer must not make it fail, and it must not touch that board.
+pub fn keep_apart() {
+    APART.get_or_init(|| std::env::temp_dir().join(format!("boardsim-apart-{}", std::process::id())));
+}
 
 /// Only this user can enter it.
 fn folder() -> Result<PathBuf, String> {
@@ -22,7 +30,7 @@ fn folder() -> Result<PathBuf, String> {
     let folder = if cfg!(test) {
         // tests must not depend on the boards that somebody runs on this computer, nor on each other
         std::env::temp_dir().join(format!("boardsim-test-{}-{:?}", std::process::id(), std::thread::current().id()))
-    } else if let Some(own) = folder(SESSIONS) {
+    } else if let Some(own) = APART.get().cloned().or_else(|| folder(SESSIONS)) {
         own
     } else {
         folder("XDG_RUNTIME_DIR")
