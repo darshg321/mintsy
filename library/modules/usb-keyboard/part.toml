@@ -1,7 +1,9 @@
+# Compared: report descriptor page 79 (E.6), requests page 61, protocol and idle time pages 63 and 64 of the document.
 # Plug-in modules have no match: board.toml wires them up. Settings: type (a text), keys (names of the keys that are down), connected. params: low_speed, name, strokes_per_second.
 name = "USB keyboard"
 description = "USB keyboard, HID boot protocol, full or low speed"
 status = "assumed"
+checked = "2026-12-28, by agent facts-c"
 leaves_out = "suspend and remote wake-up"
 model = "UsbKeyboard"
 
