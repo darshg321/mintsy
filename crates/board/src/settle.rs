@@ -160,18 +160,23 @@ impl Fabric {
             self.moved.sort_unstable_by_key(|net| (!self.core.nets[*net as usize].clocks, *net));
             self.moved.dedup();
         }
-        for at in 0..self.moved.len() {
-            if self.core.nets[self.moved[at] as usize].left_alone {
+        // taken out, because telling somebody can lead back here
+        let mut moved = std::mem::take(&mut self.moved);
+        for net in &moved {
+            if self.core.nets[*net as usize].left_alone {
                 continue;
             }
-            for index in self.core.supplied_by.range(self.moved[at]) {
+            for index in self.core.supplied_by.range(*net) {
                 self.update_power(self.core.supplied_by.at(index) as usize);
             }
         }
-        for at in 0..self.moved.len() {
-            self.raise_levels(self.moved[at]);
+        for net in &moved {
+            self.raise_levels(*net);
         }
-        self.moved.clear();
+        if self.moved.is_empty() {
+            moved.clear();
+            self.moved = moved; // keep the storage
+        }
     }
 
     pub(crate) fn update_power(&mut self, index: usize) {
