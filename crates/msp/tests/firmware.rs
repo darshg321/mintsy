@@ -43,7 +43,10 @@ fn mini_air() -> Option<Usb> {
     let loaded = match loaded {
         Ok(loaded) => loaded,
         Err(error) => {
-            eprintln!("skipped: {error:#}");
+            // a library or model that is missing is no reason to skip
+            let text = format!("{error:#}");
+            assert!(text.contains("does not exist"), "{text}");
+            eprintln!("skipped: {text}");
             return None;
         }
     };

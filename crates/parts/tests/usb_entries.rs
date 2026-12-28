@@ -118,8 +118,7 @@ impl Bench {
 
 fn each(library: &Library, model: &str, test: impl Fn(&str, &Rule, Bench)) -> usize {
     let mut count = 0;
-    for rule in library.rules().iter().filter(|rule| rule.model == model) {
-        let entry = &library.entries()[rule.entry];
+    for (entry, rule) in library.rules().filter(|(_, rule)| rule.model == model) {
         for package in &rule.package {
             test(&entry.id, rule, Bench::new(entry, rule, package));
             count += 1;
@@ -219,7 +218,7 @@ fn converters_with_a_real_usb_side() {
 fn an_ft232h_from_a_users_folder() {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/library");
     linked::register();
-    let library = Library::open(&[folder]).expect("library");
+    let library = Library::open(&[library::Shelf { folder, user: true, index: false }]).expect("library");
     let count = each(&library, "Ftdi", |id, rule, bench| {
         if id == "ft232h" {
             converter(id, rule, bench);
@@ -234,7 +233,7 @@ fn a_low_io_supply() {
     linked::register();
     let library = Library::built_in().expect("library");
     let entry = library.entry("ch343").expect("entry");
-    let rule = library.rules().iter().find(|rule| library.entries()[rule.entry].id == "ch343").expect("rule");
+    let (_, rule) = library.rules().find(|(entry, _)| entry.id == "ch343").expect("rule");
     let mut bench = Bench::new(entry, rule, &rule.package[0]);
     bench.drive("VCC", 0.0, 0.05);
     bench.drive("VCCIO", 1.8, 0.05);
