@@ -1,0 +1,139 @@
+title: boardsim
+about: boardsim runs your KiCad board with its real firmware on your computer. Press its buttons, plug in its cables, measure its nets and see what is wrong before you order it.
+---
+<section class="first wide">
+  <div class="say">
+    <h1>Switch it on before you order it.</h1>
+    <div>
+      <p class="lead">boardsim runs a KiCad board with its real, unmodified firmware on your computer. You press its buttons, plug in its cables and measure its nets. It tells you when something is wrong.</p>
+      <p class="buttons"><a class="button" href="@/download.html">Download for Linux</a> <a class="button plain" href="@/{{try}}">Try it in the browser</a></p>
+    </div>
+  </div>
+  <x-clip name="hero" alt="The app with the circuit board iCEBreaker filling the window. The pointer holds down the button at the lower left and the green light beside it comes on, while five lights at the right count.">The iCEBreaker, an open FPGA board, running an example design by its makers. The chip reads the design from the flash memory on the board, as it does on a real one. It also adds up the buttons that are down: one lights the green LED, two the red one.</x-clip>
+</section>
+
+<x-signal name="flash"/>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>The netlist decides what a pin touches.</h2>
+    <div class="quiet">
+      <p>Nobody writes down what the board should do. The firmware sets a pin, the pin drives a net, and only what hangs on that net notices. If two lines are crossed on the board, they are crossed here.</p>
+    </div>
+  </div>
+  <div class="rows">
+    <div><h3>Your project</h3><p>The schematic and the board, straight from the files of KiCad 7 or later. KiCad does not have to be installed, and nothing in your project is changed.</p></div>
+    <div><h3>Your firmware</h3><p>The file that you would flash, instruction by instruction, on a model of the processor or FPGA it was built for.</p></div>
+    <div><h3>Every other chip</h3><p>{{parts}} entries in the library, each written from its datasheet: registers, supply limits, currents, and how long things take.</p></div>
+  </div>
+  <p><a class="more" href="@/how.html">How it works</a></p>
+</section>
+
+<x-signal name="bounce"/>
+
+<section class="idea beside wide">
+  <div class="say">
+    <h2>What a hand can do, you can do.</h2>
+    <p class="quiet">Buttons press where you press them. Switches slide, jumpers open, cables come out. Pull the USB plug and the board loses its power, unless a battery holds it up.</p>
+    <p class="quiet">Contacts bounce as real ones do. The line above is such a press, recorded on this board.</p>
+  </div>
+  <x-clip name="hands" alt="The part of the board with three buttons and five lights, seen from close. A button goes down under the pointer and a light comes on.">One button is held down, a second one is pressed: green gives way to red, because the design in the FPGA counts them.</x-clip>
+</section>
+
+<x-signal name="serial"/>
+
+<section class="idea beside turned wide">
+  <x-part name="iceprog"/>
+  <div class="say">
+    <h2>Every program sees a real board.</h2>
+    <p class="quiet">Plug the simulated cable into your computer and Linux finds a USB device, loads its usual driver and gives it its usual name in <code>/dev</code>.</p>
+    <p class="quiet">So the tools that you have already work: the maker's flasher, a serial terminal, your own test script. None of them knows about boardsim.</p>
+    <p><a class="more" href="@/docs/usb.html">USB and other programs</a></p>
+  </div>
+</section>
+
+<x-signal name="lights"/>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>Measure anything. Nothing slips off.</h2>
+    <p class="quiet">Point at a pad and read its voltage. Click it and it is recorded: levels, volts, and the bytes in them. Current, power and temperature of every part, the life of the battery, the picture on the monitor and the sound of the speaker are there as well.</p>
+  </div>
+  <x-shot name="measure" alt="Below the board, recorded signals of the flash memory with their decoded bytes; at the right the chosen net with its voltage and every pin on it.">What the FPGA and its flash memory say to each other. Recordings open in PulseView and GTKWave.</x-shot>
+</section>
+
+<section class="idea beside wide">
+  <div class="say">
+    <h2>The schematic is live too.</h2>
+    <p class="quiet">Voltages stand at the nets, currents at the parts, and a supply that is dead looks dead. What you choose on the board is chosen in the schematic.</p>
+  </div>
+  <x-shot name="both" alt="The board and one sheet of its schematic side by side. The same net is highlighted in both.">One net, seen from both sides.</x-shot>
+</section>
+
+<x-signal name="rail"/>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>Copper is a part.</h2>
+    <div>
+      <p class="quiet">A trace has resistance, inductance and neighbours. boardsim works them out from the copper as you drew it and puts them into the circuit that runs. Your firmware decides which clocks and edges there are, so the ringing, the sagging supply and the radiated field belong to this board with this program.</p>
+      <p><a class="more" href="@/physics.html">Physics of the copper</a></p>
+    </div>
+  </div>
+  <x-shot name="physics" alt="A supply net on the board, coloured by its voltage.">&nbsp;</x-shot>
+</section>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>A review that also says what does not matter.</h2>
+    <div>
+      <p class="quiet">Every point has the number that was found, the number that counts, and how sure that is. Advice that is often repeated and does not apply to your board is on the list as well, with the reason.</p>
+      <p><a class="more" href="@/review.html">What the review looks at</a></p>
+    </div>
+  </div>
+  <x-part name="verdicts"/>
+</section>
+
+<section class="idea beside turned wide">
+  <x-part name="quote"/>
+  <div class="say">
+    <h2>Every figure has a page.</h2>
+    <p class="quiet">A number in the library says which document it is from, on which page, and what is printed there. A command reads the datasheet again and compares.</p>
+    <p class="quiet">What nobody could check is marked as such.</p>
+    <p><a class="more" href="@/library.html">The library</a></p>
+  </div>
+</section>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>An unknown sensor, running in seven minutes.</h2>
+    <div>
+      <p class="quiet">Everything in boardsim is a command, and every command is a tool for AI agents. This one was given a board with a sensor that the library did not have. It read the datasheet, wrote the model, had it checked, and got the firmware on the board to report the right temperature.</p>
+      <p><a class="more" href="@/agents.html">What it did, call by call</a></p>
+    </div>
+  </div>
+  <x-part name="trial"/>
+</section>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>What it does not know.</h2>
+    <p class="quiet">A simulator that hides its gaps is worth nothing. These are the large ones; for every part of your board, the program names the small ones.</p>
+  </div>
+  <x-part name="gaps"/>
+  <p><a class="more" href="@/limits.html">All of what is not simulated</a></p>
+</section>
+
+<section class="idea wide">
+  <div class="say">
+    <h2>Yours to look at all day.</h2>
+    <p class="quiet">Twelve themes come with the app, and your own is a short file. Choose one here and this page wears it.</p>
+  </div>
+  <fieldset class="themes"><legend class="unseen">Theme of this page</legend><x-part name="themes"/></fieldset>
+</section>
+
+<section class="last wide">
+  <h2>Open a board that you know.</h2>
+  <p class="quiet">You will see soon enough whether to believe the rest.</p>
+  <p class="buttons"><a class="button" href="@/download.html">Download for Linux</a> <a class="button plain" href="@/{{try}}">Try it in the browser</a></p>
+</section>
