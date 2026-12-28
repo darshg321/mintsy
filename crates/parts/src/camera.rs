@@ -1,6 +1,6 @@
 //! Analog FPV camera and an IRC Tramp video transmitter.
 use crate::uart::{Transmitter, supply_range};
-use board::{Ctx, Ns, Part, PartSpec, PinId, SerialByte, Setting, Severity, VideoSignal};
+use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, SerialByte, Setting, Severity, VideoSignal};
 use serde_json::{Value, json};
 
 pub(crate) struct AnalogCamera {
@@ -209,7 +209,7 @@ impl Part for VtxTramp {
             } else {
                 self.errors += 1;
                 let name = ctx.reference();
-                ctx.report(Severity::Warning, "tramp-checksum", &[&name], || format!("{name} received a damaged Tramp command"));
+                ctx.report(Severity::Warning, Kind::Signal, &[&name], || format!("{name} received a damaged Tramp command"));
             }
         }
     }

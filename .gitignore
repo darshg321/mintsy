@@ -3,3 +3,4 @@
 /.ref
 /.spike
 /library/.datasheets
+/boards/*/build

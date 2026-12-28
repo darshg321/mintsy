@@ -3,7 +3,7 @@
 use super::cycle::{Cycle, Phase, Settings};
 use crate::electrical::{Consumer, MS, OpenDrain, PATIENCE, probe, rounded, wired};
 use crate::passive::join_pads;
-use board::{Ctx, Level, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Level, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::{Map, Value, json};
 
@@ -268,23 +268,23 @@ impl LinearCharger {
         let amps = self.sheet.charge_factor / ohms.max(1.0);
         if !ohms.is_finite() || ohms < SHORT_OHMS {
             let fault = if ohms.is_finite() { "is shorted to ground" } else { "has no resistor to ground" };
-            ctx.report(Severity::Error, "charger-resistor", &[&name, "PROG"], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, "PROG"], || {
                 format!("{label} {fault}: {name} never charges the battery")
             });
         } else if amps > self.sheet.amps_max * 1.05 {
             let most = self.sheet.amps_max;
-            ctx.report(Severity::Warning, "charger-resistor", &[&name, "PROG"], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name, "PROG"], || {
                 format!("{label} has {ohms:.0} Ohm, which asks for {amps:.2} A, but {name} is made for {most} A at most")
             });
         }
         if let Some(pin) = pins.enable.filter(|pin| ctx.level(*pin) == Level::Floating) {
             let label = ctx.pin_label(pin);
-            ctx.report(Severity::Warning, "charger-enable-floating", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Level, &[&name], || {
                 format!("{label} floats: {name} may or may not charge. Tie it to the supply")
             });
         }
         if self.is_paused(ctx, pins) {
-            ctx.report(Severity::Warning, "charger-temperature", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name], || {
                 format!("{name} does not charge: its TEMP pin says that the battery is too hot or too cold. GND there switches that off")
             });
         }

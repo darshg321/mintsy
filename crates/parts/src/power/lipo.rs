@@ -1,7 +1,7 @@
 //! `LiPo`: one lithium polymer cell with its protection circuit, on two or three wires.
 use crate::electrical::{MS, flag, number, rounded, wired};
 use crate::passive::join_pads;
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Setting, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity};
 use serde_json::{Value, json};
 
 /// Voltage without load over the charge in percent: a common table for lithium polymer cells at room temperature, with the steep end
@@ -243,7 +243,7 @@ impl Part for LiPo {
         }
         let (name, net, cause) = (ctx.reference(), ctx.net_name(positive), ctx.where_current_goes(positive));
         let (amps, protected) = (self.amps, self.protected);
-        ctx.report(Severity::Error, "supply-short", &[&name, &net], || {
+        ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
             let ends = if protected { "its protection switches it off" } else { "it has no protection and can catch fire" };
             format!("{name} is overloaded: {amps:.1} A flow out of it{cause}, and {ends}")
         });

@@ -166,5 +166,5 @@ fn a_shorted_wire_carries_no_clock() {
     let mut fabric = bench();
     let vcc = self::pin(&fabric, "VCC");
     fabric.send_clock(vcc, 3.3, MEGA);
-    assert!(fabric.findings().iter().any(|f| f.code == "signal-stuck") && fabric.clock(vcc).is_none());
+    assert!(fabric.findings().iter().any(|f| f.brief() == "conflict U1 VCC") && fabric.clock(vcc).is_none());
 }

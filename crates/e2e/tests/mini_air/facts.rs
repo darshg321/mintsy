@@ -1,7 +1,7 @@
 //! What a working Mini-Air does. Every fact looks at what the firmware says and, where there is one, at what the chip
 //! model saw, so that neither side can pass alone.
 use crate::boards;
-use board::{Finding, Severity};
+use board::{Finding, Kind, Severity};
 use e2e::{FirmwareView, Outcome, SLIDERS, TILT_DEG};
 use serde_json::Value;
 
@@ -108,18 +108,16 @@ pub fn assert_lost(o: &Outcome, lost: &[&str]) {
 /// Warnings and errors this board has and the healthy one has not.
 pub fn new_findings(o: &Outcome) -> Vec<&Finding> {
     let healthy = boards::healthy().unwrap();
-    let known = |f: &Finding| healthy.checks.iter().chain(&healthy.findings).any(|k| k.code == f.code && k.refs == f.refs);
+    let known = |f: &Finding| healthy.checks.iter().chain(&healthy.findings).any(|k| k.brief() == f.brief());
     o.checks.iter().chain(&o.findings).filter(|f| f.severity > Severity::Info && !known(f)).collect()
 }
 
-/// Somebody reading the new findings is led to `culprit`, in these words, and to nothing else.
-pub fn assert_blamed(o: &Outcome, culprits: &[&str], words: &[&str]) {
+/// The new findings say what kind of trouble there is with the first of these parts and nets, and blame nothing else.
+pub fn assert_blamed(o: &Outcome, culprits: &[&str], kind: Kind) {
     let new = new_findings(o);
-    let list: Vec<String> = new.iter().map(|f| format!("{:?} {} {:?}: {}", f.severity, f.code, f.refs, f.message)).collect();
-    let names = |f: &Finding, name: &str| f.refs.iter().any(|r| r == name) && f.message.contains(name);
-    let explained = new.iter().any(|f| names(f, culprits[0]) && words.iter().all(|w| f.message.contains(w)));
-    assert!(explained, "no finding names {} with the words {words:?}: {list:#?}", culprits[0]);
-    let stray: Vec<_> =
-        new.iter().zip(&list).filter(|(f, _)| !culprits.iter().any(|c| names(f, c))).map(|(_, text)| text).collect();
+    let list: Vec<String> = new.iter().map(|f| format!("{:?} {}: {}", f.severity, f.brief(), f.text())).collect();
+    assert!(new.iter().any(|f| f.kind == kind && f.is_about(culprits[0])), "no {kind:?} about {}: {list:#?}", culprits[0]);
+    let blamed = |f: &Finding| culprits.iter().any(|culprit| f.is_about(culprit));
+    let stray: Vec<_> = new.iter().zip(&list).filter(|(f, _)| !blamed(f)).map(|(_, text)| text).collect();
     assert!(stray.is_empty(), "findings that blame something else than {culprits:?}: {stray:#?}");
 }

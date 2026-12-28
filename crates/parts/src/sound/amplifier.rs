@@ -2,7 +2,7 @@
 use super::bridge::Bridge;
 use super::{Inputs, declare_supplies};
 use crate::electrical::{Consumer, rounded, wired};
-use board::{Branch, Ctx, Level, Ns, Part, PartSpec, PinId, Severity, Sound};
+use board::{Branch, Ctx, Kind, Level, Ns, Part, PartSpec, PinId, Severity, Sound};
 use library::Figures;
 use serde_json::{Map, Value, json};
 
@@ -81,7 +81,7 @@ impl SpeakerAmp {
             enabled &= level == Level::High;
             if level == Level::Floating {
                 let (name, label) = (ctx.reference(), ctx.pin_label(pin));
-                ctx.report(Severity::Warning, "amplifier-enable-floating", &[&name, &label], || {
+                ctx.report(Severity::Warning, Kind::Level, &[&name, &label], || {
                     format!("{label} floats: nobody can tell whether {name} plays. Drive it, or tie it to the supply")
                 });
             }
@@ -196,7 +196,7 @@ impl Part for SpeakerAmp {
             let worst = worst.max_by(|a, b| (a.1 - self.rest).abs().total_cmp(&(b.1 - self.rest).abs()));
             let Some((pin, volts)) = worst else { continue };
             let (label, net, rest) = (ctx.pin_label(pin), ctx.net_name(pin), self.rest);
-            ctx.report(Severity::Error, "amplifier-input-dc", &[&name, &label], || {
+            ctx.report(Severity::Error, Kind::Level, &[&name, &label], || {
                 format!(
                     "{label} rests at {rest:.2} V by itself, but {net} holds it at {volts:.2} V. {name} amplifies that like a signal: \
                      {:.1} V of direct current stay on its output and little or no sound is left. The input needs a coupling \

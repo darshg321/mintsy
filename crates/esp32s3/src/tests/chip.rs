@@ -14,7 +14,11 @@ const PULL_UP: (&str, &str, f64) = ("3V3", "EN", 10e3);
 
 /// A module with a supply, resistors, and 1 uF at EN.
 fn module(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>) -> Bench {
-    let nets = ["3V3", "GND", "EN", "GPIO0", "GPIO3", "GPIO45", "GPIO46"];
+    with(resistor, firmware, &[], vec![])
+}
+/// The same with more pads and parts on it.
+fn with(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>, pads: &[&str], more: Vec<PartSpec>) -> Bench {
+    let nets = [&["3V3", "GND", "EN", "GPIO0", "GPIO3", "GPIO45", "GPIO46"], pads].concat();
     let pins: Vec<(&str, &str)> = nets.iter().map(|n| (*n, *n)).collect();
     let mut parts = vec![
         part("U1", "ESP32S3", &pins, &json!({ "flash_mb": 4 })),
@@ -22,10 +26,11 @@ fn module(resistor: &[(&str, &str, f64)], firmware: Option<&Firmware>) -> Bench 
         part("C1", "Capacitor", &[("1", "EN"), ("2", "GND")], &json!({ "farads": 1e-6 })),
     ];
     parts.extend(resistors(resistor));
+    parts.extend(more);
     let spec = BoardSpec {
         name: "module".into(),
         processors: vec!["U1".into()],
-        nets: nets.map(String::from).to_vec(),
+        nets: nets.iter().map(|net| (*net).to_owned()).collect(),
         parts,
         faults: Vec::new(),
     };
@@ -48,13 +53,13 @@ impl Bench {
 #[test]
 fn an_enable_pin_without_a_pull_up_keeps_the_chip_off() {
     let (state, codes) = module(&[], None).after(50);
-    assert_eq!((state.as_str(), &codes[..]), ("enable pin floating", &["mcu-enable-floating"][..]));
+    assert_eq!((state.as_str(), &codes[..]), ("enable pin floating", &["level"][..]));
 }
 
 #[test]
 fn a_low_enable_pin_keeps_the_chip_off() {
     let (state, codes) = module(&[PULL_UP, ("EN", "GND", 100.0)], None).after(50);
-    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["mcu-disabled"][..]));
+    assert_eq!((state.as_str(), &codes[..]), ("held in reset", &["silent"][..]));
 }
 
 /// 10 kOhm and 1 uF get to 0.75 of the supply after 13.9 ms.
@@ -62,23 +67,23 @@ fn a_low_enable_pin_keeps_the_chip_off() {
 fn the_capacitor_at_the_enable_pin_delays_the_start() {
     let mut bench = module(&[PULL_UP], None);
     assert_eq!(bench.after(13).0, "starting");
-    assert_eq!(bench.after(3), ("empty".to_owned(), vec!["mcu-empty"]));
+    assert_eq!(bench.after(3), ("empty".to_owned(), vec!["program"]));
 }
 
 #[test]
 fn a_low_gpio0_is_reported_as_download_mode() {
     let firmware = Firmware::default();
     let (_, codes) = module(&[PULL_UP, ("GPIO0", "GND", 1e3)], Some(&firmware)).after(20);
-    assert!(codes.contains(&"mcu-download-mode"), "{codes:?}");
+    assert!(codes.contains(&"program"), "{codes:?}");
     let (_, codes) = module(&[PULL_UP], Some(&firmware)).after(20); // its own pull-up is enough
-    assert!(!codes.contains(&"mcu-download-mode"), "{codes:?}");
+    assert!(!codes.contains(&"program"), "{codes:?}");
 }
 
 #[test]
 fn a_high_gpio45_starves_the_flash() {
     let firmware = Firmware::default();
     let (_, codes) = module(&[PULL_UP, ("GPIO45", "3V3", 1e3)], Some(&firmware)).after(20);
-    assert!(codes.contains(&"mcu-vdd-spi"), "{codes:?}");
+    assert!(codes.contains(&"program"), "{codes:?}");
 }
 
 #[test]
@@ -135,4 +140,27 @@ fn crossed_data_lines_leave_the_flash_silent() {
     soc.write_word(&mut mem, 0x600C_5004, 2).unwrap();
     soc.write_word(&mut mem, 0x600C_4000, 1).unwrap();
     assert_eq!(mem.read_u8(0x3C01_0004), Ok(0xFF));
+}
+
+/// esptool over the chip's own USB port: a reset into download mode with DTR and RTS. The watchdog that guards the start from
+/// flash must stay out of it, or it ends a download after a second or two.
+#[test]
+fn a_download_over_usb_may_take_its_time() {
+    let host = part("PC1", "UsbHost", &[("DP", "GPIO20"), ("DM", "GPIO19"), ("GND", "GND")], &json!({}));
+    let mut bench = with(&[PULL_UP], Some(&Firmware::default()), &["GPIO19", "GPIO20"], vec![host]);
+    bench.after(200);
+    let reset = |bench: &mut Bench, lines: &[(bool, bool)]| {
+        for (dtr, rts) in lines {
+            bench.chip.serial(0).unwrap().configure(board::Line { baud: 115_200, dtr: *dtr, rts: *rts });
+            bench.after(1);
+        }
+    };
+    reset(&mut bench, &[(false, false), (true, false), (true, true), (false, true)]);
+    // The super watchdog runs in this mode too, until esptool turns it off; it needs a second.
+    assert_eq!(bench.after(800).0, "waiting for a download");
+    let resets = bench.chip.status()["resets"].clone();
+    assert_eq!(resets, json!({ "Chip": 1, "UsbUart": 1 }));
+    // and without DTR it starts from flash again
+    reset(&mut bench, &[(false, false), (false, true)]);
+    assert_eq!(bench.after(5).0, "running");
 }

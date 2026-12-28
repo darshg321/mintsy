@@ -1,277 +1,318 @@
-//! The servers and the simulation thread together, with a stand-in board.
-use crate::fake::FakeSim;
-use crate::motion::Mount;
-use crate::runner::{self, Action, Handle};
-use crate::server::{self, Site};
-use crate::sim::{Builder, Built};
-use crate::usb;
-use board::{BoardSpec, PartSpec, PinSpec};
-use kicad::Layout;
-use serde_json::{Value, json};
-use std::collections::BTreeMap;
+//! The three ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
+use crate::page::{Site, serve};
+use crate::{cli, mcp};
+use control::{Desk, Keep};
+use serde_json::{Map, Value, json};
+use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
-use std::sync::{Arc, RwLock};
-use std::time::{Duration, Instant};
-use tungstenite::client::IntoClientRequest;
-use tungstenite::http::HeaderValue;
-use tungstenite::{Message, WebSocket};
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-const PATIENCE: Duration = Duration::from_secs(10);
+const PATIENCE: Duration = Duration::from_secs(20);
 
-fn spec(faults: &[String]) -> BoardSpec {
-    let part = |reference: &str, model: &str, external: bool, pins: &[(&str, &str)]| PartSpec {
-        reference: reference.into(),
-        model: model.into(),
-        external,
-        pins: pins
-            .iter()
-            .map(|(name, net)| PinSpec { number: (*name).into(), name: (*name).into(), net: Some((*net).into()) })
-            .collect(),
-        ..PartSpec::default()
-    };
-    BoardSpec {
-        name: "Bench".into(),
-        nets: ["GND", "+BATT", "+5V", "VBUS", "/ICM_SCK", "/ICM_SDO", "/ICM_SDI", "/ICM_CS", "/MTR1"].map(String::from).to_vec(),
-        parts: vec![
-            part("U2", "ICM42688P", false, &[("SCLK", "/ICM_SCK"), ("SDO", "/ICM_SDO"), ("SDI", "/ICM_SDI"), ("CS", "/ICM_CS")]),
-            part("BAT1", "Battery", true, &[("POS", "+BATT"), ("NEG", "GND")]),
-            part("USB1", "UsbHost", true, &[("VBUS", "VBUS"), ("GND", "GND")]),
-        ],
-        faults: faults.to_vec(),
-        ..BoardSpec::default()
+/// A copy of the demo board that a test may add files to. Goes away with the test.
+struct Demo(PathBuf);
+
+impl Demo {
+    fn new(name: &str) -> Self {
+        let folder = std::env::temp_dir().join(format!("boardsim-demo-{}-{name}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
+        std::fs::copy(demo, folder.join("demo.net")).unwrap();
+        std::fs::write(folder.join("blink.bin"), blinker()).unwrap();
+        Self(folder)
+    }
+    fn file(&self, name: &str) -> String {
+        self.0.join(name).to_string_lossy().into_owned()
+    }
+}
+impl Drop for Demo {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }
 
+/// Toggles PA0 of an STM32F405 as fast as eight instructions allow, after switching on the clock of port A.
+fn blinker() -> Vec<u8> {
+    let code: [u16; 14] = [
+        0x4806, // ldr r0, =RCC_AHB1ENR
+        0x2101, // movs r1, #1
+        0x6001, // str r1, [r0]
+        0x4806, // ldr r0, =GPIOA_MODER
+        0x4A06, // ldr r2, =0xA8000001
+        0x6002, // str r2, [r0]
+        0x4A06, // ldr r2, =0x00010000 (BSRR, reset PA0)
+        0x6181, // loop: str r1, [r0, #0x18]
+        0xBF00, 0xBF00, 0x6182, // str r2, [r0, #0x18]
+        0xBF00, 0xE7F9, // b loop
+        0xBF00,
+    ];
+    let mut image = Vec::new();
+    image.extend(0x2000_1000_u32.to_le_bytes());
+    image.extend(0x0800_0009_u32.to_le_bytes());
+    image.extend(code.iter().flat_map(|half| half.to_le_bytes()));
+    for word in [0x4002_3830_u32, 0x4002_0000, 0xA800_0001, 0x0001_0000] {
+        image.extend(word.to_le_bytes());
+    }
+    image
+}
+
+/// An agent that knows nothing but the protocol.
+struct Agent {
+    desk: Arc<Desk>,
+    id: u64,
+}
+
+impl Agent {
+    fn new() -> Self {
+        Self { desk: Desk::new(Keep::Here, None), id: 0 }
+    }
+    fn ask(&mut self, method: &str, params: &Value) -> Value {
+        self.id += 1;
+        let request = json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params });
+        let mut output = Vec::new();
+        mcp::serve(&self.desk, format!("{request}\n").as_bytes(), &mut output).unwrap();
+        let mut reply: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(reply["id"], self.id);
+        reply["result"].take()
+    }
+    fn tool(&mut self, name: &str, arguments: &Value) -> Result<Value, String> {
+        let result = self.ask("tools/call", &json!({ "name": name, "arguments": arguments }));
+        let text = result["content"][0]["text"].as_str().unwrap();
+        if result["isError"] == true { Err(text.to_owned()) } else { Ok(serde_json::from_str(text).unwrap()) }
+    }
+    fn must(&mut self, name: &str, arguments: &Value) -> Value {
+        self.tool(name, arguments).unwrap_or_else(|error| panic!("{name} {arguments}: {error}"))
+    }
+}
+
+/// From a board that nobody has prepared to a judgement, through MCP only.
+#[test]
+fn an_agents_journey() {
+    let demo = Demo::new("journey");
+    let mut agent = Agent::new();
+    let hello =
+        agent.ask("initialize", &json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t" } }));
+    assert_eq!((&hello["protocolVersion"], &hello["serverInfo"]["name"]), (&json!("2025-06-18"), &json!("boardsim")));
+    let tools = agent.ask("tools/list", &json!({}));
+    assert!(tools["tools"].as_array().unwrap().iter().all(|tool| tool["inputSchema"]["type"] == "object"));
+
+    // it does not know the way yet, and every answer says what to do next
+    assert!(agent.tool("load", &json!({ "board": demo.file("nothing.kicad_sch") })).unwrap_err().contains("nothing.kicad_sch"));
+    let board = agent.must("load", &json!({ "board": demo.file("demo.net"), "paused": true }));
+    let missing = &board["library_lacks"]["missing"];
+    assert_eq!(
+        (&missing[0]["parts"], &missing[0]["value"], missing.as_array().unwrap().len()),
+        (&json!(["U3"]), &json!("XY1234"), 1)
+    );
+    assert_eq!(board["processors"]["U1"]["state"], "no power");
+    let dead = agent.must("measure", &json!({ "at": "+3V3" }));
+    assert!(dead["volts"].is_null() && dead["note"].as_str().unwrap().contains("floating"), "{dead}");
+    assert!(agent.tool("power", &json!({ "to": "on" })).unwrap_err().contains("`plug`"));
+
+    // the part that the library lacks: an entry next to the board is enough
+    std::fs::create_dir_all(demo.0.join("library/sensors")).unwrap();
+    std::fs::write(
+        demo.0.join("library/sensors/xy1234.toml"),
+        "name = \"XY1234\"\ndescription = \"A thermometer nobody knows\"\nstatus = \"assumed\"\nmodel = \"Resistor\"\n\
+         params = { ohms = 1000 }\n\n[[package]]\nfootprint = [\"*SOIC-8*\"]\npads = { 1 = \"1\", 4 = \"2\" }\n\n\
+         [[match]]\nwhen = [{ id = [\"XY1234*\"] }]\n",
+    )
+    .unwrap();
+    agent.must("reset", &json!({}));
+    assert_eq!(agent.must("board", &json!({}))["library_lacks"]["missing"], json!([]));
+
+    // supply and program
+    let plugs = agent.must("plugs", &json!({}));
+    assert!(plugs["models_and_their_wires"]["UsbHost"].as_array().unwrap().contains(&json!("VBUS")));
+    let wires = json!({ "VBUS": "J1.A4", "GND": "J1.A1", "DP": "J1.A6", "DM": "J1.A7", "CC": "J1.A5" });
+    assert!(
+        agent
+            .tool("plug", &json!({ "name": "PC1", "model": "UsbHost", "wires": { "PLUS": "J1.A4" } }))
+            .unwrap_err()
+            .contains("VBUS")
+    );
+    agent.must("plug", &json!({ "name": "PC1", "model": "UsbHost", "wires": wires }));
+    assert!(agent.tool("program", &json!({ "processor": "U2", "file": demo.file("blink.bin") })).unwrap_err().contains("U1 can"));
+    agent.must("program", &json!({ "processor": "U1", "file": demo.file("blink.bin") }));
+
+    // it runs: 3.3 V, and the LED as fast as the program toggles it, a turn of some 15 cycles at 16 MHz
+    let ran = agent.must("run", &json!({ "seconds": 0.05 }));
+    assert_eq!((&ran["time"], &ran["trouble"]), (&json!(0.05), &Value::Null));
+    let volts = agent.must("measure", &json!({ "at": "U1.VDD" }))["volts"].as_f64().unwrap();
+    assert!((volts - 3.3).abs() < 0.07, "{volts}");
+    assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "running");
+    let logic = agent.must("capture", &json!({ "nets": ["/LED"], "seconds": 0.0002 }));
+    let hertz = logic["nets"][0]["rises_per_second"].as_f64().unwrap();
+    assert!((0.7e6..2.5e6).contains(&hertz), "{logic}");
+
+    // hands and instruments
+    assert_eq!(agent.must("measure", &json!({ "at": "/BUTTON" }))["volts"], json!(volts));
+    let scope = json!({ "nets": ["/BUTTON"], "seconds": 0.02, "samples": 20, "full": true });
+    agent.must("set", &json!({ "part": "SW1", "key": "closed", "value": true }));
+    assert!(agent.must("scope", &scope)["nets"][0]["highest"].as_f64().unwrap() < 0.01);
+    agent.must("set", &json!({ "part": "SW1", "key": "closed", "value": false }));
+    assert_eq!(agent.must("scope", &scope)["nets"][0]["volts"].as_array().unwrap().len(), 20);
+    assert!(agent.tool("set", &json!({ "part": "SW1", "key": "open", "value": 1 })).unwrap_err().contains("closed"));
+
+    // it breaks something, reads what is wrong with which net, and repairs it
+    let broken = agent.must("fault", &json!({ "fault": "short +3V3 GND" }));
+    assert_eq!(broken["faults"], json!(["short +3V3 GND"]));
+    agent.must("run", &json!({ "seconds": 0.05 }));
+    let findings = agent.must("findings", &json!({}));
+    let shorted =
+        |f: &Value| f["severity"] == "error" && f["kind"] == "power" && f["parts"].as_array().unwrap().contains(&json!("U2"));
+    assert!(findings["findings"].as_array().unwrap().iter().any(shorted), "{findings}");
+    assert_eq!(agent.must("state", &json!({}))["processors"]["U1"]["state"], "no power");
+    agent.must("repair", &json!({}));
+    agent.must("run", &json!({ "seconds": 0.05 }));
+    let findings = agent.must("findings", &json!({}));
+    assert!(findings["findings"].as_array().unwrap().iter().all(|f| f["severity"] != "error"), "{findings}");
+    agent.must("stop", &json!({}));
+    let left = agent.must("sessions", &json!({}));
+    assert!(left["sessions"].as_array().unwrap().iter().all(|session| session["name"] != board["name"]), "{left}");
+}
+
+// ---- the page --------------------------------------------------------------------------------------------------
 struct Bench {
-    handle: Handle,
     page: SocketAddr,
-    usb: SocketAddr,
+    desk: Arc<Desk>,
+    _demo: Demo,
 }
 
 impl Bench {
-    fn start() -> Self {
-        let builder: Builder = Box::new(|faults| {
-            if faults.iter().any(|f| f == "nonsense") {
-                return Err("fault 'nonsense' is not understood".into());
-            }
-            Ok(Built {
-                sim: Box::new(FakeSim::new(spec(faults))),
-                spec: spec(faults),
-                merged_nets: BTreeMap::new(),
-                notice: None,
-            })
-        });
-        let options = runner::Options { faults: Vec::new(), max_speed: false, mount: Mount::default() };
-        let handle = runner::spawn(builder, options).unwrap();
-        handle.next_state(0, PATIENCE).unwrap();
-        let site = Arc::new(Site {
-            handle: handle.clone(),
-            layout: Layout::default(),
-            library: json!({ "U2": { "name": "ICM-42688-P" } }),
-            routing: Vec::new(),
-            artwork: RwLock::new(None),
-            camera: None,
-        });
-        let listener = || TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let (page, port) = (listener(), listener());
-        let bench = Self { handle: handle.clone(), page: page.local_addr().unwrap(), usb: port.local_addr().unwrap() };
-        std::thread::spawn(move || server::listen(&page, &site));
-        std::thread::spawn(move || usb::listen(&port, &handle));
-        bench
+    fn new(name: &str) -> Self {
+        let demo = Demo::new(name);
+        let file = "[board]\nname = \"demo\"\nschematic = \"demo.net\"\n[program.U1]\nfile = \"blink.bin\"\n\
+                    [plugs.PC1]\nmodel = \"UsbHost\"\n\
+                    wires = { VBUS = \"J1.A4\", GND = \"J1.A1\", DP = \"J1.A6\", DM = \"J1.A7\", CC = \"J1.A5\" }\n";
+        std::fs::write(demo.0.join("board.toml"), file).unwrap();
+        let desk = Desk::new(Keep::Here, None);
+        let name = format!("test-{}-{name}", std::process::id());
+        let given = json!({ "board": demo.file("board.toml"), "name": name });
+        desk.call("load", given.as_object().unwrap().clone()).unwrap();
+        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let page = listener.local_addr().unwrap();
+        let site = Arc::new(Site { desk: desk.clone(), artwork: Mutex::default() });
+        std::thread::spawn(move || serve(&listener, &site));
+        Self { page, desk, _demo: demo }
     }
-
     /// Status and body.
-    fn ask(&self, head: &str, body: &str) -> (u16, Vec<u8>) {
-        let mut stream = connect(self.page);
-        write!(
-            stream,
-            "{head} HTTP/1.1\r\nHost: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
-            self.page,
-            body.len()
-        )
-        .unwrap();
+    fn ask(&self, head: &str, more: &str, body: &str) -> (u16, Vec<u8>) {
+        let mut stream = TcpStream::connect(self.page).unwrap();
+        stream.set_read_timeout(Some(PATIENCE)).unwrap();
+        write!(stream, "{head} HTTP/1.1\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
         let mut answer = Vec::new();
         stream.read_to_end(&mut answer).unwrap();
         let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-        let status = String::from_utf8_lossy(&answer[9..12]).parse().unwrap();
-        (status, answer[split + 4..].to_vec())
+        (String::from_utf8_lossy(&answer[9..12]).parse().unwrap(), answer[split + 4..].to_vec())
     }
     fn get(&self, path: &str) -> (u16, Vec<u8>) {
-        self.ask(&format!("GET {path}"), "")
+        self.ask(&format!("GET {path}"), &format!("Host: {}\r\n", self.page), "")
     }
     fn json(&self, path: &str) -> Value {
         serde_json::from_slice(&self.get(path).1).unwrap()
     }
-    fn volts(&self, net: &str) -> f64 {
-        self.handle.state().describe["nets"][net]["volts"].as_f64().unwrap()
+    fn call(&self, command: &str, given: &Value) -> Result<Value, String> {
+        let (status, body) = self.ask(&format!("POST /api/{command}"), &format!("Host: {}\r\n", self.page), &given.to_string());
+        if status == 200 { Ok(serde_json::from_slice(&body).unwrap()) } else { Err(String::from_utf8(body).unwrap()) }
     }
-    fn websocket(address: &str, origin: &str) -> tungstenite::Result<WebSocket<TcpStream>> {
-        let mut request = address.into_client_request().unwrap();
-        request.headers_mut().insert("Sec-WebSocket-Protocol", HeaderValue::from_static("binary"));
-        request.headers_mut().insert("Origin", HeaderValue::from_str(origin).unwrap());
-        let host = address.trim_start_matches("ws://").split('/').next().unwrap().parse().unwrap();
-        match tungstenite::client(request, connect(host)) {
-            Ok((socket, answer)) => {
-                assert_eq!(answer.headers()["Sec-WebSocket-Protocol"], "binary", "browsers hang up without it");
-                Ok(socket)
-            }
-            Err(tungstenite::HandshakeError::Failure(error)) => Err(error),
-            Err(error) => panic!("{error}"),
-        }
+}
+impl Drop for Bench {
+    fn drop(&mut self) {
+        let _ = self.desk.call("stop", Map::new());
     }
 }
 
-fn connect(address: SocketAddr) -> TcpStream {
-    let stream = TcpStream::connect(address).unwrap();
-    stream.set_read_timeout(Some(PATIENCE)).unwrap();
-    stream
-}
-
-fn wait_for(what: &str, mut condition: impl FnMut() -> bool) {
-    let start = Instant::now();
-    while !condition() {
-        assert!(start.elapsed() < PATIENCE, "still waiting: {what}");
-        std::thread::sleep(Duration::from_millis(5));
+/// A feature that is missing in one of the three would be a mistake.
+#[test]
+fn command_line_agents_and_page_offer_the_same() {
+    let table: BTreeSet<String> = control::commands::all().iter().map(control::Command::word).collect();
+    let names = |list: &Value, key: &str| -> BTreeSet<String> {
+        list.as_array().unwrap().iter().map(|entry| entry[key].as_str().unwrap().to_owned()).collect()
+    };
+    let tools = Agent::new().ask("tools/list", &json!({}));
+    assert_eq!(names(&tools["tools"], "name"), table);
+    let bench = Bench::new("same");
+    let page = bench.json("/commands.json");
+    assert_eq!(names(&page, "word"), table);
+    let help = cli::overview();
+    for (command, tool) in control::commands::all().iter().zip(tools["tools"].as_array().unwrap()) {
+        assert!(help.contains(&format!("  {} ", command.name)), "{}", command.name);
+        // and each of them takes the same arguments
+        let own: BTreeSet<&str> = command.args.iter().map(|arg| arg.name).collect();
+        let tool: BTreeSet<&str> = tool["inputSchema"]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
+        let page = page.as_array().unwrap().iter().find(|entry| entry["name"] == command.name).unwrap();
+        let page: BTreeSet<&str> = page["args"].as_array().unwrap().iter().map(|arg| arg["name"].as_str().unwrap()).collect();
+        assert_eq!((&own, &own), (&tool, &page), "{}", command.name);
     }
-}
-
-fn echo(mut stream: &TcpStream, text: &[u8]) {
-    stream.write_all(text).unwrap();
-    let mut answer = vec![0; text.len()];
-    stream.read_exact(&mut answer).unwrap();
-    assert_eq!(answer, text);
 }
 
 #[test]
-fn serves_the_page_and_its_data() {
-    let bench = Bench::start();
+fn the_page_has_its_data_and_carries_commands() {
+    let bench = Bench::new("data");
     let (status, page) = bench.get("/");
     assert_eq!(status, 200);
     let page = String::from_utf8(page).unwrap();
     assert!(!page.contains("http://") && !page.contains("https://"), "the page works offline");
-    for name in ["/app.js", "/board.js", "/controls.js", "/logic.js", "/style.css", "/icon.svg"] {
-        assert_eq!(bench.get(name).0, 200, "{name}");
-    }
-    assert_eq!(bench.json("/board.json")["spec"]["name"], "Bench");
-    assert_eq!(bench.json("/library.json")["U2"]["name"], "ICM-42688-P");
+    let board = bench.json("/board.json");
+    assert_eq!(board["spec"]["name"], "demo");
+    assert_eq!(board["supplies"], json!(["+3V3", "VBUS"]));
+    assert!(board["settings"]["SW1"][0]["key"] == "closed" && board["settings"]["U2"].is_null());
     assert_eq!(bench.get("/nothing").0, 404);
     assert_eq!(bench.get("/../Cargo.toml").0, 404);
-    let (status, png) = bench.get("/video.png");
-    assert_eq!((status, &png[1..4]), (200, &b"PNG"[..]));
-}
 
-#[test]
-fn actions_reach_the_board_and_errors_come_back() {
-    let bench = Bench::start();
-    let act = |body: &Value| bench.ask("POST /act", &body.to_string());
-    assert_eq!(act(&json!({ "do": "set", "part": "BAT1", "key": "volts", "value": 8.2 })).0, 200);
-    wait_for("the new battery voltage", || (bench.volts("+BATT") - 8.2).abs() < 1e-9);
-    let (status, text) = act(&json!({ "do": "set", "part": "U99", "key": "volts", "value": 1 }));
-    assert_eq!((status, text.as_slice()), (400, &b"no part U99"[..]));
-    assert_eq!(act(&json!({ "do": "dance" })).0, 400);
+    assert_eq!(bench.call("pause", &json!({})).unwrap()["running"], false);
+    assert!(bench.call("measure", &json!({ "at": "VBUS" })).unwrap()["volts"].as_f64().unwrap() > 4.5);
+    assert!(bench.call("dance", &json!({})).unwrap_err().contains("no command dance"));
 
-    let foreign =
-        format!("POST /act HTTP/1.1\r\nHost: {}\r\nOrigin: https://example.com\r\nConnection: close\r\nX: ", bench.page);
-    let mut stream = connect(bench.page);
-    write!(stream, "{foreign}\r\nContent-Length: 0\r\n\r\n").unwrap();
-    let mut answer = String::new();
-    stream.read_to_string(&mut answer).unwrap();
-    assert!(answer.starts_with("HTTP/1.1 403"), "{answer}");
-}
-
-#[test]
-fn faults_rebuild_the_board_and_keep_the_settings() {
-    let bench = Bench::start();
-    bench.handle.act(Action::Set { part: "BAT1".into(), key: "volts".into(), value: json!(7.9) }).unwrap();
-    let before = bench.handle.state().generation;
-    bench.handle.act(Action::Restart { faults: vec!["cut U2.1".into()] }).unwrap();
-    wait_for("the rebuilt board", || bench.handle.state().generation > before);
-    assert_eq!(bench.json("/board.json")["spec"]["faults"], json!(["cut U2.1"]));
-    assert!((bench.volts("+BATT") - 7.9).abs() < 1e-9);
-    let error = bench.handle.act(Action::Restart { faults: vec!["nonsense".into()] }).unwrap_err();
-    assert!(error.contains("not understood"));
-    bench.handle.act(Action::Restart { faults: Vec::new() }).unwrap();
-    assert!(bench.handle.state().error.is_none());
-}
-
-#[test]
-fn power_cycle_takes_every_supply_away_for_a_moment() {
-    let bench = Bench::start();
-    bench.handle.act(Action::PowerCycle).unwrap();
-    wait_for("power off", || bench.volts("+BATT") == 0.0 && bench.volts("VBUS") == 0.0);
-    wait_for("power on", || bench.volts("+BATT") > 7.0 && bench.volts("VBUS") > 4.0);
-}
-
-#[test]
-fn keeps_to_real_time_and_pauses() {
-    let bench = Bench::start();
-    let (wall, from) = (Instant::now(), bench.handle.state().now);
-    wait_for("some simulated time", || bench.handle.state().now > from + 300_000_000);
-    assert!(wall.elapsed() > Duration::from_millis(250), "ran ahead of the clock");
-    bench.handle.act(Action::Run { on: false }).unwrap();
-    wait_for("the pause", || !bench.handle.state().running);
-    let paused = bench.handle.state().now;
-    std::thread::sleep(Duration::from_millis(50));
-    assert_eq!(bench.handle.state().now, paused);
-    bench.handle.act(Action::Speed { max: true }).unwrap();
-    bench.handle.act(Action::Run { on: true }).unwrap();
-    wait_for("more than real time", || bench.handle.state().now > paused + 5_000_000_000);
+    // what somebody else's page must not do: press buttons here, or pass for this one under a name of its own
+    let foreign = format!("Host: {}\r\nOrigin: https://example.com\r\n", bench.page);
+    assert_eq!(bench.ask("POST /api/pause", &foreign, "{}").0, 403);
+    assert_eq!(bench.ask("GET /board.json", "Host: evil.example.com\r\n", "").0, 403);
 }
 
 #[test]
 fn events_send_everything_once_and_then_changes() {
-    let bench = Bench::start();
-    let mut stream = connect(bench.page);
-    write!(stream, "GET /events HTTP/1.1\r\nHost: x\r\n\r\n").unwrap();
-    let mut lines =
-        BufReader::new(stream).lines().map(Result::unwrap).filter_map(|l| l.strip_prefix("data: ").map(str::to_owned));
+    let bench = Bench::new("events");
+    let mut stream = TcpStream::connect(bench.page).unwrap();
+    stream.set_read_timeout(Some(PATIENCE)).unwrap();
+    write!(stream, "GET /events HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
+    let lines = BufReader::new(stream).lines().map(Result::unwrap);
+    let mut lines = lines.filter_map(|line| line.strip_prefix("data: ").map(str::to_owned));
     let mut next = || -> Value { serde_json::from_str(&lines.next().unwrap()).unwrap() };
     let first = next();
-    assert_eq!(first["volts"].as_array().unwrap().len(), 9);
-    assert!(first["parts"]["BAT1"].is_object() && first["findings"].is_array());
+    let nets = bench.json("/board.json")["spec"]["nets"].as_array().unwrap().len();
+    assert_eq!(first["volts"].as_array().unwrap().len(), nets);
+    assert!(first["parts"]["U2"].is_object() && first["findings"].is_array());
     let second = next();
     assert!(second["ns"].as_u64() > first["ns"].as_u64());
-    assert!(second["parts"]["BAT1"].is_null() && second["findings"].is_null(), "unchanged");
+    assert!(second["parts"]["R3"].is_null() && second["findings"].is_null(), "unchanged");
+    // built again: everything once more
+    let (now, given) = (second["board"].clone(), json!({ "fault": "remove R1" }));
+    bench.call("fault", &given).unwrap();
+    let again = std::iter::repeat_with(next).find(|update| update["board"] != now).unwrap();
+    assert!(again["parts"]["U2"].is_object() && again["parts"]["R1"].is_null());
 }
 
+/// The scripts of the page, with node and a stand-in for the browser's document. Skipped where there is no node.
 #[test]
-fn records_edges_and_bytes() {
-    let bench = Bench::start();
-    let capture = bench.json("/capture.json?ms=2&net=%2FICM_SCK&net=%2FICM_SDO&net=%2FICM_CS");
-    let rows = capture["rows"].as_array().unwrap();
-    assert_eq!(rows.iter().map(|r| r["net"].as_str().unwrap()).collect::<Vec<_>>(), ["/ICM_SCK", "/ICM_SDO", "/ICM_CS"]);
-    // 8 kHz gyro reads of 13 bytes, 16 clock edges per byte
-    assert!(rows[0]["edges"].as_array().unwrap().len() > 14 * 13 * 16);
-    assert!(rows[1]["notes"].as_array().unwrap().len() > 14 * 13);
-    assert!(rows[2]["edges"].as_array().unwrap().len() > 28);
-    assert_eq!(bench.get("/capture.json?ms=2&net=nope").0, 400);
-    assert_eq!(bench.get("/capture.json?ms=0&net=GND").0, 400);
-}
-
-#[test]
-fn usb_port_over_tcp_newest_client_wins() {
-    let bench = Bench::start();
-    let first = connect(bench.usb);
-    echo(&first, b"$M<\x00\x01\x01");
-    let second = connect(bench.usb);
-    echo(&second, b"#\r\n");
-    assert_eq!((&first).read(&mut [0; 8]).unwrap(), 0, "the first client was let go");
-    drop(second);
-    wait_for("a free port", || !bench.handle.state().usb_client);
-    echo(&connect(bench.usb), b"again");
-}
-
-#[test]
-fn usb_port_over_websocket_for_the_betaflight_app() {
-    let bench = Bench::start();
-    // The app connects to the serial port's own number; /usb on the page's port does the same.
-    for address in [format!("ws://{}", bench.usb), format!("ws://{}/usb", bench.page)] {
-        let mut socket = Bench::websocket(&address, "https://app.betaflight.com").unwrap();
-        socket.send(Message::binary(&b"$M<\x00\x01\x01"[..])).unwrap();
-        assert_eq!(socket.read().unwrap(), Message::binary(&b"$M<\x00\x01\x01"[..]));
-        socket.close(None).unwrap();
-        while socket.read().is_ok() {}
+fn the_page_runs() {
+    let folders = std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect::<Vec<_>>());
+    let home = std::env::home_dir().unwrap_or_default().join(".local/node/bin");
+    let Some(node) = folders.into_iter().chain([home]).map(|folder| folder.join("node")).find(|node| node.is_file()) else {
+        eprintln!("skipped: no node");
+        return;
+    };
+    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
+    let bench = Bench::new("runs");
+    for (script, argument) in
+        [("test/model.mjs", web.join("model.js").into_os_string()), ("test/page.mjs", format!("http://{}", bench.page).into())]
+    {
+        let run = std::process::Command::new(&node).arg(web.join(script)).arg(argument).output().unwrap();
+        let printed = [run.stdout, run.stderr].concat();
+        assert!(run.status.success(), "{script}: {}", String::from_utf8_lossy(&printed));
     }
-    assert!(Bench::websocket(&format!("ws://{}", bench.usb), "https://example.com").is_err());
 }

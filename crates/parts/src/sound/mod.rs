@@ -14,7 +14,7 @@ mod speaker;
 mod stretch;
 pub mod wav;
 
-use board::{Ctx, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Part, PartSpec, PinId, Severity};
 use library::{Figures, models};
 
 pub(crate) fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
@@ -35,7 +35,7 @@ fn declare_supplies(ctx: &mut Ctx, model: &str, figures: &Figures) -> bool {
     let Some(model) = models::find(model) else { return false };
     let name = ctx.reference();
     if model.required.iter().any(|role| ctx.pin(role).is_none()) {
-        ctx.report(Severity::Error, "part-pins-missing", &[&name], || format!("{name}: not all of its pins are identified"));
+        ctx.report(Severity::Error, Kind::Library, &[&name], || format!("{name}: not all of its pins are identified"));
         return false;
     }
     let highest = figures.number("supply_max");

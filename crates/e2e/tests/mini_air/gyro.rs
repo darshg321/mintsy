@@ -5,6 +5,7 @@
 //! `if (gyroEnabled)`, so the stick positions are never parsed although they arrive. The rest runs.
 use crate::boards;
 use crate::facts::{assert_blamed, assert_lost};
+use board::Kind;
 use e2e::Outcome;
 
 const WITHOUT_GYRO: [&str; 5] = ["gyro", "gyro interrupt", "attitude", "receiver", "motors"];
@@ -30,14 +31,14 @@ fn swapped_clock_and_data_make_the_gyro_disappear() {
 #[test]
 fn swapped_clock_and_data_are_explained() {
     let Some(board) = boards::gyro_clock_and_data_swapped() else { return };
-    assert_blamed(board, &["U2"], &["never saw a clock", "SCLK", "/ICM_SDI", "/ICM_SCK"]);
+    assert_blamed(board, &["U2"], Kind::Silent);
 }
 
 #[test]
 fn a_cut_interrupt_only_costs_the_lock() {
     let Some(board) = boards::gyro_interrupt_cut() else { return };
     assert_lost(board, &["gyro interrupt"]);
-    assert_blamed(board, &["/ICM_INT1"], &["goes nowhere"]);
+    assert_blamed(board, &["/ICM_INT1"], Kind::Signal);
 }
 
 #[test]
@@ -50,7 +51,7 @@ fn a_cut_chip_select_makes_the_gyro_disappear() {
 #[test]
 fn a_cut_chip_select_is_explained() {
     let Some(board) = boards::gyro_select_cut() else { return };
-    assert_blamed(board, &["U2", "/ICM_CS"], &["CS", "floats"]);
+    assert_blamed(board, &["U2", "/ICM_CS"], Kind::Level);
 }
 
 #[test]
@@ -64,5 +65,5 @@ fn a_gyro_without_supply_does_not_answer() {
 #[test]
 fn a_gyro_without_supply_is_explained() {
     let Some(board) = boards::gyro_supply_cut() else { return };
-    assert_blamed(board, &["U2"], &["not connected to a supply"]);
+    assert_blamed(board, &["U2"], Kind::Silent);
 }

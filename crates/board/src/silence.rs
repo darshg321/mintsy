@@ -58,7 +58,8 @@ impl Core {
             let (net, master) = (self.net_name(self.net(scl)).to_string(), self.reference(scl).to_string());
             let place = format!("0x{address:02X}");
             self.report(Severity::Warning, Kind::Silent, &[&net, &place], || {
-                Story::new(format!("nobody answers {master} on the I2C bus {net}, but it goes on asking")).shows("address", &place)
+                Story::new(format!("nobody answers {master} on the I2C bus {net}, but it goes on asking"))
+                    .shows("address", &place)
             });
         }
     }

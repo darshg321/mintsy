@@ -147,7 +147,7 @@ fn an_open_port_asks_for_data_every_millisecond() {
 fn swapped_data_lines_are_reported() {
     let mut rig = rig("GPIO19", "GPIO20");
     rig.run(200_000_000);
-    assert!(!rig.soc.usb.ready() && rig.found("usb-swapped"));
+    assert!(!rig.soc.usb.ready() && rig.found("silent"));
 }
 
 /// `HWCDC::deinit` and `pinMode(20, OUTPUT)`: the pads become ordinary ones.
@@ -180,4 +180,56 @@ fn the_control_lines_reset_into_download_mode_or_not() {
     // HardReset
     assert_eq!(set(false, false), None);
     assert_eq!(set(true, false), Some(false));
+}
+
+/// A driver on the computer: it asks for descriptors, sets the port up, and takes data only while a program has it open.
+#[test]
+fn a_real_driver_uses_it() {
+    use board::{Control, UsbFunction};
+    let mut rig = rig("GPIO20", "GPIO19");
+    assert!(rig.soc.usb.attached());
+    let device = match rig.soc.usb.control([0x80, 6, 0, 1, 0, 0, 18, 0], &[]) {
+        Control::Done(device) => device,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(device[8..12], [0x3A, 0x30, 0x01, 0x10], "303a:1001");
+    let configuration = match rig.soc.usb.control([0x80, 6, 0, 2, 0, 0, 255, 0], &[]) {
+        Control::Done(configuration) => configuration,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(configuration.len(), usize::from(u16::from_le_bytes([configuration[2], configuration[3]])));
+    assert_eq!(rig.soc.usb.control([0, 9, 1, 0, 0, 0, 0, 0], &[]), Control::Done(vec![]));
+    rig.run(150_000_000);
+    rig.write(INT_CLR, 0xFFF);
+    // the port is closed: no IN tokens, and what the firmware sends stays with the chip
+    rig.fill(b"boot");
+    rig.write(EP1_CONF, 1);
+    rig.run(20_000_000);
+    assert_eq!(rig.read(INT_RAW) & (IN_TOKEN | IN_EMPTY), 0);
+    // open: the driver asks again and again
+    let mut heard = Vec::new();
+    for _ in 0..40 {
+        while let Some(packet) = rig.soc.usb.bulk_in(0x81, 64) {
+            heard.extend(packet);
+        }
+        rig.soc.usb_poke();
+        rig.run(125_000);
+    }
+    assert_eq!(heard, b"boot");
+    assert_eq!(rig.read(INT_RAW) & (IN_TOKEN | IN_EMPTY), IN_TOKEN | IN_EMPTY);
+    // one packet at a time from the computer
+    assert_eq!(rig.soc.usb.bulk_out(0x01, &[7; 100]), 64);
+    assert_eq!(rig.soc.usb.bulk_out(0x01, &[7; 36]), 0);
+    rig.soc.usb_poke();
+    rig.run(200_000);
+    assert_eq!(rig.drain(), [7; 64]);
+    // SET_CONTROL_LINE_STATE, as esptool moves DTR and RTS to get into download mode
+    for lines in [0, 1, 3] {
+        assert_eq!(rig.soc.usb.control([0x21, 0x22, lines, 0, 0, 0, 0, 0], &[]), Control::Done(vec![]));
+        rig.soc.usb_poke();
+        assert_eq!(rig.soc.usb.take_reset(), None);
+    }
+    rig.soc.usb.control([0x21, 0x22, 2, 0, 0, 0, 0, 0], &[]);
+    rig.soc.usb_poke();
+    assert_eq!(rig.soc.usb.take_reset(), Some(true));
 }

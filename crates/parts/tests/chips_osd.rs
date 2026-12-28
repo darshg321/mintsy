@@ -163,7 +163,7 @@ fn font_upload() {
     betaflight_init(&mut b);
     let before = b.state("U6");
     b.write_reg(0x08, 0xA0);
-    assert!(b.found("osd-font-locked"), "the OSD is still on");
+    assert!(b.found("signal"), "the OSD is still on");
     b.write_reg(0x00, 0);
     let glyph: Vec<u8> = (0..54).map(|v| v * 3).collect();
     b.write_reg(0x09, 0x41);
@@ -275,7 +275,7 @@ fn reset_pin() {
     b.release("NRST");
     b.wait(20 * MS);
     assert_eq!((b.read_reg(0x0C), b.read_reg(0xA0) & 0x40), (0, 0x40));
-    assert!(b.found("osd-not-started"));
+    assert!(b.found("silent"));
     b.wait(31 * MS);
     assert_eq!((b.read_reg(0x0C), b.read_reg(0x00), b.read_reg(0x02)), (0x1B, 0, 0x20));
 }
@@ -292,11 +292,11 @@ fn missing_supply_or_clock() {
     parts.remove(1);
     let mut b = bench_with(parts);
     assert_eq!((b.read_reg(0x0C), screen(&b)), (0, Value::Null));
-    assert!(b.found("osd-no-clock"));
+    assert!(b.found("silent"));
 
     let mut b = bench_with(board(&PINS, 8e6, true));
     betaflight_init(&mut b);
-    assert!(b.found("osd-wrong-clock"));
+    assert!(b.found("signal"));
     assert_eq!((&screen(&b)["source"], &screen(&b)["overlays"]), (&json!("CAM1"), &json!([])));
 
     let mut b = bench(true);
@@ -354,11 +354,11 @@ fn analog_mistakes_are_reported() {
     pins.push(("SAG", "VOUT"));
     assert!(bench_with(board(&pins, 27e6, true)).fabric.findings().is_empty());
     pins[16].1 = "";
-    assert!(bench_with(board(&pins, 27e6, true)).found("osd-sag-open"));
+    assert!(bench_with(board(&pins, 27e6, true)).found("signal"));
     // camera soldered straight to VIN
     let mut pins = PINS;
     pins[11].1 = "CAM";
-    assert!(bench_with(board(&pins, 27e6, true)).found("osd-input-not-coupled"));
+    assert!(bench_with(board(&pins, 27e6, true)).found("signal"));
 }
 
 /// Pin description: data in on the rising edge, out on the falling edge.

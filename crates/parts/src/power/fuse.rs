@@ -1,7 +1,7 @@
 //! `PtcFuse`: a resettable fuse. It warms up with the square of its current, and beyond a temperature its resistance
 //! jumps up and stays there as long as somebody heats it.
 use crate::electrical::rounded;
-use board::{Branch, Ctx, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use library::Figures;
 use serde_json::{Value, json};
 
@@ -92,7 +92,7 @@ impl Part for PtcFuse {
         let volts = pins.iter().filter_map(|pin| ctx.volts(*pin)).fold(0.0, |most: f64, volts| most.max(volts.abs()));
         if volts > self.sheet.volts_max {
             let (name, limit) = (ctx.reference(), self.sheet.volts_max);
-            ctx.report(Severity::Error, "fuse-voltage", &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
                 format!("{name} is at {volts:.1} V but only withstands {limit} V once it has tripped: it can burn then")
             });
         }
@@ -120,7 +120,7 @@ impl Part for PtcFuse {
         self.warm_until(ctx.now());
         let (name, amps, hold, trip) = (ctx.reference(), self.amps, self.sheet.hold_amps, self.sheet.trip_amps);
         if self.warmth < 0.999 {
-            ctx.report(Severity::Warning, "fuse-near-trip", &[&name], || {
+            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
                 format!(
                     "{name} carries {amps:.2} A for a while but only promises to let {hold} A pass: when it is warm it switches off, \
                      and from {trip} A on it always does"
@@ -135,7 +135,7 @@ impl Part for PtcFuse {
         self.tripped = Some(ohms);
         ctx.close_branch(body, ohms, 0.0);
         let cause = ctx.where_current_goes(pins[1]);
-        ctx.report(Severity::Error, "fuse-tripped", &[&name], || {
+        ctx.report(Severity::Error, Kind::Power, &[&name], || {
             format!(
                 "{name} has switched off after {amps:.2} A{cause}; it trips from {trip} A on. What is behind it gets next to nothing \
                  until the supply is taken away for some seconds"
