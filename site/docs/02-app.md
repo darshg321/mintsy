@@ -8,7 +8,7 @@ The board fills the window and is what you use. Everything else is closed until 
 - Point at a pad or a track: net and voltage. Click it to measure or record it. Click again for its part.
 - Buttons go down where you press them. Switches move to where you click. Jumpers open and close.
 - The plug beside a connector puts its cable in or pulls it out.
-- A connector without a plug takes a supply or a module: click it, then "Plug something in". Contacts that are called alike are joined already.
+- A connector without a plug takes a supply, a display or a module of the library: click it, then "Plug something in", or "Plug something else in" where a cable or a supply is offered already. Contacts that are called alike are joined at once.
 - A click on the value of a part says another one, like the frequency of a crystal that the schematic does not name. The KiCad files stay as they are. In a terminal it is `boardsim value X1 12MHz`.
 - A right click shows what can be done with the thing under the pointer.
 - The wheel zooms to the pointer. The middle or right button moves the board, and so do two fingers.
