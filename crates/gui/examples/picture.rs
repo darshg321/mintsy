@@ -1,6 +1,6 @@
 //! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic|both] STEP...`
 //!
-//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `on:Record` (a click on whatever says that), `until:Listen again` (waits for the words), `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `drag:100,100,300,200`,
+//! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `on:Record` (a click on whatever says that), `scroll:600,650,5` (lines), `call:strike {"at": "J1"}` (any command), `until:Listen again` (waits for the words), `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `drag:100,100,300,200`,
 //! `drop:FILE,FILE` (files dropped on the window), `clip:FOLDER,60,30` (60 pictures at 30 in a second), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
 //! that is gone afterwards, `other=A` has another program switch a board on, `ideal` leaves the copper of the layout out, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
@@ -163,6 +163,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 harness.event(Event::Zoom(numbers.get(2).copied().unwrap_or(2.0)));
                 harness.step();
                 harness.remove_cursor();
+            }
+            // so many lines, up if there is a minus before them
+            ("scroll", _) => {
+                harness.event(Event::PointerMoved(point(&numbers)?));
+                harness.event(Event::MouseWheel {
+                    unit: egui::MouseWheelUnit::Line,
+                    delta: vec2(0.0, -numbers.get(2).copied().unwrap_or(3.0)),
+                    phase: egui::TouchPhase::Move,
+                    source: egui::MouseWheelSource::Wheel,
+                    modifiers: Modifiers::NONE,
+                });
+                pass(&mut harness, 0.5);
+            }
+            ("call", words) => {
+                let (command, given) =
+                    words.split_once('{').map_or((words, "{}".into()), |(name, rest)| (name, format!("{{{rest}")));
+                let app = harness.state().as_ref().ok_or("no app")?;
+                app.link.call(command.trim().to_owned().leak(), serde_json::from_str(&given)?)?;
             }
             ("bright", _) => bright(&mut harness)?,
             ("wait", _) => pass(&mut harness, numbers.first().copied().unwrap_or(0.0).into()),

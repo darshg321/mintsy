@@ -611,7 +611,10 @@ impl World {
     pub fn findings(&mut self) -> Vec<Finding> {
         let mut all = self.machine.board().findings().to_vec();
         for check in self.loaded.checks.iter().chain(&self.loaded.copper.findings) {
-            let same = |known: &Finding| (known.kind, &known.parts, &known.nets) == (check.kind, &check.parts, &check.nets);
+            let about = |own: &Finding| board::needs::is_about(own);
+            let same = |known: &Finding| {
+                (known.kind, &known.parts, &known.nets, about(known)) == (check.kind, &check.parts, &check.nets, about(check))
+            };
             if !all.iter().any(same) {
                 all.push(Finding { cause: None, ..check.clone() });
             }

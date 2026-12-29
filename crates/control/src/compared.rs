@@ -98,9 +98,13 @@ struct Ran {
 impl Task {
     /// `time` is how long to run, instead of as long as it takes.
     pub fn new(world: &mut World, time: Option<Ns>) -> (Self, Running) {
-        let is_asked = |finding: &&Finding| finding.is_open() && finding.severity > Severity::Info && finding.cause.is_none();
-        let own = world.board().findings();
-        let asked: Vec<_> = own.iter().filter(is_asked).map(|f| (f.brief(), f.message.clone(), f.first_ns)).collect();
+        // the lines of the list, in which pins with the same trouble are one, but for those that show without running the board
+        let ran: Vec<String> = world.board().findings().iter().map(Finding::brief).collect();
+        let is_asked = |finding: &Finding| {
+            finding.is_open() && finding.severity > Severity::Info && finding.cause.is_none() && ran.contains(&finding.brief())
+        };
+        let own = world.findings().into_iter().filter(is_asked);
+        let asked: Vec<_> = own.map(|f| (f.brief(), f.message.clone(), f.first_ns)).collect();
         let last = asked.iter().map(|(.., first)| *first).max();
         let long = time.unwrap_or_else(|| {
             let wanted = last.map_or(world.now().clamp(STEP, QUIET), |last| last + last / 2 + MARGIN);
