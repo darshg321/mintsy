@@ -1,9 +1,9 @@
 //! `UsbKeyboard`: a HID keyboard with the boot protocol. Sections are those of HID 1.11.
-use super::Plug;
-use super::engine::{Engine, Function, Setup, configuration_descriptor, device_descriptor};
+use super::engine::{Function, Setup, configuration_descriptor, device_descriptor};
+use super::gadget::Gadget;
 use super::keys;
-use board::{Ctx, Ns, Part, PartSpec, PinId, Setting, UsbDevice, UsbPacket, UsbReply};
-use kit::electrical::{MS, flag};
+use board::{Ctx, Ns, PartSpec, Setting};
+use kit::electrical::MS;
 use serde_json::{Value, json};
 use std::collections::VecDeque;
 
@@ -21,7 +21,7 @@ const REPORT: [u8; 63] = [
     0x02, 0x95, 0x01, 0x75, 0x08, 0x81, 0x01, 0x95, 0x05, 0x75, 0x01, 0x05, 0x08, 0x19, 0x01, 0x29, 0x05, 0x91, 0x02, 0x95, 0x01,
     0x75, 0x03, 0x91, 0x01, 0x95, 0x06, 0x75, 0x08, 0x15, 0x00, 0x25, 0x65, 0x05, 0x07, 0x19, 0x00, 0x29, 0x65, 0x81, 0x00, 0xC0,
 ];
-const MILLIAMPS: u16 = 100;
+pub(super) const MILLIAMPS: u16 = 100;
 /// Longest string that is typed at once.
 const TYPE_MAX: usize = 10_000;
 
@@ -37,7 +37,7 @@ pub(super) fn hid_descriptor(report: usize) -> Vec<u8> {
     vec![9, 0x21, 0x11, 0x01, 0, 1, 0x22, low, high]
 }
 
-struct Keys {
+pub(super) struct Keyboard {
     low_speed: bool,
     name: String,
     /// Keys and modifiers that are down.
@@ -50,9 +50,15 @@ struct Keys {
     last: Ns,
     boot: bool,
     leds: u8,
+    /// Strokes still to type, and whether the first of them is down.
+    typing: VecDeque<(u8, u8)>,
+    down: bool,
+    /// Half the time of a stroke.
+    pace: Ns,
+    typed: u64,
 }
 
-impl Keys {
+impl Keyboard {
     fn report(&self) -> [u8; 8] {
         let mut report = [self.modifiers, 0, 0, 0, 0, 0, 0, 0];
         if self.held.len() > 6 {
@@ -62,13 +68,9 @@ impl Keys {
         }
         report
     }
-    fn changed(&mut self) {
-        let report = self.report();
-        self.queue.push_back(report);
-    }
 }
 
-impl Function for Keys {
+impl Function for Keyboard {
     fn descriptor(&self, kind: u8, _interface: bool) -> Option<Vec<u8>> {
         Some(match kind {
             1 => device_descriptor(if self.low_speed { 8 } else { 64 }, 1),
@@ -115,37 +117,20 @@ impl Function for Keys {
     }
 }
 
-pub(super) struct Keyboard {
-    plug: Plug,
-    engine: Engine,
-    keys: Keys,
-    /// Strokes still to type, and whether the first of them is down.
-    typing: VecDeque<(u8, u8)>,
-    down: bool,
-    /// Half the time of a stroke.
-    pace: Ns,
-    typed: u64,
-}
-
 const STROKE: u32 = 0;
 
 impl Keyboard {
-    pub fn new(spec: &PartSpec) -> Self {
-        let low_speed = spec.params.get("low_speed").and_then(Value::as_bool).unwrap_or(false);
+    pub fn new(spec: &PartSpec, low_speed: bool) -> Self {
         Self {
-            plug: Plug::new(low_speed, f64::from(MILLIAMPS) / 2e3),
-            engine: Engine::new(low_speed),
-            keys: Keys {
-                low_speed,
-                name: spec.param_str("name", "USB Keyboard").to_owned(),
-                held: Vec::new(),
-                modifiers: 0,
-                queue: VecDeque::new(),
-                idle: 500 * MS,
-                last: 0,
-                boot: false,
-                leds: 0,
-            },
+            low_speed,
+            name: spec.param_str("name", "USB Keyboard").to_owned(),
+            held: Vec::new(),
+            modifiers: 0,
+            queue: VecDeque::new(),
+            idle: 500 * MS,
+            last: 0,
+            boot: false,
+            leds: 0,
             typing: VecDeque::new(),
             down: false,
             pace: (1e9 / spec.param_f64("strokes_per_second", 20.0).clamp(1.0, 100.0) / 2.0) as Ns,
@@ -153,23 +138,18 @@ impl Keyboard {
         }
     }
     fn hold(&mut self, held: Vec<u8>, modifiers: u8) {
-        (self.keys.held, self.keys.modifiers) = (held, modifiers);
-        self.keys.changed();
+        (self.held, self.modifiers) = (held, modifiers);
+        self.queue.push_back(self.report());
     }
 }
 
-impl Part for Keyboard {
-    fn start(&mut self, ctx: &mut Ctx) {
-        self.plug.start(ctx);
-    }
-    fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
-        self.engine.power_on();
-        self.keys.reset();
+impl Gadget for Keyboard {
+    fn begin(&mut self) {
+        self.reset();
         self.typing.clear();
         self.down = false;
-        self.plug.show(ctx, on);
     }
-    fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
+    fn on_timer(&mut self, ctx: &mut Ctx) {
         let Some((usage, modifiers)) = self.typing.front().copied() else { return };
         if self.down {
             self.typing.pop_front();
@@ -183,29 +163,20 @@ impl Part for Keyboard {
             ctx.after(self.pace, STROKE);
         }
     }
-    fn usb_device(&mut self) -> Option<&mut dyn UsbDevice> {
-        (self.plug.connected && self.plug.lines.is_some()).then_some(self as &mut dyn UsbDevice)
-    }
     fn describe(&self) -> Value {
-        let led = |bit: u8| self.keys.leds >> bit & 1 == 1;
+        let led = |bit: u8| self.leds >> bit & 1 == 1;
         json!({
-            "connected": self.plug.connected, "state": self.engine.state(), "protocol": if self.keys.boot { "boot" } else { "report" },
+            "protocol": if self.boot { "boot" } else { "report" },
             "num_lock": led(0), "caps_lock": led(1), "scroll_lock": led(2), "typed": self.typed, "waiting": self.typing.len(),
             "leaves_out": "suspend and remote wake-up, media keys",
         })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::switch("connected", "Plugged in"), Setting::text("type", "Type")]
+        vec![Setting::text("type", "Type")]
     }
-    fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
+    fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value, ready: bool) -> Result<(), String> {
         match key {
-            "connected" => {
-                self.plug.connected = flag(key, value)?;
-                let on = ctx.powered();
-                self.on_power(ctx, on);
-                return Ok(());
-            }
-            "type" | "keys" if self.engine.configuration == 0 => {
+            "type" | "keys" if !ready => {
                 return Err("the board has not set the keyboard up yet: nobody would see the keys".into());
             }
             "type" => {
@@ -235,18 +206,5 @@ impl Part for Keyboard {
             _ => return Err(format!("no setting named {key}")),
         }
         Ok(())
-    }
-}
-
-impl UsbDevice for Keyboard {
-    fn lines(&self) -> [PinId; 2] {
-        self.plug.lines.unwrap_or([PinId(u32::MAX); 2])
-    }
-    fn bus_reset(&mut self, _ctx: &mut Ctx) {
-        self.engine.bus_reset();
-        self.keys.reset();
-    }
-    fn transaction(&mut self, ctx: &mut Ctx, packet: &UsbPacket) -> UsbReply {
-        self.engine.transaction(&mut self.keys, ctx.now(), packet)
     }
 }

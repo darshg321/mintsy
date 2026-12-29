@@ -1,16 +1,15 @@
 //! `UsbStick`: a memory stick. "BOT" is the USB Mass Storage Class Bulk-Only Transport specification, revision 1.0; the
 //! commands are those of the SCSI transparent command set (SPC-2 and SBC).
-use super::Plug;
-use super::engine::{Engine, Function, Setup, configuration_descriptor, device_descriptor};
-use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity, UsbDevice, UsbPacket, UsbReply};
-use kit::electrical::flag;
+use super::engine::{Function, Setup, configuration_descriptor, device_descriptor};
+use super::gadget::Gadget;
+use board::{Ctx, Kind, Ns, PartSpec, Setting, Severity};
 use sd_card::{Store, fill_from_folder, home};
 use serde_json::{Value, json};
 use std::path::Path;
 
 const PACKET: usize = 64;
 const BLOCK: usize = 512;
-const MILLIAMPS: u16 = 200;
+pub(super) const MILLIAMPS: u16 = 200;
 /// BOT 5.1 and 5.2
 const COMMAND_SIGNATURE: [u8; 4] = *b"USBC";
 const STATUS_SIGNATURE: [u8; 4] = *b"USBS";
@@ -36,7 +35,7 @@ enum Stage {
     Status,
 }
 
-struct Disk {
+pub(super) struct Stick {
     store: Store,
     stage: Stage,
     tag: [u8; 4],
@@ -47,9 +46,12 @@ struct Disk {
     sense: (u8, u8),
     reads: u64,
     writes: u64,
+    /// Where its contents come from, and what went wrong with that.
+    source: String,
+    trouble: Option<String>,
 }
 
-impl Disk {
+impl Stick {
     /// BOT figure 2: one command with its block.
     fn command(&mut self, wrapper: &[u8]) -> bool {
         if wrapper.len() != 31 || wrapper[..4] != COMMAND_SIGNATURE || wrapper[13] != 0 || !(1..=16).contains(&wrapper[14]) {
@@ -121,7 +123,7 @@ impl Disk {
     }
 }
 
-impl Function for Disk {
+impl Function for Stick {
     fn descriptor(&self, kind: u8, _interface: bool) -> Option<Vec<u8>> {
         // bulk-only transport of SCSI commands; endpoint 1 in, endpoint 2 out
         const INTERFACE: [u8; 23] = [9, 4, 0, 0, 2, 8, 6, 0x50, 0, 7, 5, 0x81, 2, 64, 0, 0, 7, 5, 0x02, 2, 64, 0, 0];
@@ -208,19 +210,11 @@ impl Function for Disk {
     }
 }
 
-pub(super) struct Stick {
-    plug: Plug,
-    engine: Engine,
-    disk: Disk,
-    source: String,
-    trouble: Option<String>,
-}
-
 impl Stick {
     pub fn new(spec: &PartSpec) -> Self {
         let sectors = (spec.param_f64("size_mb", 1024.0).max(1.0) * 2048.0) as u64;
         let (image, folder) = (spec.param_str("image", ""), spec.param_str("folder", ""));
-        let (mut trouble, mut source) = (None, "blank".to_owned());
+        let mut source = "blank".to_owned();
         let mut store = Store::blank(sectors);
         let filled = match (image, folder) {
             ("", "") => Ok(()),
@@ -230,67 +224,32 @@ impl Stick {
                 image.clone_into(&mut source);
             }),
         };
-        if let Err(why) = filled {
-            trouble = Some(why);
-        }
-        let disk =
-            Disk { store, stage: Stage::Command, tag: [0; 4], residue: 0, failed: false, sense: (0, 0), reads: 0, writes: 0 };
-        Self { plug: Plug::new(false, f64::from(MILLIAMPS) / 2e3), engine: Engine::new(false), disk, source, trouble }
+        let (stage, sense) = (Stage::Command, (0, 0));
+        Self { store, stage, tag: [0; 4], residue: 0, failed: false, sense, reads: 0, writes: 0, source, trouble: filled.err() }
     }
 }
 
-impl Part for Stick {
+impl Gadget for Stick {
     fn start(&mut self, ctx: &mut Ctx) {
-        self.plug.start(ctx);
         if let Some(why) = &self.trouble {
             let name = ctx.reference();
             ctx.report(Severity::Error, Kind::Program, &[&name], || format!("{name} is blank: {why}"));
         }
     }
-    fn on_power(&mut self, ctx: &mut Ctx, on: bool) {
-        self.engine.power_on();
-        self.disk.reset();
-        self.plug.show(ctx, on);
-    }
-    fn usb_device(&mut self) -> Option<&mut dyn UsbDevice> {
-        (self.plug.connected && self.plug.lines.is_some()).then_some(self as &mut dyn UsbDevice)
-    }
     fn describe(&self) -> Value {
         json!({
-            "connected": self.plug.connected, "state": self.engine.state(), "contents": self.source,
-            "size_mb": self.disk.store.sectors() / 2048, "blocks_read": self.disk.reads, "blocks_written": self.disk.writes,
+            "contents": self.source, "size_mb": self.store.sectors() / 2048, "blocks_read": self.reads, "blocks_written": self.writes,
             "leaves_out": "access times, suspend",
         })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::switch("connected", "Plugged in"), Setting::text("save", "Save its contents to a file")]
+        vec![Setting::text("save", "Save its contents to a file")]
     }
-    fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
-        match key {
-            "connected" => {
-                self.plug.connected = flag(key, value)?;
-                let on = ctx.powered();
-                self.on_power(ctx, on);
-                Ok(())
-            }
-            "save" => {
-                let path = value.as_str().filter(|path| !path.is_empty()).ok_or("save needs the name of a file")?;
-                self.disk.store.save(&home(Path::new(path)))
-            }
-            _ => Err(format!("no setting named {key}")),
+    fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value, _ready: bool) -> Result<(), String> {
+        if key != "save" {
+            return Err(format!("no setting named {key}"));
         }
-    }
-}
-
-impl UsbDevice for Stick {
-    fn lines(&self) -> [PinId; 2] {
-        self.plug.lines.unwrap_or([PinId(u32::MAX); 2])
-    }
-    fn bus_reset(&mut self, _ctx: &mut Ctx) {
-        self.engine.bus_reset();
-        self.disk.reset();
-    }
-    fn transaction(&mut self, ctx: &mut Ctx, packet: &UsbPacket) -> UsbReply {
-        self.engine.transaction(&mut self.disk, ctx.now(), packet)
+        let path = value.as_str().filter(|path| !path.is_empty()).ok_or("save needs the name of a file")?;
+        self.store.save(&home(Path::new(path)))
     }
 }

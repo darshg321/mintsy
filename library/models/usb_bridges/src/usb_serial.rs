@@ -6,8 +6,9 @@
 //! with `_b`.
 mod protocol;
 
-use crate::usb_front::{UsbFront, wired};
+use crate::usb_front::UsbFront;
 use board::{Clock, Control, Ctx, Figures, Level, Line, Ns, Part, PartSpec, PinId, SerialByte, SerialPort, UsbFunction};
+use kit::electrical::wired;
 use kit::uart::Transmitter;
 use protocol::{Order, Protocol};
 use serde_json::{Map, Value, json};

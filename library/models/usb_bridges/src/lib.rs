@@ -1,6 +1,7 @@
 //! USB bridges: serial ports, and the FTDI chips with their real USB side.
 use board::Model;
 mod ftdi;
+mod texts;
 mod usb_front;
 mod usb_serial;
 
