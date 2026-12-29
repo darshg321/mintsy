@@ -100,7 +100,7 @@ fn ms(time: Ns) -> f64 {
 
 /// A serial number for the part called `reference`, the same in every run.
 pub fn serial(reference: &str) -> [u16; 3] {
-    let hash = reference.bytes().fold(0xCBF2_9CE4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
+    let hash = crate::random::hash(reference);
     [(hash >> 32) as u16, (hash >> 16) as u16, hash as u16]
 }
 

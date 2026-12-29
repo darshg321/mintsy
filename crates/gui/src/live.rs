@@ -3,7 +3,6 @@ use crate::controls::{Group, groups};
 use crate::picture::Picture;
 use crate::read::{list, number, text, texts};
 use crate::schematic::Drawn;
-use board::needs::asks_for_one;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
 use serde_json::{Map, Value, json};
@@ -289,6 +288,8 @@ pub struct Problem {
     pub message: String,
     pub parts: Vec<String>,
     pub nets: Vec<String>,
+    /// What tells it apart from others about the same parts and nets.
+    pub about: Option<String>,
     /// What was measured where.
     pub evidence: Vec<(String, String)>,
     pub courses: Vec<Course>,
@@ -329,21 +330,26 @@ impl Lack {
     }
 }
 impl Problem {
-    /// The same problem as before, though what was measured may be different by now. A capacitor that is missing is one of its own: the
-    /// part may have another problem at the same net, and who ignores the one has not seen the other.
+    /// The same problem as before, though what was measured may be different by now. The part may have another one at the same net, and
+    /// who ignores the one has not seen the other.
     pub fn is_still(&self, other: &Self) -> bool {
-        (&self.kind, &self.parts, &self.nets) == (&other.kind, &other.parts, &other.nets)
-            && asks_for_one(&self.message) == asks_for_one(&other.message)
+        (&self.kind, &self.parts, &self.nets, &self.about) == (&other.kind, &other.parts, &other.nets, &other.about)
     }
     /// For the list of those that are ignored.
     pub fn write(&self) -> Value {
-        json!({ "kind": self.kind, "parts": self.parts, "nets": self.nets, "says": self.message })
+        json!({ "kind": self.kind, "parts": self.parts, "nets": self.nets, "about": self.about.as_deref().unwrap_or_default(), "says": self.message })
     }
     pub fn is_written(&self, entry: &Value) -> bool {
+        // before 0.2.2 nobody wrote down what it is about: then the sentence tells, whatever the numbers in it were
+        let words = |says: &str| says.split(|c: char| c.is_ascii_digit() || ".-".contains(c)).collect::<String>();
+        let is_the_same = entry["about"].as_str().map_or_else(
+            || words(&text(&entry["says"])) == words(&self.message),
+            |about| about == self.about.as_deref().unwrap_or_default(),
+        );
         entry["kind"] == self.kind.as_str()
             && texts(&entry["parts"]) == self.parts
             && texts(&entry["nets"]) == self.nets
-            && asks_for_one(&text(&entry["says"])) == asks_for_one(&self.message)
+            && is_the_same
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -524,6 +530,7 @@ fn problem(finding: &Value) -> Problem {
         message: crate::glance::sentence(&text(&finding["message"])),
         parts: texts(&finding["parts"]),
         nets: texts(&finding["nets"]),
+        about: finding["about"].as_str().map(str::to_owned),
         courses: evidence.clone().filter_map(|e| course(&e["curve"])).collect(),
         evidence: evidence.map(|e| (text(&e["what"]), text(&e["shows"]))).collect(),
         ignored: false,
@@ -589,10 +596,21 @@ mod tests {
         assert_eq!((ignored.serious().count(), ignored.problems.len()), (0, 1));
         assert!(ignored.problems[0].ignored && !ignored.looks_like(&a, None));
         // who ignores a missing capacitor has not seen the short at the same pin
-        let at = |message: &str| {
-            problem(&json!({ "kind": "power", "severity": "error", "parts": ["U1"], "nets": ["+3V3"], "message": message }))
+        let at = |message: &str, about: Value| {
+            let own = json!({ "kind": "power", "severity": "error", "parts": ["U1"], "nets": ["+3V3"], "message": message, "about": about });
+            problem(&own)
         };
-        let (lacks, short) = (at("U1 has no capacitor at +3V3 though its data sheet asks for one"), at("+3V3 is shorted"));
-        assert!(lacks.is_written(&lacks.write()) && !short.is_written(&lacks.write()) && !short.is_still(&lacks));
+        let lacks = at("U1 has no capacitor at +3V3 though its data sheet asks for one", "capacitor".into());
+        let (short, hot) = (at("+3V3 is shorted", Value::Null), at("U1 gives 1.2 A", "current".into()));
+        let all = [&lacks, &short, &hot];
+        for (a, b) in all.iter().flat_map(|a| all.iter().map(move |b| (a, b))) {
+            assert_eq!((a.is_written(&b.write()), a.is_still(b)), (a.about == b.about, a.about == b.about), "{a:?} {b:?}");
+        }
+        // as it was kept before 0.2.2: the words tell, and nothing else gets ignored by it
+        let old = |problem: &Problem| json!({ "kind": "power", "parts": ["U1"], "nets": ["+3V3"], "says": problem.message });
+        for (a, b) in all.iter().flat_map(|a| all.iter().map(move |b| (a, b))) {
+            assert_eq!(a.is_written(&old(b)), a.about == b.about, "{a:?} {b:?}");
+        }
+        assert!(at("U1 gives 1.4 A", "current".into()).is_written(&old(&hot)));
     }
 }

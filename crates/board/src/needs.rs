@@ -313,11 +313,7 @@ fn find(spec: &BoardSpec, wires: &Wires, ground: &dyn Fn(&str) -> bool, asked: &
 
 /// Whether a finding is about such a capacitor. It holds for the board as it is drawn: no bad supply explains it, and it explains none.
 pub fn is_about(finding: &crate::Finding) -> bool {
-    finding.kind == Kind::Power && asks_for_one(&finding.message)
-}
-/// The same by the sentence alone, for whoever has no more than that.
-pub fn asks_for_one(message: &str) -> bool {
-    message.contains(SHEET)
+    finding.kind == Kind::Power && finding.message.contains(SHEET)
 }
 
 impl Core {
