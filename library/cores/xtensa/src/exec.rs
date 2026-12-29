@@ -36,7 +36,8 @@ impl Cpu {
             }
             let window = self.window;
             let start = run.start as usize;
-            let Some(mut ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let Some(ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let mut ops = ops.iter();
             let length = u32::from(run.length);
             let mut end = End { next: pc.wrapping_add(length), cycles: run.cycles.into(), count: run.count.into() };
             if run.needs & self.denied != 0 || end.cycles > left || self.loop_end.wrapping_sub(pc) < length {
@@ -44,7 +45,7 @@ impl Cpu {
                 match self.careful(mem, runs, run, pc, left, now) {
                     Careful::Cut(at) => {
                         let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
-                        ops = cut;
+                        ops = cut.iter();
                         end = runs.end(run, pc, at);
                     }
                     Careful::Jump(target) => {
@@ -58,9 +59,7 @@ impl Cpu {
 
             // `op` stays a reference: only the fields that an instruction uses are loaded then
             let mut total = ops.len();
-            while let Some((op, rest)) = ops.split_first() {
-                ops = rest;
-
+            while let Some(op) = ops.next() {
                 // Registers of the instruction.
                 macro_rules! a {
                     () => {
@@ -90,6 +89,13 @@ impl Cpu {
                 macro_rules! fc {
                     () => {
                         self.f[usize::from(op.c & 15)]
+                    };
+                }
+                macro_rules! move_if {
+                    ($condition:expr, $to:expr, $from:expr) => {
+                        if $condition {
+                            $to = $from;
+                        }
                     };
                 }
                 // Number of instructions up to and including this one.
@@ -168,7 +174,7 @@ impl Cpu {
                             if end.cycles > left {
                                 let index = index!();
                                 let at = runs.last_before(run, index, total, left);
-                                ops = ops.get(..at - index).unwrap_or(ops);
+                                ops = ops.as_slice().get(..at - index).unwrap_or_default().iter();
                                 total = at;
                                 end = runs.end(run, pc, at);
                             }
@@ -252,36 +258,12 @@ impl Cpu {
                     Kind::Xor => a!() = b!() ^ c!(),
                     Kind::Neg => a!() = b!().wrapping_neg(),
                     Kind::Abs => a!() = (b!() as i32).unsigned_abs(),
-                    Kind::Moveqz => {
-                        if c!() == 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movnez => {
-                        if c!() != 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movltz => {
-                        if (c!() as i32) < 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movgez => {
-                        if c!() as i32 >= 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movf => {
-                        if self.br >> (op.c & 15) & 1 == 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movt => {
-                        if self.br >> (op.c & 15) & 1 != 0 {
-                            a!() = b!();
-                        }
-                    }
+                    Kind::Moveqz => move_if!(c!() == 0, a!(), b!()),
+                    Kind::Movnez => move_if!(c!() != 0, a!(), b!()),
+                    Kind::Movltz => move_if!((c!() as i32) < 0, a!(), b!()),
+                    Kind::Movgez => move_if!(c!() as i32 >= 0, a!(), b!()),
+                    Kind::Movf => move_if!(self.br >> (op.c & 15) & 1 == 0, a!(), b!()),
+                    Kind::Movt => move_if!(self.br >> (op.c & 15) & 1 != 0, a!(), b!()),
                     Kind::Min => a!() = (b!() as i32).min(c!() as i32) as u32,
                     Kind::Max => a!() = (b!() as i32).max(c!() as i32) as u32,
                     Kind::Minu => a!() = b!().min(c!()),
@@ -471,7 +453,7 @@ impl Cpu {
                         let now = now!();
                         self.write_user(bus, op.imm as u8, a!(), now);
                     }
-                    Kind::Wsr | Kind::Xsr if !ops.is_empty() => {
+                    Kind::Wsr | Kind::Xsr if ops.len() != 0 => {
                         // one of those that change nothing but themselves; `runs` puts the others at the end
                         let now = now!();
                         let (new, old) = (a!(), self.read_special(op.imm as u8, now));
@@ -514,36 +496,12 @@ impl Cpu {
                     Kind::NegS => fa!() = fb!() ^ 0x8000_0000,
                     Kind::Rfr => a!() = fb!(),
                     Kind::Wfr => fa!() = b!(),
-                    Kind::MoveqzS => {
-                        if c!() == 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovnezS => {
-                        if c!() != 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovltzS => {
-                        if (c!() as i32) < 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovgezS => {
-                        if c!() as i32 >= 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovfS => {
-                        if self.br >> (op.c & 15) & 1 == 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovtS => {
-                        if self.br >> (op.c & 15) & 1 != 0 {
-                            fa!() = fb!();
-                        }
-                    }
+                    Kind::MoveqzS => move_if!(c!() == 0, fa!(), fb!()),
+                    Kind::MovnezS => move_if!(c!() != 0, fa!(), fb!()),
+                    Kind::MovltzS => move_if!((c!() as i32) < 0, fa!(), fb!()),
+                    Kind::MovgezS => move_if!(c!() as i32 >= 0, fa!(), fb!()),
+                    Kind::MovfS => move_if!(self.br >> (op.c & 15) & 1 == 0, fa!(), fb!()),
+                    Kind::MovtS => move_if!(self.br >> (op.c & 15) & 1 != 0, fa!(), fb!()),
                     Kind::AddS => fa!() = self.fp_add(fb!(), fc!()),
                     Kind::SubS => fa!() = self.fp_sub(fb!(), fc!()),
                     Kind::MulS => fa!() = self.fp_mul(fb!(), fc!()),
@@ -576,8 +534,31 @@ impl Cpu {
                         }
                     },
 
-                    // everything else is the last instruction of its run
-                    _ => {
+                    // These are the last instructions of their runs. All are named, so that the jump table needs no check of its bounds.
+                    Kind::Illegal
+                    | Kind::Wsr
+                    | Kind::Xsr
+                    | Kind::Rsil
+                    | Kind::Waiti
+                    | Kind::Rotw
+                    | Kind::Syscall
+                    | Kind::Simcall
+                    | Kind::Break
+                    | Kind::BreakN
+                    | Kind::Rfe
+                    | Kind::Rfde
+                    | Kind::Rfwo
+                    | Kind::Rfwu
+                    | Kind::Rfi
+                    | Kind::Rfdo
+                    | Kind::Rfdd
+                    | Kind::Wer
+                    | Kind::Witlb
+                    | Kind::Wdtlb
+                    | Kind::Iitlb
+                    | Kind::Idtlb
+                    | Kind::Lddr32p
+                    | Kind::Sddr32p => {
                         let begin = self.target.wrapping_sub(left as u64);
                         let here = here!();
                         let at = pc.wrapping_add(here.offset.into());

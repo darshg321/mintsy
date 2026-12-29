@@ -33,13 +33,14 @@ impl Cpu {
                 }
             }
             let start = run.start as usize;
-            let Some(mut ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let Some(ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let mut ops = ops.iter();
             let mut end = End { next: pc.wrapping_add(run.length.into()), cycles: run.cycles.into(), count: run.count.into() };
             if end.cycles > left || self.stepping {
                 match self.careful(runs, run, pc, left) {
                     Careful::Cut(at) => {
                         let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
-                        ops = cut;
+                        ops = cut.iter();
                         end = runs.end(run, pc, at);
                     }
                     Careful::Jump(target) => {
@@ -56,9 +57,7 @@ impl Cpu {
 
             // `op` stays a reference: only the fields that an instruction uses are loaded then
             let mut total = ops.len();
-            while let Some((op, rest)) = ops.split_first() {
-                ops = rest;
-
+            while let Some(op) = ops.next() {
                 macro_rules! d {
                     () => {
                         self.x[usize::from(op.d % 64)]
@@ -134,7 +133,7 @@ impl Cpu {
                             if end.cycles > left {
                                 let index = index!();
                                 let at = runs.last_before(run, index, total, left);
-                                ops = ops.get(..at - index).unwrap_or(ops);
+                                ops = ops.as_slice().get(..at - index).unwrap_or_default().iter();
                                 total = at;
                                 end = runs.end(run, pc, at);
                             }
