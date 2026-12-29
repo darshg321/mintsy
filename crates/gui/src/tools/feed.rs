@@ -79,7 +79,11 @@ fn contacts(board: &Board) -> Vec<Contact> {
 }
 /// The two contacts and the voltage that are most likely meant. The ground is one of the same connector if it has one.
 fn guess(board: &Board, contacts: &[Contact]) -> Option<(Contact, Contact)> {
-    let likely = |contact: &&Contact| is_like_a_supply(board, contact);
+    // the board makes the lower voltages from the highest one, and what is offered for a connector needs it itself
+    let millivolts = |contact: &Contact| volts_of(&contact.net).map_or(0, |volts| (volts * 1000.0) as u32);
+    let is_free =
+        |contact: &Contact| !board.plugs.iter().any(|plug| plug.at.iter().any(|at| contact.pin.split('.').next() == Some(at)));
+    let likely = |contact: &&Contact| (is_like_a_supply(board, contact), millivolts(contact), is_free(contact));
     let rest = contacts.iter().filter(|contact| !is_ground(&contact.net));
     // the first one of those that are as likely
     let plus = rest.rev().max_by_key(likely)?;
@@ -170,5 +174,15 @@ mod tests {
         assert_eq!(contacts.len(), 4, "only what a wire can go to");
         let (plus, ground) = guess(&board, &contacts).unwrap();
         assert_eq!((plus.pin.as_str(), ground.pin.as_str()), ("J2.2", "J2.1"));
+
+        // headers for sensors and a display: 5 V is what 3.3 V is made from, and the display keeps its own
+        let header = |reference: &str, supply: &str| part(reference, "Connector", &[supply, "GND", "/SCL", "/SDA"]);
+        let parts = vec![header("J1", "+3.3V"), header("J2", "+5V"), header("J3", "+5V")];
+        let display =
+            crate::live::Plug { name: "DISPLAY-J2".into(), is: "".into(), model: "SSD1306".into(), at: vec!["J2".into()] };
+        let spec = Arc::new(board::BoardSpec { parts, ..board::BoardSpec::default() });
+        let board = Board { spec, plugs: vec![display], ..Board::default() };
+        let (plus, ground) = guess(&board, &super::contacts(&board)).unwrap();
+        assert_eq!((plus.pin.as_str(), ground.pin.as_str()), ("J3.1", "J3.2"));
     }
 }

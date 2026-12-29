@@ -199,7 +199,7 @@ fn several(app: &mut App, ui: &mut Ui, chip: &str) -> Option<Value> {
 fn one_of_several(ui: &mut Ui, piece: &mut Piece) {
     ui.horizontal(|ui| {
         let name = piece.file.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
-        let field = ui.add(TextEdit::singleline(&mut piece.at).hint_text("0x...").font(theme::mono()).desired_width(76.0));
+        let field = ui.add(TextEdit::singleline(&mut piece.at).hint_text("0x...").font(theme::mono()).desired_width(84.0));
         field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Address of {name}")));
         cut_label(ui, name.into()).on_hover_text(piece.file.to_string_lossy());
     });
