@@ -641,7 +641,7 @@
    ],
    [
     "position",
-    "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"
+    "on or off, a number from `controls`, 0 to 1 for a knob, or clicks for a dial; the other position or one click more otherwise"
    ],
    [
     "react",
@@ -687,11 +687,15 @@
  {
   "name": "unplug",
   "about": "Pull a cable, battery, card or module out of its connector while the board runs",
-  "usage": "boardsim unplug PART [--react REACT]",
+  "usage": "boardsim unplug PART [--remove] [--react REACT]",
   "arguments": [
    [
     "part",
     "the connector or the plug, from `controls`"
+   ],
+   [
+    "remove",
+    "for good: something that was put on with `plug` and `model` is taken off the board, which starts again without it"
    ],
    [
     "react",
@@ -702,7 +706,7 @@
  {
   "name": "plugs",
   "about": "What is plugged in or fits, and what else there is to plug in",
-  "usage": "boardsim plugs [--at AT] [--model MODEL]",
+  "usage": "boardsim plugs [--at AT] [--model MODEL] [--full]",
   "arguments": [
    [
     "at",
@@ -711,6 +715,10 @@
    [
     "model",
     "with `at`: which of its contacts would meet which pin"
+   ],
+   [
+    "full",
+    "with `at`: every sensor of the library too, also where its contacts are not on this connector"
    ]
   ]
  },
@@ -828,11 +836,15 @@
  {
   "name": "compare",
   "about": "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds",
-  "usage": "boardsim compare [--ms MS]",
+  "usage": "boardsim compare [--ms MS] [--do DO]",
   "arguments": [
    [
     "ms",
-    "how long, 500 otherwise"
+    "how long in board time; otherwise until the problems of this board have come again, 15 minutes at most"
+   ],
+   [
+    "do",
+    "\"progress\" says how far it is, \"stop\" ends it with what is known by then (start, progress, stop)"
    ]
   ]
  },
@@ -858,7 +870,7 @@
  {
   "name": "program",
   "about": "Give a processor another program and switch the board on again",
-  "usage": "boardsim program PROCESSOR FILE [--into INTO] [--offset OFFSET] [--over OVER] [--pins PINS]...",
+  "usage": "boardsim program PROCESSOR FILE... [--into INTO] [--offset OFFSET] [--over OVER] [--pins PINS]... [--plan]",
   "arguments": [
    [
     "processor",
@@ -866,7 +878,7 @@
    ],
    [
     "file",
-    "firmware or bitstream"
+    "firmware or bitstream. Several that belong together become one image: each finds its address in a list beside it (flasher_args.json, manifest.json), in its name or by what it holds, or gets it here, 0x8000=FILE. A build folder will do as well"
    ],
    [
     "into",
@@ -883,6 +895,10 @@
    [
     "pins",
     "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"
+   ],
+   [
+    "plan",
+    "only say which file would go where"
    ]
   ]
  },

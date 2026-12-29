@@ -902,7 +902,7 @@
      "type": "string"
     },
     "position": {
-     "description": "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"
+     "description": "on or off, a number from `controls`, 0 to 1 for a knob, or clicks for a dial; the other position or one click more otherwise"
     },
     "react": {
      "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
@@ -969,6 +969,10 @@
     "react": {
      "description": "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes",
      "type": "number"
+    },
+    "remove": {
+     "description": "for good: something that was put on with `plug` and `model` is taken off the board, which starts again without it",
+     "type": "boolean"
     }
    },
    "required": [
@@ -986,6 +990,10 @@
     "at": {
      "description": "a connector: its pins, and what could go in there",
      "type": "string"
+    },
+    "full": {
+     "description": "with `at`: every sensor of the library too, also where its contacts are not on this connector",
+     "type": "boolean"
     },
     "model": {
      "description": "with `at`: which of its contacts would meet which pin",
@@ -1154,8 +1162,17 @@
   "inputSchema": {
    "additionalProperties": false,
    "properties": {
+    "do": {
+     "description": "\"progress\" says how far it is, \"stop\" ends it with what is known by then",
+     "enum": [
+      "start",
+      "progress",
+      "stop"
+     ],
+     "type": "string"
+    },
     "ms": {
-     "description": "how long, 500 otherwise",
+     "description": "how long in board time; otherwise until the problems of this board have come again, 15 minutes at most",
      "type": "number"
     }
    },
@@ -1199,8 +1216,18 @@
    "additionalProperties": false,
    "properties": {
     "file": {
-     "description": "firmware or bitstream",
-     "type": "string"
+     "anyOf": [
+      {
+       "type": "string"
+      },
+      {
+       "items": {
+        "type": "string"
+       },
+       "type": "array"
+      }
+     ],
+     "description": "firmware or bitstream. Several that belong together become one image: each finds its address in a list beside it (flasher_args.json, manifest.json), in its name or by what it holds, or gets it here, 0x8000=FILE. A build folder will do as well"
     },
     "into": {
      "description": "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none",
@@ -1218,6 +1245,10 @@
     "pins": {
      "description": "what the programming tool drives there: {\"cs\": \"ADBUS3\"}",
      "type": "object"
+    },
+    "plan": {
+     "description": "only say which file would go where",
+     "type": "boolean"
     },
     "processor": {
      "description": "its reference",

@@ -1,37 +1,16 @@
 # Plan: what is left
 
-Written Dec 28, 2026, 21:30, when all agents were wrapped up. Nobody works on this project at the moment, and nothing has been published.
+Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothing has been published.
 
 **Rule of the owner for all of it:** do not test the same working things again and again. Test what changed, once; one full run at the end, on everything together.
 
 ## Where things stand
 
-- **Released to try:** 0.2.0 in `.tools/linux/out` (`.deb` and archive), built from `ddbafeef`. All 149 end-to-end tests passed on `6b9de456`, whose program is the same.
-- **Site** for 0.2.0, finished, not published: `.spike/final/round2/site`.
-- **Two outside tests:** `.spike/final/round1/REPORT.md` (18 faults, all worked on, on main) and `.spike/final2/REPORT.md` (14 faults; repairs below).
-- **Not on main yet:** `app3` (contains `findings2` but for one commit), `findings2` (that one commit), `safe`. All committed, worktrees in `~/coding/boardsim-wt/`.
-
-## Step 1: finish 0.2.1 (one sitting)
-
-1. **Land the app and the findings.** In `boardsim-wt/app3`: `git merge main`, `git merge findings2` (one new commit, `1d8b83eb`), clippy for `control`, `gui`, `boardsim`, `online`, then
-   `.spike/land.sh app3 "..."`. This brings:
-   - "Is it the layout?" runs until the problems have come again, and gives no all-clear for what did not appear
-   - problems leave the list when their cause is gone
-   - `serial read` lets go of the port; a flasher gets it even while the console is open
-   - USB sockets and four-legged buttons recognised by their pins and nets
-   - limits of boardsim are notes, not errors
-   - remove button for what was plugged in, every sensor in the list
-2. **Land the regulators.** In `boardsim-wt/safe`: `boardsim parts build` first (stm32 is not compiled there), then `cargo test -p control -p review`.
-   - `a_missing_capacitor_and_a_chip_that_cannot_start` failed last time, probably only because of the uncompiled model. If it still fails: `Fabric::place_of` and `start_core` in `library/models/stm32/src/machine.rs`.
-   - Merge main. Two conflicts with `app3` are known: `crates/board/src/inspect.rs` and `takers.rs`.
-   - The new finding about a missing capacitor has to stay open after something is plugged in, and to go when the part is fitted by `value` or `faults`. If it does not stay: `watch(index)` after the report in `look_at_needs`.
-   - e2e `nano` failed 1 of 2, from two new, true warnings about its LM1117; the last commit lowers them. Look whether the test or the wording has to change.
-   - This brings: 64 library entries that say which capacitors a chip needs, with page and quote; a missing one is an error; the review no longer praises what it did not judge; USB lines without protection; the review knows when a board cannot start.
-3. **Look once at three views that nobody has seen:** "N problems until something was changed", "Did not happen in ...", the opened list of limits (`boards/picorom`, tab Problems, then plug in the 5 V supply). If the first is missing: `crates/board/src/over.rs`, `crates/gui/src/tools/problems.rs`.
-4. **One full run** on everything together: `.spike/night/strict.sh`. And `tools/test-online.sh` once, with its exit code.
-5. **Build 0.2.1:** version and changelog, `tools/release.sh .tools/linux/out`, `tools/test-release.sh` on Ubuntu 24.04 and one system with the archive.
-6. **Site, words only** (`tools/build-site.sh words`, the recorded commands anew with `site/tools/record.py`). Claims that were wrong in the second test: the numbers of library entries; "What a regulator asks for stays"; "A USB socket has a cable in it from the start"; "Agent and person can look at the same board" (true after step 1); the example `parts new U3 my-board` (works after step 1); "7.6 MB to load" (only if the server compresses).
-7. **The faults of the second test once more**, each once, on 0.2.1, with the shortest ways to repeat them in `.spike/final2/REPORT.md`.
+- **0.2.1** is on main, with everything that waited on `app3`, `findings2` and `safe`; packages in `.tools/linux/out`. What is new: `tools/linux/changelog`.
+- **End-to-end run** on `6581dcfa`: 151 passed, 0 failed (the one left out measures speed). What came after it are small repairs, tested by the landing.
+- **All 14 faults of the second outside test** (`.spike/final2/REPORT.md`) were repeated on that same board or the one named there, and are gone.
+- Found on the way and repaired: a missing capacitor and a short at the same pin hid each other, also in the list of what is ignored; the magnifier of the app found no parts; a part that somebody had begun to describe stopped working until the entry was finished.
+- Logs of the last day: `.spike/finish021`.
 
 ## Step 2: decisions of the owner
 
@@ -77,5 +56,5 @@ Written Dec 28, 2026, 21:30, when all agents were wrapped up. Nobody works on th
 
 - Rules for whoever works here: `.spike/BRIEF.md`; the contract: `DESIGN.md`; what happened: `.spike/night/notes.md`; hand-over notes: `.spike/{avr,esp32c3,motors}/NEXT.md`, `.spike/{site,online}/README`.
 - `main` changes only through `.spike/land.sh BRANCH "what"`. Builds stop by themselves while the laptop is on battery.
-- These branches are old and can go: `app2`, `boards`, `coord`, `engine2`, `gui-with-rp2040`, `picorom`, `rp2040`, `zoo-marlin`, `zoo-try`.
+- These branches are on main and can go with their worktrees: `app3`, `findings2`, `safe`. These are old and can go: `app2`, `boards`, `coord`, `engine2`, `gui-with-rp2040`, `picorom`, `rp2040`, `zoo-marlin`, `zoo-try`.
 - Virtual machines and downloads for the package tests take 8.6 GB in `.tools/linux/{vm,dl}`; they are fetched again when needed.
