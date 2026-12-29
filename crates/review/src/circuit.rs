@@ -108,10 +108,17 @@ pub fn volts(net: &str) -> Option<f64> {
 /// Whether a name looks like one of a supply.
 fn is_supply_name(net: &str) -> bool {
     let name = plain(net).to_uppercase();
-    let bare = name.trim_start_matches('+');
+    let bare = name.trim_start_matches(['+', '-']);
     name.starts_with('+') && name.len() > 1 && !name.ends_with(['+', '-'])
         || ["VCC", "VDD", "VBUS", "VBAT", "VIN", "VSYS", "VMOT", "AVDD", "DVDD", "VAA"].iter().any(|word| bare.starts_with(word))
         || volts(net).is_some() && bare.starts_with(|c: char| c.is_ascii_digit())
+}
+
+impl Class {
+    /// Whether it drives lines and takes a supply.
+    pub fn is_chip(self) -> bool {
+        matches!(self, Self::Chip | Self::Processor)
+    }
 }
 
 impl Circuit {
@@ -301,7 +308,7 @@ mod tests {
         }
         assert_eq!([volts("VCC"), volts("LEVEL"), volts("ADC_V_ESC"), volts("REV12")], [None; 4]);
         assert!(is_ground("GND") && is_ground("/adc/AGND") && is_ground("GND_USB") && is_ground("VSS") && !is_ground("SIGND"));
-        assert!(is_supply_name("+BATT") && !is_supply_name("USB_D+") && !is_supply_name("D+"));
+        assert!(is_supply_name("+BATT") && is_supply_name("-12V") && !is_supply_name("USB_D+") && !is_supply_name("D+"));
     }
 
     #[test]

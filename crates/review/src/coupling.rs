@@ -1,5 +1,5 @@
 //! What lines do to their neighbours: crosstalk, on digital inputs and on analog ones.
-use crate::circuit::{Class, Role, plain};
+use crate::circuit::{Role, plain};
 use crate::numbers::Numbers;
 use crate::signals::{DRIVER, INPUT, SWING, is_clock};
 use crate::{Area, Basis, Place, Remark, Sure, Verdict};
@@ -73,7 +73,7 @@ fn is_trigger(numbers: &Numbers, net: NetId) -> bool {
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
-    let is_active = |pad: &usize| matches!(numbers.class(*pad), Class::Chip | Class::Processor);
+    let is_active = |pad: &usize| numbers.class(*pad).is_chip();
     let nets: Vec<NetId> = (0..board.circuit.nets.len())
         .filter(|net| board.circuit.nets[*net].role == Role::Signal && !board.circuit.nets[*net].tracks.is_empty())
         .collect();
