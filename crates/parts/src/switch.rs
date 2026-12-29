@@ -1,6 +1,7 @@
 //! What fingers move: push buttons, slide and toggle switches, jumpers, change-over switches. Their contacts bounce.
 
 use board::{Branch, Ctx, Ns, Part, PartSpec, Setting};
+use kit::contact;
 use kit::passive::join_pads;
 use kit::values::whole;
 use serde_json::{Value, json};
@@ -79,11 +80,7 @@ impl Switch {
         Self { closed: flag("closed"), latching: flag("latching"), contact: None, bounce: Bounce::new(spec) }
     }
     fn touch(&self, ctx: &mut Ctx, closed: bool) {
-        match self.contact {
-            Some(contact) if closed => ctx.close_branch(contact, CONTACT_OHMS, 0.0),
-            Some(contact) => ctx.open_branch(contact),
-            None => {}
-        }
+        contact::set(ctx, self.contact, closed, CONTACT_OHMS, 0.0);
     }
 }
 
@@ -137,11 +134,7 @@ impl Selector {
     /// The wiper leaves one throw before it meets the next.
     fn touch(&self, ctx: &mut Ctx, on: bool) {
         for (index, throw) in self.throws.iter().enumerate() {
-            match throw {
-                Some(throw) if on && index + 1 == self.position => ctx.close_branch(*throw, CONTACT_OHMS, 0.0),
-                Some(throw) => ctx.open_branch(*throw),
-                None => {}
-            }
+            contact::set(ctx, *throw, on && index + 1 == self.position, CONTACT_OHMS, 0.0);
         }
     }
 }

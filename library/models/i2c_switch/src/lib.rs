@@ -4,6 +4,7 @@
 //! `passes` says. What hangs on a bus that is not connected neither hears nor answers.
 use board::{Branch, Ctx, I2cTarget, Kind, Level, Model, Part, PartSpec, PinId, Severity};
 use kit::electrical::{OpenDrain, wired};
+use kit::params::pair;
 use serde_json::{Value, json};
 
 const CHANNELS: usize = 8;
@@ -39,11 +40,8 @@ struct I2cSwitch {
 
 impl I2cSwitch {
     fn new(spec: &PartSpec) -> Self {
-        let supply = |at: usize, otherwise: f64| {
-            spec.params.get("supply").and_then(|range| range.get(at)).and_then(Value::as_f64).unwrap_or(otherwise)
-        };
         Self {
-            supply: [supply(0, 2.3), supply(1, 5.5)],
+            supply: pair(spec, "supply", [2.3, 5.5]),
             address: spec.param_f64("address", 112.0) as u8,
             ohms: spec.param_f64("ohms", 13.0),
             pass: spec.param_f64("pass_share", 0.6),

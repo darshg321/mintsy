@@ -142,7 +142,8 @@ impl Part for Mosfet {
         let doubt = match self.vgs {
             None if in_use => Some(Doubt::Floats),
             Some(vgs) if vgs.abs() > limit => {
-                ctx.report(Severity::Error, Kind::Limits, &[&name], || {
+                // not to be taken for the same as too much current
+                ctx.report(Severity::Error, Kind::Limits, &[&name, "its gate"], || {
                     format!(
                         "{name} has {:.1} V between gate and source but is rated for {limit} V: the gate breaks down",
                         vgs.abs()
@@ -170,7 +171,8 @@ impl Part for Mosfet {
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
         let (Some((pins, ..)), Some(doubt)) = (&self.wiring, self.doubt) else { return };
         let (name, gate, vgs) = (ctx.reference(), ctx.net_name(pins.gate), self.vgs.unwrap_or(0.0).abs());
-        ctx.report(Severity::Warning, Kind::Level, &[&name], || match doubt {
+        let what = if doubt == Doubt::Floats { "its open gate" } else { "its weak gate" };
+        ctx.report(Severity::Warning, Kind::Level, &[&name, what], || match doubt {
             Doubt::Floats => format!("the gate of {name} ({gate}) floats, so nothing decides whether the FET is on or off"),
             Doubt::Weak => {
                 format!("{name} is only just switched on ({vgs:.1} V gate drive): expect high resistance and heat")

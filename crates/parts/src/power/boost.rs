@@ -1,6 +1,6 @@
 //! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW. With `steps_down` one that holds its
 //! output from inputs above it as well: a buck-boost converter.
-use crate::regulator::LowInput;
+use crate::regulator::{FEEDBACK, LowInput};
 use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use kit::electrical::{Consumer, rounded, wired};
 use kit::output::{Mode, Output, regulated};
@@ -236,13 +236,13 @@ impl Part for Boost {
         let runaway = self.vref > 0.0 && self.target.is_some_and(|volts| volts >= self.out_max) && output.mode == Mode::Holding;
         if runaway && sensed < self.vref * 0.99 {
             let volts = self.out_max;
-            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net, FEEDBACK], || {
                 format!("{net} goes up to the limit of {name}, {volts:.1} V, because of what arrives at its feedback pin")
             });
         }
         if self.passing && self.target.is_some_and(|wanted| ctx.volts(pins.out).is_some_and(|out| out > wanted * 1.05)) {
             let (out, wanted) = (ctx.volts(pins.out).unwrap_or(0.0), self.target.unwrap_or(0.0));
-            ctx.report(Severity::Warning, Kind::Power, &[&name, &net], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name, &net, "its input"], || {
                 format!("{input} is higher than the {wanted:.2} V that {name} is set to, and a boost converter cannot step down: {net} is at {out:.2} V")
             });
         }

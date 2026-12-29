@@ -389,7 +389,7 @@ impl W25q128 {
                 _ => {}
             }
             let name = &self.reference;
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its interruption"], || {
                 format!("{name} lost power or was reset while writing; the page or sector is now corrupt")
             });
         }
@@ -484,8 +484,9 @@ impl W25q128 {
             matches!(opcode, 0x01 | 0x02 | 0x06 | 0x11 | 0x20 | 0x31 | 0x32 | 0x42 | 0x44 | 0x50 | 0x52 | 0x60 | 0xC7 | 0xD8);
         let busy = self.job.is_some() && !matches!(opcode, 0x05 | 0x35 | 0x15 | 0x75 | 0x66 | 0x99);
         if busy && writes {
+            // what the chip ignores has several reasons: the second name keeps them apart, or the first would hide the others
             let name = &self.reference;
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its work"], || {
                 format!("{name} ignored instruction {opcode:02X}h: the program or erase before it was still running")
             });
         }
@@ -664,11 +665,11 @@ impl W25q128 {
             None => false,
         };
         if !self.write_enabled {
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its write enable"], || {
                 format!("{name} ignored a program or erase at 0x{:06X}: no write enable (06h) came first", range.start)
             });
         } else if self.is_protected(&range) {
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its protection"], || {
                 format!("{name} ignored a program or erase at 0x{:06X}: that area is write-protected", range.start)
             });
         } else if !blocked {
@@ -685,7 +686,7 @@ impl W25q128 {
             let level = self.wp.map_or(Level::Floating, |pin| ctx.level(pin));
             if level != Level::High {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                ctx.report(Severity::Warning, Kind::Signal, &[name, "its protection"], || {
                     format!("{name} ignored a status register write: SRP is set and /WP is not high")
                 });
                 return;

@@ -7,6 +7,7 @@ use board::{Edge, Figures, Kind, Level, Model, Mount, Ns, Part, PartSpec, PinId,
 use kit::bus::I2C;
 use kit::bus::shell::{self, Device, Io};
 use kit::bus::unknown;
+use kit::bus::warn::warn_about;
 use serde_json::{Value, json};
 
 const COLUMNS: usize = 128;
@@ -228,7 +229,7 @@ impl Ssd1306 {
             }
             0x26 | 0x27 | 0x29 | 0x2A => {
                 if set.scroll.on {
-                    io.warn(Kind::Signal, |name| {
+                    warn_about(io, Kind::Signal, "its scrolling", |name| {
                         format!("{name}: scrolling is set up while it runs, which its datasheet forbids")
                     });
                 }
@@ -287,7 +288,7 @@ impl Ssd1306 {
     fn data_byte(&mut self, io: &mut Io, value: u8) {
         let set = &mut self.settings;
         if set.scroll.on {
-            io.warn(Kind::Signal, |name| {
+            warn_about(io, Kind::Signal, "its memory", |name| {
                 format!("{name}: its memory is written while it scrolls, which the datasheet forbids (10.2.4)")
             });
         }
