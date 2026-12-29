@@ -58,6 +58,12 @@ pub struct Problem {
     pub message: String,
 }
 
+impl Problem {
+    pub(crate) fn in_file(file: &str) -> Self {
+        Self { file: file.to_owned(), ..Self::default() }
+    }
+}
+
 impl fmt::Display for Problem {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(&self.file)?;

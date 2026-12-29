@@ -39,11 +39,13 @@ struct Point {
 }
 
 /// What the rules about supplies have to know: no good word about a supply whose regulator may not work.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Held {
     /// Parts that lack something, and those of which nobody knows what they need.
     pub lacking: BTreeSet<usize>,
     pub unknown: BTreeSet<usize>,
+    /// For each of `Board::asked` the part, if the board has it, and what is wrong.
+    judged: Vec<Option<(usize, Option<Point>)>>,
 }
 
 /// The chip that holds a supply at its voltage: over beads, coils and shunts that stand between.
@@ -66,7 +68,7 @@ fn holder(numbers: &Numbers, net: NetId) -> Option<usize> {
     None
 }
 
-impl Numbers<'_> {
+impl Numbers<'_, '_> {
     /// Whether the regulator of a supply has what it needs. A supply from outside has none on this board.
     pub fn is_held(&self, net: NetId) -> bool {
         let held = self.held();
@@ -79,15 +81,20 @@ impl Numbers<'_> {
     }
 
     pub fn held(&self) -> &Held {
-        self.held.get_or_init(|| {
+        self.shared.held.get_or_init(|| {
             let board = self.board;
+            let judged = kicad::each(&board.asked, |asked| {
+                let part = board.layout.parts.iter().position(|part| part.reference == asked.part)?;
+                Some((part, judge(self, part, asked)))
+            });
             let mut held = Held::default();
-            for asked in &board.asked {
-                let Some(part) = board.layout.parts.iter().position(|part| part.reference == asked.part) else { continue };
-                if judge(self, part, asked).is_some_and(|point| point.verdict < Verdict::Minor) || asked.has() == Has::Unclear {
-                    held.lacking.insert(part);
+            for (asked, (part, point)) in board.asked.iter().zip(&judged).filter_map(|(asked, own)| Some((asked, own.as_ref()?)))
+            {
+                if point.as_ref().is_some_and(|point| point.verdict < Verdict::Minor) || asked.has() == Has::Unclear {
+                    held.lacking.insert(*part);
                 }
             }
+            held.judged = judged;
             for net in (0..board.circuit.nets.len()).filter(|net| board.circuit.nets[*net].role == Role::Supply) {
                 let Some(part) = holder(self, net) else { continue };
                 let known = board.circuit.known.get(&board.layout.parts[part].reference);
@@ -102,12 +109,11 @@ impl Numbers<'_> {
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
-    let part_of = |asked: &Asked| board.layout.parts.iter().position(|part| part.reference == asked.part);
-    let mut points: Vec<Point> = Vec::new();
+    let mut points: Vec<&Point> = Vec::new();
     let mut good: Vec<Place> = Vec::new();
-    for asked in &board.asked {
-        let Some(part) = part_of(asked).filter(|part| board.layout.parts[*part].is_fitted) else { continue };
-        match judge(numbers, part, asked) {
+    for (asked, own) in board.asked.iter().zip(&numbers.held().judged) {
+        let Some((part, point)) = own.as_ref().filter(|(part, _)| board.layout.parts[*part].is_fitted) else { continue };
+        match point {
             Some(point) => points.push(point),
             None if asked.has() == Has::Unclear => {
                 let there = few(asked.unclear.clone());
@@ -115,13 +121,13 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
                     "whether {} has the capacitor that it needs at {}: {there} does not say how large it is",
                     asked.part, asked.net
                 );
-                numbers.silent.borrow_mut().push(text);
+                numbers.leave_open(text);
             }
             None if asked.need.uf > 0.0 => {
                 if let Some(text) = resistance(numbers, asked) {
-                    numbers.silent.borrow_mut().push(text);
+                    numbers.leave_open(text);
                 }
-                good.push(place(numbers, part, asked));
+                good.push(place(numbers, *part, asked));
             }
             None => {}
         }
@@ -132,11 +138,11 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
             "which capacitors these need to hold their supplies, because the library has nothing about it: {}. Their data sheets say it",
             few(unknown.clone())
         );
-        numbers.silent.borrow_mut().push(text);
+        numbers.leave_open(text);
     }
     points.sort_by_key(|point| (point.verdict, point.lack));
     for verdict in [Verdict::Serious, Verdict::Worth, Verdict::Minor] {
-        let own: Vec<&Point> = points.iter().filter(|point| point.verdict == verdict).collect();
+        let own: Vec<&Point> = points.iter().copied().filter(|point| point.verdict == verdict).collect();
         out.extend(remark(verdict, &own));
     }
     if points.is_empty() && !good.is_empty() {

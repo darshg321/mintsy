@@ -267,9 +267,7 @@ fn capacitor_values(board: &Board, out: &mut Vec<Remark>) {
             capacitors.push((pad, farads, size));
         }
     }
-    for (index, part) in
-        board.fitted().filter(|(index, _)| matches!(board.circuit.classes[*index], Class::Chip | Class::Processor))
-    {
+    for (index, part) in board.fitted().filter(|(index, _)| board.circuit.classes[*index].is_chip()) {
         let mut seen: Vec<Option<NetId>> = Vec::new();
         for pin in board.layout.pads_of(index).iter().filter(|pad| board.circuit.role(pad.net) == Some(Role::Supply)) {
             if seen.contains(&pin.net) {

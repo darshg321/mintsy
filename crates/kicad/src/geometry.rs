@@ -1,4 +1,5 @@
 //! Copper shapes in millimetres. Everything is a set of straight edges with a pen radius, filled or not.
+use std::ops::RangeInclusive;
 
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Point {
@@ -45,6 +46,14 @@ impl Bounds {
         }
     }
 
+    /// Around a line.
+    fn around(a: Point, b: Point, margin: f64) -> Self {
+        Self {
+            min: Point::new(a.x.min(b.x) - margin, a.y.min(b.y) - margin),
+            max: Point::new(a.x.max(b.x) + margin, a.y.max(b.y) + margin),
+        }
+    }
+
     fn of(points: &[Point], margin: f64) -> Self {
         let mut min = Point::new(f64::INFINITY, f64::INFINITY);
         let mut max = Point::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
@@ -60,6 +69,86 @@ impl Bounds {
             && other.min.x <= self.max.x + gap
             && self.min.y <= other.max.y + gap
             && other.min.y <= self.max.y + gap
+    }
+}
+
+/// Boxes sorted into the squares of a grid, so that neighbours are found without comparing everything with everything.
+#[derive(Debug, Default)]
+pub struct Grid {
+    origin: Point,
+    /// Side of a square in millimetres.
+    side: f64,
+    columns: usize,
+    rows: usize,
+    /// Of every square and after the last one: where its boxes begin in `inside`.
+    starts: Vec<u32>,
+    inside: Vec<u32>,
+    /// Boxes over so many squares that everybody looks at them.
+    large: Vec<u32>,
+    bounds: Vec<Bounds>,
+}
+
+impl Grid {
+    pub fn new(bounds: Vec<Bounds>) -> Self {
+        /// About the distance between parts.
+        const SIDE: f64 = 1.0;
+        /// So many squares at most, however far something lies from the rest.
+        const MOST: f64 = 1e6;
+        const LARGE: usize = 4096;
+        let Some(all) = bounds.iter().copied().reduce(Bounds::joined) else { return Self::default() };
+        let (width, height) = (all.max.x - all.min.x, all.max.y - all.min.y);
+        let side = SIDE.max((width * height / MOST).sqrt()).max(width.max(height) / MOST.sqrt());
+        let count = |length: f64| (length / side).ceil().max(1.0) as usize;
+        let (columns, rows) = (count(width), count(height));
+        let mut grid = Self { origin: all.min, side, columns, rows, bounds, ..Self::default() };
+        let mut found: Vec<(u32, u32)> = Vec::with_capacity(grid.bounds.len() * 2);
+        for (index, own) in grid.bounds.iter().enumerate() {
+            let (xs, ys) = grid.squares(own, 0.0);
+            if xs.clone().count() * ys.clone().count() > LARGE {
+                grid.large.push(index as u32);
+                continue;
+            }
+            found.extend(ys.flat_map(|y| xs.clone().map(move |x| ((y * columns + x) as u32, index as u32))));
+        }
+        grid.starts = vec![0; columns * rows + 1];
+        for (square, _) in &found {
+            grid.starts[*square as usize + 1] += 1;
+        }
+        for square in 0..columns * rows {
+            grid.starts[square + 1] += grid.starts[square];
+        }
+        let mut next = grid.starts.clone();
+        grid.inside = vec![0; found.len()];
+        for (square, index) in found {
+            let place = &mut next[square as usize];
+            grid.inside[*place as usize] = index;
+            *place += 1;
+        }
+        grid
+    }
+
+    fn squares(&self, bounds: &Bounds, margin: f64) -> (RangeInclusive<usize>, RangeInclusive<usize>) {
+        let square =
+            |value: f64, origin: f64, count: usize| ((value - origin) / self.side).clamp(0.0, count as f64 - 1.0) as usize;
+        let x = |value| square(value, self.origin.x, self.columns);
+        let y = |value| square(value, self.origin.y, self.rows);
+        (x(bounds.min.x - margin)..=x(bounds.max.x + margin), y(bounds.min.y - margin)..=y(bounds.max.y + margin))
+    }
+
+    /// Every box that comes within `margin` of this one, each once and in order.
+    pub fn near(&self, bounds: &Bounds, margin: f64) -> Vec<usize> {
+        if self.bounds.is_empty() {
+            return Vec::new();
+        }
+        let (xs, ys) = self.squares(bounds, margin);
+        // the squares of a row lie one after the other
+        let row =
+            |y: usize| self.starts[y * self.columns + xs.start()] as usize..self.starts[y * self.columns + xs.end() + 1] as usize;
+        let all = ys.flat_map(|y| &self.inside[row(y)]).chain(&self.large).map(|index| *index as usize);
+        let mut found: Vec<usize> = all.filter(|index| self.bounds[*index].overlaps(bounds, margin)).collect();
+        found.sort_unstable();
+        found.dedup();
+        found
     }
 }
 
@@ -123,7 +212,8 @@ impl Shape {
 
     /// Whether the point is on it.
     pub fn covers(&self, p: Point) -> bool {
-        self.touches(&Self::stroke(vec![p], 0.0), 1e-9)
+        let reach = self.radius + 1e-9;
+        self.contains(p) || self.any_edge(&Bounds::around(p, p, reach), |a, b| p.distance(on_line(p, a, b)) <= reach)
     }
 
     /// How far apart two shapes are and where they come closest, if that is nearer than `within`. 0 if they touch.
@@ -143,18 +233,14 @@ impl Shape {
         for index in 0..small.edge_count() {
             let (a, b) = small.edge(index);
             let reach = pens + best.map_or(within, |(gap, _)| gap);
-            let near = Bounds::of(&[a, b], reach);
-            large.any_edge(near.min.y, near.max.y, |c, d| {
-                if near.overlaps(&Bounds::of(&[c, d], 0.0), 0.0) {
-                    let (p, q) = nearest(a, b, c, d);
-                    let distance = p.distance(q);
-                    let gap = (distance - pens).max(0.0);
+            large.any_edge(&Bounds::around(a, b, reach), |c, d| {
+                let (p, q) = nearest(a, b, c, d);
+                let distance = p.distance(q);
+                let gap = (distance - pens).max(0.0);
+                if gap < within && best.is_none_or(|(least, _)| gap < least) {
                     // in the middle of the gap, not of the lines the pens are drawn along
                     let share = if distance > 0.0 { ((small.radius + gap / 2.0) / distance).min(1.0) } else { 0.0 };
-                    let place = Point::new(p.x + (q.x - p.x) * share, p.y + (q.y - p.y) * share);
-                    if gap < within && best.is_none_or(|(least, _)| gap < least) {
-                        best = Some((gap, place));
-                    }
+                    best = Some((gap, Point::new(p.x + (q.x - p.x) * share, p.y + (q.y - p.y) * share)));
                 }
                 best.is_some_and(|(gap, _)| gap <= 0.0)
             });
@@ -165,7 +251,7 @@ impl Shape {
     /// How far a point is from the nearest edge, counted from inside; negative outside.
     pub fn depth(&self, p: Point) -> f64 {
         let edges = (0..self.edge_count()).map(|index| self.edge(index));
-        let nearest = edges.map(|(a, b)| point_segment_distance(p, a, b)).fold(f64::INFINITY, f64::min);
+        let nearest = edges.map(|(a, b)| p.distance(on_line(p, a, b))).fold(f64::INFINITY, f64::min);
         self.radius + if self.contains(p) { nearest } else { -nearest }
     }
 
@@ -188,7 +274,8 @@ impl Shape {
     }
 
     fn edge(&self, index: usize) -> (Point, Point) {
-        (self.points[index], self.points[(index + 1) % self.points.len()])
+        let next = if index + 1 < self.points.len() { index + 1 } else { 0 };
+        (self.points[index], self.points[next])
     }
 
     fn sort_into_strips(&self) -> Strips {
@@ -205,15 +292,20 @@ impl Shape {
         strips
     }
 
-    /// Calls `visit` for the edges that may come near the band `low..=high` of y, until it returns true.
-    fn any_edge(&self, low: f64, high: f64, mut visit: impl FnMut(Point, Point) -> bool) -> bool {
+    /// Calls `visit` for the edges whose boxes meet this one, until it returns true.
+    fn any_edge(&self, near: &Bounds, mut visit: impl FnMut(Point, Point) -> bool) -> bool {
+        let (min, max) = (near.min, near.max);
         let mut test = |index: usize| {
             let (a, b) = self.edge(index);
-            a.y.min(b.y) <= high && a.y.max(b.y) >= low && visit(a, b)
+            let is_near = (a.y <= max.y || b.y <= max.y)
+                && (a.y >= min.y || b.y >= min.y)
+                && (a.x <= max.x || b.x <= max.x)
+                && (a.x >= min.x || b.x >= min.x);
+            is_near && visit(a, b)
         };
         match &self.strips {
             None => (0..self.edge_count()).any(test),
-            Some(strips) => strips.range(low, high).any(|strip| strips.edges[strip].iter().any(|i| test(*i as usize))),
+            Some(strips) => strips.range(min.y, max.y).any(|strip| strips.edges[strip].iter().any(|i| test(*i as usize))),
         }
     }
 
@@ -255,9 +347,9 @@ impl Shape {
         let reach = self.radius + other.radius + gap;
         (0..small.edge_count()).any(|index| {
             let (a, b) = small.edge(index);
-            let near = Bounds::of(&[a, b], reach);
-            large.any_edge(near.min.y, near.max.y, |c, d| {
-                near.overlaps(&Bounds::of(&[c, d], 0.0), 0.0) && segment_distance(a, b, c, d) <= reach
+            large.any_edge(&Bounds::around(a, b, reach), |c, d| {
+                let (p, q) = nearest(a, b, c, d);
+                p.distance(q) <= reach
             })
         })
     }
@@ -271,43 +363,36 @@ impl Strips {
     }
 }
 
-fn point_segment_distance(p: Point, a: Point, b: Point) -> f64 {
+/// The point of a line that is nearest to `p`.
+fn on_line(p: Point, a: Point, b: Point) -> Point {
     let (dx, dy) = (b.x - a.x, b.y - a.y);
     let length = dx * dx + dy * dy;
     let along = if length > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-    p.distance(Point::new(a.x + along * dx, a.y + along * dy))
+    Point::new(a.x + along * dx, a.y + along * dy)
 }
 
-/// The nearest points of two lines, on the first and on the second.
+/// The nearest points of two lines, on the first and on the second. The same one twice if they meet.
 fn nearest(a: Point, b: Point, c: Point, d: Point) -> (Point, Point) {
-    let on = |p: Point, a: Point, b: Point| {
-        let (dx, dy) = (b.x - a.x, b.y - a.y);
-        let length = dx * dx + dy * dy;
-        let along = if length > 0.0 { (((p.x - a.x) * dx + (p.y - a.y) * dy) / length).clamp(0.0, 1.0) } else { 0.0 };
-        Point::new(a.x + along * dx, a.y + along * dy)
-    };
-    if segment_distance(a, b, c, d) == 0.0 {
-        let (rx, ry, sx, sy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
-        let turn = rx * sy - ry * sx;
-        let along = if turn.abs() > 1e-12 { ((c.x - a.x) * sy - (c.y - a.y) * sx) / turn } else { 0.0 };
-        let crossing = Point::new(a.x + along * rx, a.y + along * ry);
-        return (crossing, crossing);
-    }
-    let pairs = [(a, on(a, c, d)), (b, on(b, c, d)), (on(c, a, b), c), (on(d, a, b), d)];
-    let best = pairs.into_iter().min_by(|one, other| one.0.distance(one.1).total_cmp(&other.0.distance(other.1)));
-    best.unwrap_or((a, c))
-}
-
-fn segment_distance(a: Point, b: Point, c: Point, d: Point) -> f64 {
     let side = |o: Point, p: Point, q: Point| (p.x - o.x) * (q.y - o.y) - (p.y - o.y) * (q.x - o.x);
-    let crosses = side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0;
-    if crosses {
-        return 0.0;
+    let is_crossing = side(a, b, c) * side(a, b, d) < 0.0 && side(c, d, a) * side(c, d, b) < 0.0;
+    if !is_crossing {
+        let mut best = (a, on_line(a, c, d));
+        let mut least = best.0.distance(best.1);
+        for (p, q) in [(b, on_line(b, c, d)), (on_line(c, a, b), c), (on_line(d, a, b), d)] {
+            let distance = p.distance(q);
+            if distance < least {
+                (best, least) = ((p, q), distance);
+            }
+        }
+        if least > 0.0 {
+            return best;
+        }
     }
-    point_segment_distance(a, c, d)
-        .min(point_segment_distance(b, c, d))
-        .min(point_segment_distance(c, a, b))
-        .min(point_segment_distance(d, a, b))
+    let (rx, ry, sx, sy) = (b.x - a.x, b.y - a.y, d.x - c.x, d.y - c.y);
+    let turn = rx * sy - ry * sx;
+    let along = if turn.abs() > 1e-12 { ((c.x - a.x) * sy - (c.y - a.y) * sx) / turn } else { 0.0 };
+    let crossing = Point::new(a.x + along * rx, a.y + along * ry);
+    (crossing, crossing)
 }
 
 /// Points along the arc from `start` through `mid` to `end`, within 0.5 µm of the true curve.
@@ -419,6 +504,22 @@ mod tests {
         let last = points.last().unwrap();
         assert!(last.distance(p(-1.0, 0.0)) < 1e-9);
         assert_eq!(arc(p(0.0, 0.0), p(1.0, 0.0), p(2.0, 0.0)).len(), 3);
+    }
+
+    #[test]
+    fn a_grid_finds_the_neighbours() {
+        let at = |x: f64, y: f64, side: f64| Shape::polygon(square(x, y, side), 0.0).bounds;
+        // a mark that somebody has lost two metres away, and a plane
+        let mut all: Vec<Bounds> = (0..400).map(|n| at(f64::from(n % 20) * 1.7, f64::from(n / 20) * 1.7, 0.5)).collect();
+        all.extend([at(2000.0, 2000.0, 1.0), at(-1.0, -1.0, 80.0)]);
+        for grid in [Grid::new(all.clone()), Grid::new(all[..400].to_vec())] {
+            assert!(grid.starts.len() < 1_100_000);
+            for own in &all {
+                let near: Vec<usize> = (0..grid.bounds.len()).filter(|other| all[*other].overlaps(own, 1.3)).collect();
+                assert_eq!(grid.near(own, 1.3), near);
+            }
+        }
+        assert!(Grid::new(Vec::new()).near(&all[0], 1.0).is_empty());
     }
 
     #[test]

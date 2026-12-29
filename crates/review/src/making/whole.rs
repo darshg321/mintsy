@@ -1,7 +1,7 @@
 //! The board as a whole, and special work it needs.
-use super::{Check, Sample, capital, holes};
+use super::{Check, Sample, holes};
 use crate::maker::{Cost, Of, Process, Special, Standing};
-use crate::{Area, Place, Remark, Verdict};
+use crate::{Area, Place, Remark, Verdict, capital};
 use kicad::layout::ViaKind;
 
 pub fn look(check: &mut Check) {

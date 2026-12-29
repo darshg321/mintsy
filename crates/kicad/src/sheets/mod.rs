@@ -20,7 +20,7 @@ use crate::geometry::Point;
 use crate::sch::Connected;
 use crate::sch::design::Scope;
 use crate::sexpr::{self, Node};
-use anyhow::{Result, bail};
+use anyhow::Result;
 use ink::{Painter, Shape, Stroke};
 use looks::{Classes, Looks};
 use serde::{Deserialize, Serialize};
@@ -288,10 +288,7 @@ fn shortened<const N: usize>(values: [f64; N]) -> [f64; N] {
 
 /// Left, top, right, bottom of some points.
 fn around(points: impl IntoIterator<Item = Point>) -> Option<[f64; 4]> {
-    points.into_iter().fold(None, |all: Option<[f64; 4]>, p| {
-        let [left, top, right, bottom] = all.unwrap_or([p.x, p.y, p.x, p.y]);
-        Some([left.min(p.x), top.min(p.y), right.max(p.x), bottom.max(p.y)])
-    })
+    crate::drawing::extent(points.into_iter())
 }
 
 fn joined(a: [f64; 4], b: [f64; 4]) -> [f64; 4] {
@@ -305,11 +302,6 @@ impl Text {
             font::Style { size: (self.wide, self.high), side: (self.side[0], self.side[1]), italic: self.italic, pen: self.pen };
         let place = |p: Point| if self.upright { [self.x + p.y, self.y - p.x] } else { [self.x + p.x, self.y + p.y] };
         font::write(&self.text, style).into_iter().map(|stroke| stroke.into_iter().map(place).collect()).collect()
-    }
-
-    /// Whether our strokes have all its letters. Chinese ones, for example, are missing.
-    pub fn has_strokes(&self) -> bool {
-        font::knows(&self.text)
     }
 
     /// Left, top, right and bottom of the space it takes.
@@ -372,33 +364,14 @@ pub fn draw_schematic(schematic: &Path, variant: Option<&str>) -> Result<Schemat
         draft.say_classes(&mut said);
     }
     let pages = labels::pages_of_global_labels(&drafts);
-    // sheets that follow each other are often alike, so everybody gets some from everywhere
-    let draw = |first: usize, step: usize| -> Vec<(usize, SheetDrawing, Vec<String>)> {
-        let mut classes = Classes::new(&looks, said.clone());
-        let each = drafts.iter().enumerate().skip(first).step_by(step).map(|(index, draft)| {
-            let mut notes = Vec::new();
-            let mut sheet = draft.draw(&mut classes, &nets, &pages, &mut notes);
-            spots::find(&mut sheet);
-            (index, sheet, notes)
-        });
-        each.collect()
-    };
-    let hands = std::thread::available_parallelism().map_or(1, usize::from).min(8).min(drafts.len() / 2).max(1);
-    let mut drawn = if hands == 1 {
-        draw(0, 1)
-    } else {
-        host::thread::scope(|scope| {
-            let draw = &draw;
-            let work: Vec<_> = (0..hands).map(|hand| scope.spawn(move || draw(hand, hands))).collect();
-            work.into_iter().flat_map(|own| own.join().unwrap_or_default()).collect()
-        })
-    };
-    if drawn.len() < drafts.len() {
-        bail!("the sheets could not be drawn: this is a mistake in BoardSim");
-    }
-    drawn.sort_by_key(|(index, ..)| *index);
+    let drawn = crate::each(&drafts, |draft| {
+        let mut notes = Vec::new();
+        let mut sheet = draft.draw(&mut Classes::new(&looks, &said), &nets, &pages, &mut notes);
+        spots::find(&mut sheet);
+        (sheet, notes)
+    });
     let mut sheets = Vec::with_capacity(drawn.len());
-    for (_, sheet, own) in drawn {
+    for (sheet, own) in drawn {
         sheets.push(sheet);
         // the same file may be missing for all of them
         for note in own {

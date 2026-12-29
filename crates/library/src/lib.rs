@@ -86,7 +86,7 @@ impl Library {
             for head in store::heads(shelf)? {
                 if let Some(first) = here.get_mut(&head.id) {
                     let message = format!("has the same name as {}", head.file);
-                    first.problem.get_or_insert(Problem { file: first.file.clone(), message, ..Problem::default() });
+                    first.problem.get_or_insert(Problem { message, ..Problem::in_file(&first.file) });
                 } else {
                     here.insert(head.id.clone(), head);
                 }
@@ -190,7 +190,7 @@ impl Library {
         item.entry.get_or_init(|| item.head.read()).as_ref()
     }
     fn changed(&self, index: usize) -> Problem {
-        Problem { file: self.items[index].head.file.clone(), message: "was changed just now".to_owned(), ..Problem::default() }
+        Problem { message: "was changed just now".to_owned(), ..Problem::in_file(&self.items[index].head.file) }
     }
 
     /// A part by the name of its entry, or by a part number whatever its package and pins are.
@@ -273,13 +273,13 @@ impl Head {
         if let Some(problem) = &self.problem {
             return Err(problem.clone());
         }
-        let text = host::fs::read_to_string(&self.path).map_err(|error| Problem {
-            file: self.file.clone(),
-            message: format!("cannot be read: {error}"),
-            ..Problem::default()
-        })?;
         let inside = format!("{}/{}", self.category, self.id);
-        read(&inside, &self.file, &text, self.user).map_err(|head| head.problem.unwrap_or_default())
+        read(&inside, &self.file, &self.text()?, self.user).map_err(|head| head.problem.unwrap_or_default())
+    }
+
+    fn text(&self) -> Result<String, Problem> {
+        let failed = |error| Problem { message: format!("cannot be read: {error}"), ..Problem::in_file(&self.file) };
+        host::fs::read_to_string(&self.path).map_err(failed)
     }
 }
 

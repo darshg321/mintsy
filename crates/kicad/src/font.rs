@@ -358,7 +358,8 @@ static FONT: LazyLock<HashMap<char, Letter>> = LazyLock::new(|| {
 });
 
 /// Whether every letter of the text is there. Chinese ones, for example, are not.
-pub fn knows(text: &str) -> bool {
+#[cfg(test)]
+fn knows(text: &str) -> bool {
     text.chars().all(|letter| letter.is_whitespace() || letter.is_control() || FONT.contains_key(&letter))
 }
 

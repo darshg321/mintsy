@@ -1,15 +1,13 @@
 //! Currents: what warms the copper, and what voltage it costs.
 use crate::circuit::Role;
+use crate::currents::Along;
 use crate::numbers::Numbers;
 use crate::{Area, Place, Remark, Verdict};
 use kicad::layout::NetId;
 use physics::Unit;
-use physics::direct::{Flow, Network};
+use physics::direct::Flow;
 use physics::heat::{Conductor, Trace};
-use std::collections::BTreeMap;
 
-/// Currents below this warm nothing on any board.
-const SMALL: f64 = 0.02;
 /// Rise of a trace that designers allow it; IPC-2152 has its curves from 1 to 100 K.
 pub const WARM: f64 = 20.0;
 /// With 50 °C around it this comes to the temperature that usual FR-4 stands for years (its RTI is 130 °C).
@@ -18,23 +16,6 @@ const HOT: f64 = 70.0;
 const BURNS: f64 = 200.0;
 /// Part of a supply that its copper may take; chips allow 5 to 10 % for everything together.
 pub const DROP: f64 = 0.02;
-
-/// What was measured, and on top of it what flows at full work. Both see the same current at different places, the coil of a converter and its
-/// chip for example, so the sum counts and not each pad.
-fn together(measured: BTreeMap<usize, f64>, asked: &[(usize, f64)]) -> BTreeMap<usize, f64> {
-    let there: f64 = measured.values().sum();
-    let more = asked.iter().map(|(_, amps)| amps).sum::<f64>() - there;
-    let over = |(pad, amps): &(usize, f64)| (*pad, (amps - measured.get(pad).copied().unwrap_or(0.0)).max(0.0));
-    let excess: Vec<(usize, f64)> = asked.iter().map(over).collect();
-    let all: f64 = excess.iter().map(|(_, amps)| amps).sum();
-    let mut loads = measured;
-    if more > 0.0 && all > 0.0 {
-        for (pad, amps) in excess {
-            *loads.entry(pad).or_insert(0.0) += amps * more / all;
-        }
-    }
-    loads
-}
 
 /// Tracks and vias are judged one by one. Of an area only its narrowest place is known, as amperes for each millimetre; what that heats
 /// depends on how long the narrow place is.
@@ -52,7 +33,7 @@ fn areas(numbers: &Numbers, net: NetId, flow: &Flow, total: f64) {
         sheets: [None; 4],
     };
     if strip.rise((most.amps_per_mm * STRIP).min(total)).value > WARM {
-        numbers.silent.borrow_mut().push(format!(
+        numbers.leave_open(format!(
             "how warm the copper area of {} gets where it is narrowest: {:.1} A for each millimetre at {:.1}, {:.1} on {}",
             board.layout.nets[net],
             most.amps_per_mm,
@@ -72,39 +53,21 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     // supplies with a part whose current nobody knows: nothing good can be said about them
     let mut open = 0;
     let mut looked = 0;
-    for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role != Role::Ground) {
-        // a supply as it is at full work, other lines as they were measured
-        let currents: Vec<(usize, f64)> = if net.role == Role::Supply {
-            let measured: BTreeMap<usize, f64> =
-                net.pads.iter().map(|pad| (*pad, numbers.amps(*pad))).filter(|(_, amps)| *amps > 1e-4).collect();
-            let demand = numbers.demand(id);
-            open += usize::from(demand.is_open());
-            let loads = together(measured, &demand.loads);
-            loads.into_iter().map(|(pad, amps)| (pad, -amps)).collect()
-        } else {
-            net.pads.iter().map(|pad| (*pad, -numbers.amps(*pad))).filter(|(_, amps)| amps.abs() > 1e-4).collect()
-        };
-        let most = currents.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, amps)| *amps > 0.0);
-        let Some(source) = most.map(|(pad, _)| pad).or_else(|| numbers.source(id)) else { continue };
-        let total: f64 = currents.iter().map(|(_, amps)| (-amps).max(0.0)).sum();
-        if total < SMALL {
-            continue;
-        }
-        let network = Network::new(numbers.copper, id);
-        let Some(direct) = network.from_pad(source) else { continue };
+    for (id, Along { currents, total, flow, .. }) in numbers.along() {
+        let net = &board.circuit.nets[id];
+        open += usize::from(net.role == Role::Supply && numbers.demand(id).is_open());
+        let Some(flow) = flow else { continue };
         if net.role == Role::Supply && net.volts.is_none() {
-            numbers.silent.borrow_mut().push(format!(
+            numbers.leave_open(format!(
                 "what the copper of {} takes from its voltage, which nobody knows: {} flow there",
                 board.layout.nets[id],
-                physics::readable(total, Unit::Ampere)
+                physics::readable(*total, Unit::Ampere)
             ));
         }
-        let currents: Vec<(usize, f64)> = currents.into_iter().filter(|(pad, _)| direct.is_connected(*pad)).collect();
-        let flow = direct.flow(&currents);
         looked += 1;
-        areas(numbers, id, &flow, total);
+        areas(numbers, id, flow, *total);
         let place = |at| Place { nets: vec![board.layout.nets[id].clone()], ..Place::at(at) };
-        for own in flow.tracks.iter().filter(|own| own.amps.abs() > SMALL) {
+        for own in flow.tracks.iter().filter(|own| own.amps.abs() > crate::currents::SMALL) {
             let track = &board.layout.tracks[own.track];
             let rise = numbers.copper.rise(Conductor::Track(own.track), own.amps.abs()).value;
             warm.push((
@@ -113,7 +76,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
                 Place { layer: board.layer_name(track.layer), ..place(track.start.middle(track.end)) },
             ));
         }
-        for own in flow.vias.iter().filter(|own| own.amps.abs() > SMALL) {
+        for own in flow.vias.iter().filter(|own| own.amps.abs() > crate::currents::SMALL) {
             let rise = numbers.copper.rise(Conductor::Via(own.via), own.amps.abs()).value;
             warm.push((rise, own.amps.abs(), place(board.layout.vias[own.via].at)));
         }

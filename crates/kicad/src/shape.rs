@@ -16,7 +16,7 @@ const IDLE: [&str; 8] = ["NC", "N.C.", "TX", "RX", "SSTX", "SSRX", "SBU", "DNU"]
 /// Upper case, without the sheets a net is on, and without the marks for "active low".
 fn plain(text: &str) -> String {
     let last = text.rsplit('/').find(|part| !part.is_empty()).unwrap_or(text);
-    last.chars().filter(|c| !matches!(c, '~' | '{' | '}' | '#')).collect::<String>().trim().to_ascii_uppercase()
+    crate::identify::clean(last)
 }
 fn has_any(text: &str, names: &[&str]) -> bool {
     names.iter().any(|name| text.contains(name))

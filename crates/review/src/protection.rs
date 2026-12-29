@@ -103,7 +103,7 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
             };
             if classes().any(|class| class == Class::Protector) {
                 guarded.insert(index);
-            } else if classes().any(|class| matches!(class, Class::Chip | Class::Processor)) {
+            } else if classes().any(Class::is_chip) {
                 let names = open.entry(index).or_default();
                 let name = board.net(pad.net).unwrap_or_default();
                 if !names.contains(&name) {
@@ -180,9 +180,13 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
     for (index, one) in board.pieces.all.iter().enumerate() {
         let Some(own) = one.net.and_then(|net| volts[net]).filter(|volts| volts.abs() > QUIET) else { continue };
         let reach = distance_for(own * 2.0, true);
-        for other in board.pieces.near(one.layer, &one.shape.bounds, reach).filter(|other| *other != index) {
-            let other = &board.pieces.all[other];
+        for at in board.pieces.near(one.layer, &one.shape.bounds, reach).filter(|other| *other != index) {
+            let other = &board.pieces.all[at];
             let Some(theirs) = other.net.and_then(|net| volts[net]).filter(|_| other.net != one.net) else { continue };
+            // two of them count once: the one with more volts looks far enough
+            if (theirs.abs(), at) > (own.abs(), index) {
+                continue;
+            }
             let is_bare = matches!((one.what, other.what), (What::Pad(_), What::Pad(_)));
             let between = (own - theirs).abs();
             let asked = distance_for(between, is_bare);

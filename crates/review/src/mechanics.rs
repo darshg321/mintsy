@@ -124,7 +124,7 @@ fn programming(board: &Board, out: &mut Vec<Remark>) {
     const WIRES: [&str; 12] =
         ["SWDIO", "SWCLK", "SWDCLK", "SWCLKTCK", "SWDIOTMS", "PA13", "PA14", "TCK", "TMS", "UPDI", "JTCK", "JTMS"];
     let mut hidden = Vec::new();
-    for (index, part) in board.fitted().filter(|(index, _)| board.circuit.classes[*index] == Class::Processor) {
+    for (index, _) in board.fitted().filter(|(index, _)| board.circuit.classes[*index] == Class::Processor) {
         let pads = board.layout.pads_of(index);
         let is_wire = |pad: &&Pad| pad.function.split(['/', '_', '-']).any(|name| WIRES.contains(&name.to_uppercase().as_str()));
         let wires: Vec<&Pad> = pads.iter().filter(is_wire).collect();
@@ -151,7 +151,6 @@ fn programming(board: &Board, out: &mut Vec<Remark>) {
                 has_usb,
                 Place { nets: wires.iter().filter_map(|pad| board.net(pad.net)).collect(), ..crate::making::place(board, index) },
             ));
-            let _ = part;
         }
     }
     if hidden.is_empty() {

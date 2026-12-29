@@ -65,8 +65,7 @@ fn nearest(numbers: &Numbers, supplies: &Supplies, net: NetId, input: usize, gro
 fn remark(numbers: &Numbers, chip: usize, net: NetId, volts: f64, henry: f64, capacitor: usize) -> Option<Remark> {
     let board = numbers.board;
     let name = board.part_name(&board.layout.parts[chip]);
-    let known = board.circuit.known.get(&board.layout.parts[chip].reference);
-    let most = known.and_then(|known| known.params.get("amps_max")).and_then(serde_json::Value::as_f64);
+    let most = board.circuit.value(&board.layout.parts[chip], "amps_max");
     let demand = numbers.demand(net);
     let drawn = || {
         let pads = board.layout.parts[chip].pad_range();
@@ -75,7 +74,7 @@ fn remark(numbers: &Numbers, chip: usize, net: NetId, volts: f64, henry: f64, ca
     };
     let place_of = |pad: usize| board.part_name(board.layout.part_of(&board.layout.pads[pad]));
     if volts <= 0.0 {
-        numbers.silent.borrow_mut().push(format!(
+        numbers.leave_open(format!(
             "whether the input capacitor of converter {name} stands near enough: the loop through {} has {:.1} nH, but nobody knows the voltage of {}",
             place_of(capacitor),
             henry * 1e9,
@@ -87,7 +86,7 @@ fn remark(numbers: &Numbers, chip: usize, net: NetId, volts: f64, henry: f64, ca
     let Some(amps) = most.or_else(drawn) else {
         let until = RING * volts * SWITCH / henry;
         let part = place_of(capacitor);
-        numbers.silent.borrow_mut().push(format!(
+        numbers.leave_open(format!(
             "whether the input capacitor of converter {name} stands near enough: the loop through {part} has {:.1} nH, which is enough for {} \
              switched at once; how much {name} switches is not known",
             henry * 1e9,

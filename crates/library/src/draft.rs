@@ -14,11 +14,7 @@ pub struct Draft {
 impl Head {
     /// `Err` if the file is no entry at all: not there, or no TOML with the fields that every entry has.
     pub fn draft(&self) -> Result<Draft, Problem> {
-        let text = host::fs::read_to_string(&self.path).map_err(|error| Problem {
-            file: self.file.clone(),
-            message: format!("cannot be read: {error}"),
-            ..Problem::default()
-        })?;
+        let text = self.text()?;
         let mut entry = Entry::parse(&text, &self.file)?;
         (entry.id, entry.category) = (self.id.clone(), self.category.clone());
         (entry.file, entry.user) = (self.file.clone(), self.user);

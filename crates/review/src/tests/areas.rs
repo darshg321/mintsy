@@ -115,6 +115,9 @@ fn distance_for_voltages() {
     assert_eq!(between("+12V"), Some(Verdict::Fine));
     assert_eq!(between("+48V"), Some(Verdict::Fine));
     assert_eq!(between("+120V"), Some(Verdict::Serious), "0.4 mm are asked for");
+    // both far from ground, and still one gap
+    let items = r#"(net 5 "+60V") (net 6 "-60V")"#.to_owned() + &track(5.0, 0.2, 5) + &track(5.5, 0.2, 6);
+    assert_eq!(of(&see(&items), "voltage-gap").map(|(verdict, .., count)| (verdict, count)), Some((Verdict::Serious, 1)));
 }
 
 #[test]

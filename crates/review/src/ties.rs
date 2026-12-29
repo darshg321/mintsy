@@ -2,11 +2,8 @@
 use crate::circuit::{Circuit, Class};
 use crate::pieces::{Piece, What};
 use kicad::layout::{Bounds, Layout, NetId, Point, Shape, Sheet};
+use kicad::{JUMPER_PADS, Union};
 use std::collections::BTreeSet;
-
-/// A footprint with more pads than this and without `KiCad`'s mark of a net tie is a chip or a connector: copper across its pads is
-/// a mistake. The same number as where the wiring is read.
-const PADS: usize = 3;
 
 #[derive(Debug)]
 pub struct Tie {
@@ -45,7 +42,7 @@ pub fn find(layout: &Layout, circuit: &Circuit) -> Vec<Tie> {
         let nets: BTreeSet<NetId> = pads.iter().filter_map(|pad| pad.net).collect();
         // copper across a resistor is a short, whatever it was meant for
         let is_plain = matches!(circuit.classes[index], Class::Other | Class::Connector | Class::Switch | Class::TestPoint);
-        if nets.len() < 2 || !part.is_net_tie && (numbers.len() > PADS || !is_plain) {
+        if nets.len() < 2 || !part.is_net_tie && (numbers.len() > JUMPER_PADS || !is_plain) {
             continue;
         }
         let drawn = layout.drawings.iter().filter(|drawn| drawn.part == Some(index));
@@ -59,18 +56,17 @@ pub fn find(layout: &Layout, circuit: &Circuit) -> Vec<Tie> {
         });
         let shapes: Vec<(usize, &Shape, Option<NetId>)> =
             own.chain(drawn.into_iter().map(|(layer, shape)| (layer, shape, None))).collect();
-        let mut group: Vec<usize> = (0..shapes.len()).collect();
+        let mut joined = Union::new(shapes.len());
         for a in 0..shapes.len() {
             for b in a + 1..shapes.len() {
                 if shapes[a].0 == shapes[b].0 && shapes[a].1.touches(shapes[b].1, 0.001) {
-                    let (keep, drop) = (group[a].min(group[b]), group[a].max(group[b]));
-                    group.iter_mut().filter(|own| **own == drop).for_each(|own| *own = keep);
+                    joined.join(a, b);
                 }
             }
         }
-        for root in 0..group.len() {
-            let members = || shapes.iter().zip(&group).filter(|(_, own)| **own == root).map(|(shape, _)| shape);
-            let nets: BTreeSet<NetId> = members().filter_map(|(.., net)| *net).collect();
+        for group in joined.groups() {
+            let members = || group.iter().map(|at| shapes[*at]);
+            let nets: BTreeSet<NetId> = members().filter_map(|(.., net)| net).collect();
             if let Some(bounds) = members().map(|(_, shape, _)| shape.bounds).reduce(Bounds::joined).filter(|_| nets.len() > 1) {
                 found.push(Tie { part: index, nets, bounds });
             }

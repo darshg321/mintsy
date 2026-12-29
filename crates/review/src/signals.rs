@@ -23,30 +23,31 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let pairs = pairs(numbers);
     let mut own: Vec<Remark> = pairs.iter().filter_map(|pair| impedance(numbers, pair)).collect();
     own.extend(pairs.iter().map(|pair| skew(numbers, pair)));
-    together(own, out);
+    out.extend(together(own));
     clocks(numbers, out);
 }
 
 /// Boards with many pairs get one remark for all that are alike: the worst speaks, the others are places of it.
-fn together(mut remarks: Vec<Remark>, out: &mut Vec<Remark>) {
+fn together(mut remarks: Vec<Remark>) -> Vec<Remark> {
     let number = |remark: &Remark| remark.found.as_ref().map_or(0.0, |own| own.value);
     remarks.sort_by(|a, b| (a.rule, a.verdict).cmp(&(b.rule, b.verdict)).then(number(b).total_cmp(&number(a))));
+    let mut all: Vec<Remark> = Vec::new();
     for remark in remarks {
-        match out
-            .last_mut()
-            .filter(|last| (last.rule, last.verdict, &last.source) == (remark.rule, remark.verdict, &remark.source))
-        {
-            Some(last) => {
-                last.count += remark.count;
-                last.places.extend(remark.places);
-                last.places.truncate(crate::PLACES);
+        // pairs of another kind may lie between them
+        let is_like = |own: &&mut Remark| (own.rule, own.verdict, &own.source) == (remark.rule, remark.verdict, &remark.source);
+        match all.iter_mut().find(is_like) {
+            Some(worst) => {
+                worst.count += remark.count;
+                worst.places.extend(remark.places);
+                worst.places.truncate(crate::PLACES);
             }
-            None => out.push(remark),
+            None => all.push(remark),
         }
     }
-    for own in out.iter_mut().filter(|own| own.rule.starts_with("pair-") && own.count > 1) {
+    for own in all.iter_mut().filter(|own| own.count > 1) {
         own.title = format!("{}, the worst of {} pairs", own.title, own.count);
     }
+    all
 }
 
 /// What a pair is asked to be.
@@ -76,11 +77,10 @@ pub struct Pair {
     turned: Option<f64>,
 }
 
-/// The name of the other line of a pair: "D+" and "D-", "DP" and "DM", and the like.
-fn partner(name: &str) -> Option<String> {
-    let ends = [("+", "-"), ("_P", "_N"), ("DP", "DM"), ("DP", "DN"), ("D_P", "D_M"), (".P", ".N"), ("P", "N")];
-    let (end, other) = ends.into_iter().find(|(end, _)| name.ends_with(end))?;
-    Some(format!("{}{other}", name.strip_suffix(end)?))
+/// What the other line of a pair may be called: "D+" goes with "D-", "DP" with "DM" or "DN", and the like.
+fn partners(name: &str) -> impl Iterator<Item = String> {
+    let ends = [("+", "-"), ("DP", "DM"), ("D_P", "D_M"), ("P", "N")];
+    ends.into_iter().filter_map(move |(end, other)| Some(format!("{}{other}", name.strip_suffix(end)?)))
 }
 
 fn kind(numbers: &Numbers, net: NetId) -> Kind {
@@ -151,7 +151,7 @@ fn pairs(numbers: &Numbers) -> Vec<Pair> {
     let layout = &numbers.board.layout;
     let mut found = Vec::new();
     for (id, name) in layout.nets.iter().enumerate() {
-        let other = partner(name).and_then(|other| layout.nets.iter().position(|own| *own == other));
+        let other = partners(name).find_map(|other| layout.nets.iter().position(|own| *own == other));
         let Some(other) = other.filter(|_| numbers.board.circuit.nets[id].role == Role::Signal) else { continue };
         // each contact of one line with the contact of the other that carries the pair with it
         let ways = together_at(numbers, id, other);
@@ -349,7 +349,7 @@ pub fn is_debug(numbers: &Numbers, net: NetId) -> bool {
 /// Clock lines as circuits: do they ring so much that a receiver sees an edge twice?
 fn clocks(numbers: &Numbers, out: &mut Vec<Remark>) {
     let board = numbers.board;
-    let is_active = |pad: &usize| matches!(numbers.class(*pad), Class::Chip | Class::Processor);
+    let is_active = |pad: &usize| numbers.class(*pad).is_chip();
     let nets: Vec<NetId> = (0..board.circuit.nets.len())
         .filter(|net| board.circuit.nets[*net].role == Role::Signal && is_clock(numbers, *net))
         .filter(|net| board.circuit.nets[*net].pads.iter().filter(|pad| is_active(pad)).count() > 1)
@@ -412,4 +412,30 @@ fn clocks(numbers: &Numbers, out: &mut Vec<Remark>) {
             .sure(Sure::Rough, Basis::Computed)
             .source("the drawn copper as lines; a pin of 30 ohm, inputs of 4 pF, thresholds of 0.8 and 2.0 V (JESD8C)"),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_other_line_of_a_pair() {
+        for (one, other) in
+            [("D+", "D-"), ("USB_DP", "USB_DM"), ("USB_DP", "USB_DN"), ("D_P", "D_N"), ("D_P", "D_M"), ("CK.P", "CK.N")]
+        {
+            assert!(partners(one).any(|name| name == other), "{one} {other}");
+        }
+        assert_eq!(partners("RESET").count(), 0);
+    }
+
+    #[test]
+    fn pairs_of_one_kind_are_told_together() {
+        let pair = |found: f64, source: &str| {
+            let remark = Remark::new("pair-length", Area::Signals, Verdict::NotHere, format!("{found}"), "").source(source);
+            remark.found("", found, "%").places(vec![Place::default()])
+        };
+        let all = together(vec![pair(1.0, "USB"), pair(2.0, "HDMI"), pair(3.0, "USB")]);
+        let told: Vec<_> = all.iter().map(|own| (own.title.as_str(), own.count)).collect();
+        assert_eq!(told, [("3, the worst of 2 pairs", 2), ("2", 1)]);
+    }
 }

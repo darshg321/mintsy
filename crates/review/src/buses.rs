@@ -67,7 +67,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
 }
 
 fn is_chip_on(numbers: &Numbers, net: NetId) -> bool {
-    numbers.board.circuit.nets[net].pads.iter().any(|pad| matches!(numbers.class(*pad), Class::Chip | Class::Processor))
+    numbers.board.circuit.nets[net].pads.iter().any(|pad| numbers.class(*pad).is_chip())
 }
 
 fn farads(numbers: &Numbers, net: NetId) -> f64 {

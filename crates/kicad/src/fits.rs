@@ -5,9 +5,8 @@ mod inlet;
 
 use crate::faults::PadRef;
 use crate::harness::Plug;
-use crate::identify::identify;
+use crate::identify::Known;
 use crate::netlist::{Component, Pin};
-use library::Library;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
@@ -35,17 +34,18 @@ const CARD: [(&str, &[&str]); 8] = [
 ];
 
 /// One thing for each connector that has nothing yet.
-pub fn fits(library: &Library, components: &[Component], taken: &BTreeMap<String, Plug>) -> Vec<Fit> {
+pub fn fits(known: &Known, taken: &BTreeMap<String, Plug>) -> Vec<Fit> {
+    let components = known.components;
     let is_taken = |component: &Component| {
         let ends = taken.values().flat_map(|plug| plug.wires.values().flatten());
         ends.filter_map(|end| PadRef::parse(end)).any(|pad| pad.part == component.reference)
     };
     let free = || components.iter().filter(|component| component.fitted && !is_taken(component));
-    let coils = coils(library, components);
-    let inlets = inlet::of(library, free(), components);
+    let coils = coils(known);
+    let inlets = inlet::of(known, free());
     free()
         .filter_map(|component| {
-            let found = usb(library, component, components)
+            let found = usb(known, component)
                 .or_else(|| card(component))
                 .or_else(|| monitor(component))
                 .or_else(|| digital_monitor(component))
@@ -81,8 +81,9 @@ fn plug(model: &str, value: &str, wires: impl IntoIterator<Item = (&'static str,
     Plug { model: model.into(), value: value.into(), params: Map::new(), wires }
 }
 
-fn usb(library: &Library, component: &Component, all: &[Component]) -> Option<Found> {
-    let part = identify(library, component).part.filter(|part| part.model == "UsbConnector")?;
+fn usb(known: &Known, component: &Component) -> Option<Found> {
+    let identified = known.identify(component);
+    let part = identified.part.as_ref().filter(|part| part.model == "UsbConnector")?;
     let pads = |role: &str| -> Vec<String> {
         let pads = part.pins.iter().filter(|pin| pin.name == role && pin.net.is_some());
         pads.map(|pin| format!("{}.{}", part.reference, pin.number)).collect()
@@ -91,7 +92,7 @@ fn usb(library: &Library, component: &Component, all: &[Component]) -> Option<Fo
     let first = |role: &str| pads(role).into_iter().take(1).collect();
     let wires = [("VBUS", pads("VBUS")), ("GND", pads("GND")), ("DP", first("DP")), ("DM", first("DM")), ("CC", first("CC1"))];
     let net = |role: &str| part.pins.iter().find(|pin| pin.name == role).and_then(|pin| pin.net.as_deref());
-    if is_host(component, all, ["CC1", "CC2"].map(net), net("GND")) {
+    if is_host(component, known.components, ["CC1", "CC2"].map(net), net("GND")) {
         return Some(("KEYBOARD", plug("UsbKeyboard", "USB keyboard", wires), false));
     }
     let has_data = !pads("DP").is_empty() && !pads("DM").is_empty();
@@ -221,10 +222,12 @@ fn display(component: &Component) -> Option<Found> {
 const COILS: [(&str, &str); 4] = [("OA1", "A1"), ("OA2", "A2"), ("OB1", "B1"), ("OB2", "B2")];
 
 /// The nets that lead to motors, also behind a bead or a filter coil: with the driver and the end of the coil.
-fn coils<'a>(library: &Library, all: &'a [Component]) -> BTreeMap<&'a str, (&'a str, &'static str)> {
+fn coils<'a>(known: &Known<'a>) -> BTreeMap<&'a str, (&'a str, &'static str)> {
+    let all = known.components;
     let mut coils = BTreeMap::new();
     for driver in all.iter().filter(|part| part.fitted && part.pins.len() >= 16) {
-        let Some(part) = identify(library, driver).part else { continue };
+        let identified = known.identify(driver);
+        let Some(part) = &identified.part else { continue };
         for (output, end) in COILS {
             let pads = part.pins.iter().filter(|pin| pin.name == output).map(|pin| &pin.number);
             let nets = pads.filter_map(|pad| driver.pins.iter().find(|pin| pin.number == *pad)?.net.as_deref());
@@ -288,6 +291,11 @@ fn battery(component: &Component) -> Option<Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use library::Library;
+
+    fn look(components: &[Component], taken: &BTreeMap<String, Plug>) -> Vec<Fit> {
+        fits(&Known::of(&Library::open(&[]).unwrap(), components), taken)
+    }
 
     /// "J1 `Connector:Conn_01x02` 1:+=VBAT 2:-=GND"
     fn component(line: &str) -> Component {
@@ -304,8 +312,7 @@ mod tests {
     }
     fn found(lines: &[&str]) -> Vec<(String, String, bool)> {
         let components: Vec<Component> = lines.iter().map(|line| component(line)).collect();
-        let library = Library::open(&[]).unwrap();
-        let found = fits(&library, &components, &BTreeMap::new());
+        let found = look(&components, &BTreeMap::new());
         found.into_iter().map(|fit| (fit.name, fit.plug.model, fit.supplies)).collect()
     }
     fn one(name: &str, model: &str, supplies: bool) -> Vec<(String, String, bool)> {
@@ -347,7 +354,7 @@ mod tests {
         // its voltage comes from the name of the net, or from what the parts behind it take
         let volts = |lines: &[&str]| {
             let components: Vec<Component> = lines.iter().map(|line| component(line)).collect();
-            let found = fits(&Library::open(&[]).unwrap(), &components, &BTreeMap::new());
+            let found = look(&components, &BTreeMap::new());
             found.first().map(|fit| (fit.plug.params["volts"].as_f64().unwrap(), fit.supplies))
         };
         assert_eq!(volts(&[jack, buck]), Some((5.0, true)));
@@ -448,7 +455,7 @@ mod tests {
         let components = [component(TYPE_C)];
         let own = plug("UsbHost", "", [("VBUS", vec!["J1.A4".to_owned()]), ("GND", vec!["GND".to_owned()])]);
         let taken = BTreeMap::from([("USB1".to_owned(), own.clone())]);
-        assert!(fits(&Library::open(&[]).unwrap(), &components, &taken).is_empty());
+        assert!(look(&components, &taken).is_empty());
         assert_eq!(sits_at(&own, &components), ["J1"]);
     }
 }

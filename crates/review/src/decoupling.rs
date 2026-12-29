@@ -79,67 +79,35 @@ struct Dip {
     pad: usize,
 }
 
+/// What was found about one supply.
+#[derive(Default)]
+struct Judged {
+    dips: Vec<Dip>,
+    /// Its name if everything about it is known, `None` if a part of its current is not, or if its regulator may not hold it.
+    name: Option<String>,
+    is_open: bool,
+    /// Pads of capacitors that could be left out without anybody noticing, and how many were tried.
+    idle: Vec<usize>,
+    tried: usize,
+    left_open: Vec<String>,
+}
+
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
-    let board = numbers.board;
     let Some(supplies) = numbers.supplies() else { return };
-    let mut dips: Vec<Dip> = Vec::new();
-    let (mut idle, mut all): (Vec<usize>, usize) = (Vec::new(), 0);
-    // supplies with a part whose current nobody knows, or whose regulator may not hold them
-    let mut open = 0;
-    let mut judged: Vec<String> = Vec::new();
-    for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
-        let Some(volts) = net.volts.map(f64::abs).filter(|volts| *volts > 0.5) else { continue };
-        let Some(placed) = members(numbers, id, volts) else { continue };
-        let Some(supply) = solve(numbers, supplies, id, volts, placed) else {
-            let name = &board.layout.nets[id];
-            numbers.silent.borrow_mut().push(format!("how the supply {name} holds its voltage: its copper gave no answer"));
-            continue;
-        };
-        if board
-            .stated
-            .keys()
-            .any(|name| *name == board.layout.nets[id] || name.ends_with(&format!(":{}", board.layout.nets[id])))
-        {
-            let name = &board.layout.nets[id];
-            numbers.silent.borrow_mut().push(format!("whether {name} dips: how fast the stated current changes is not known"));
-        }
-        let own = worst(numbers, &supply);
-        // where only regulators take from it nothing jumps
-        let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max).filter(|dip| *dip > 0.0) else { continue };
-        // a dip that the known currents make is one; that there is none says nothing while others are not known, or while the regulator
-        // itself lacks what it needs
-        let is_held = numbers.is_held(id);
-        // those of which nobody knows what they need are named together
-        if let Some(part) = numbers.lacking_at(id) {
-            let (name, part) = (&board.layout.nets[id], board.part_name(&board.layout.parts[part]));
-            numbers
-                .silent
-                .borrow_mut()
-                .push(format!("whether {name} holds its voltage, while {part} lacks a capacitor that it needs"));
-        }
-        if numbers.demand(id).is_open() || !is_held {
-            open += 1;
-            dips.extend(own.into_iter().filter(|dip| dip.share > ALLOWED));
-            continue;
-        }
-        judged.push(crate::circuit::plain(&board.layout.nets[id]).to_owned());
-        // which capacitors could be left out without anybody noticing
-        let capacitors = supply.there.iter().enumerate().filter(|(_, own)| {
-            let own = &supply.placed[**own];
-            is_capacitor(&own.member) && !serves_regulator(numbers, id, own.supply)
-        });
-        let capacitors: Vec<usize> = capacitors.map(|(row, _)| row).collect();
-        let tried: Vec<usize> =
-            capacitors.iter().copied().step_by(capacitors.len().div_ceil(tries(supply.there.len())).max(1)).collect();
-        all += tried.len();
-        for row in tried {
-            let deeper = supply.without(row).and_then(|less| worst(numbers, &less).iter().map(|dip| dip.volts).reduce(f64::max));
-            if deeper.is_some_and(|deeper| (deeper - deepest) < 0.02 * deepest.max(ALLOWED * volts)) {
-                idle.push(supply.placed[supply.there[row]].supply);
-            }
-        }
-        dips.extend(own);
+    let nets = numbers.board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply);
+    let nets: Vec<NetId> = nets.map(|(id, _)| id).collect();
+    let mut all = Judged::default();
+    // supplies that could not be judged, and the names of the others
+    let (mut open, mut judged) = (0, Vec::new());
+    for own in kicad::each(&nets, |net| judge(numbers, supplies, *net)) {
+        all.dips.extend(own.dips);
+        all.idle.extend(own.idle);
+        all.tried += own.tried;
+        open += usize::from(own.is_open);
+        judged.extend(own.name);
+        own.left_open.into_iter().for_each(|question| numbers.leave_open(question));
     }
+    let Judged { mut dips, idle, tried, .. } = all;
     if dips.is_empty() {
         return;
     }
@@ -147,8 +115,57 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     jumps(numbers, &dips, (open, judged), out);
     // nobody shall take out capacitors, or stop adding some, while a regulator lacks its own
     if numbers.held().lacking.is_empty() {
-        spare(numbers, &idle, all, dips[0].share, out);
+        spare(numbers, &idle, tried, dips[0].share, out);
     }
+}
+
+fn judge(numbers: &Numbers, supplies: &Supplies, id: NetId) -> Judged {
+    let board = numbers.board;
+    let mut found = Judged::default();
+    let volts = board.circuit.nets[id].volts.map(f64::abs).filter(|volts| *volts > 0.5);
+    let Some((volts, placed)) = volts.and_then(|volts| Some((volts, members(numbers, id, volts)?))) else { return found };
+    let name = &board.layout.nets[id];
+    let Some(supply) = solve(numbers, supplies, id, volts, placed) else {
+        found.left_open.push(format!("how the supply {name} holds its voltage: its copper gave no answer"));
+        return found;
+    };
+    if board.stated.keys().any(|own| own == name || own.ends_with(&format!(":{name}"))) {
+        found.left_open.push(format!("whether {name} dips: how fast the stated current changes is not known"));
+    }
+    found.dips = worst(numbers, &supply);
+    // where only regulators take from it nothing jumps
+    let deepest = found.dips.iter().map(|dip| dip.volts).fold(0.0, f64::max);
+    if deepest <= 0.0 {
+        found.dips.clear();
+        return found;
+    }
+    // those of which nobody knows what they need are named together
+    if let Some(part) = numbers.lacking_at(id) {
+        let part = board.part_name(&board.layout.parts[part]);
+        found.left_open.push(format!("whether {name} holds its voltage, while {part} lacks a capacitor that it needs"));
+    }
+    // a dip that the known currents make is one; that there is none says nothing while others are not known, or while the regulator
+    // itself lacks what it needs
+    if numbers.demand(id).is_open() || !numbers.is_held(id) {
+        found.is_open = true;
+        found.dips.retain(|dip| dip.share > ALLOWED);
+        return found;
+    }
+    found.name = Some(crate::circuit::plain(name).to_owned());
+    // which capacitors could be left out without anybody noticing
+    let capacitors = supply.there.iter().enumerate().filter(|(_, own)| {
+        let own = &supply.placed[**own];
+        is_capacitor(&own.member) && !serves_regulator(numbers, id, own.supply)
+    });
+    let capacitors: Vec<usize> = capacitors.map(|(row, _)| row).collect();
+    for row in capacitors.iter().copied().step_by(capacitors.len().div_ceil(tries(supply.there.len())).max(1)) {
+        found.tried += 1;
+        let deeper = supply.without(row).and_then(|less| worst(numbers, &less).iter().map(|dip| dip.volts).reduce(f64::max));
+        if deeper.is_some_and(|deeper| (deeper - deepest) < 0.02 * deepest.max(ALLOWED * volts)) {
+            found.idle.push(supply.placed[supply.there[row]].supply);
+        }
+    }
+    found
 }
 
 /// Whether a capacitor stands at the input or output of a converter or regulator, which needs it to work, whatever the chips draw: every one

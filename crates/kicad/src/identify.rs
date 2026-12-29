@@ -12,6 +12,7 @@ use library::pattern::{self, Captures};
 use library::{Condition, Head, Kind, Library, Package, Rule, ValueOf, Way, logic};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// What is said about a diode without names at its pins, in a symbol that is not drawn as one and a footprint that `KiCad` does not have.
@@ -49,7 +50,7 @@ pub struct Coverage {
     pub entry: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Identified {
     /// `None` when there is nothing to put in the simulation.
     pub part: Option<PartSpec>,
@@ -61,6 +62,37 @@ pub struct Identified {
     pub findings: Vec<Finding>,
     /// The model that the library names for it, if that cannot be used.
     pub useless: Option<String>,
+}
+
+/// What the parts of a board are, found out once for everybody who asks while it is loaded: nothing else takes as long.
+pub struct Known<'a> {
+    library: &'a Library,
+    pub components: &'a [Component],
+    /// By reference, with the component that this is about.
+    found: BTreeMap<&'a str, (&'a Component, Identified)>,
+}
+
+impl<'a> Known<'a> {
+    pub fn of(library: &'a Library, components: &'a [Component]) -> Self {
+        let found = crate::each(components, |component| identify(library, component));
+        let found = components.iter().zip(found).map(|(component, found)| (component.reference.as_str(), (component, found)));
+        Self { library, components, found: found.collect() }
+    }
+
+    /// One that a fault, a cable or a board file has changed since is looked at again.
+    pub fn identify(&self, component: &Component) -> Cow<'_, Identified> {
+        match self.found.get(component.reference.as_str()) {
+            Some((own, found)) if *own == component => Cow::Borrowed(found),
+            _ => Cow::Owned(identify(self.library, component)),
+        }
+    }
+}
+
+/// Whether something that is written at a part leads to an entry with this model. The entry itself is not read for that.
+pub fn may_be(library: &Library, component: &Component, model: &str) -> bool {
+    let texts = names::texts(component);
+    let mut ways = library.ways(texts.iter().map(|(_, text)| *text)).filter(|way| library.head_of(way).model == model);
+    ways.any(|way| library.when(way).iter().any(|condition| fits(condition, component, &texts).is_some()))
 }
 
 pub fn identify(library: &Library, component: &Component) -> Identified {
@@ -171,10 +203,15 @@ fn look(library: &Library, component: &Component, broken: &mut Option<(String, S
     unmodelled(component, why)
 }
 
-pub fn is_dnp(value: &str) -> bool {
-    value
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| word.eq_ignore_ascii_case(mark)))
+/// Whether a value or the name of a field says that the part is not put on: "10k DNP", "do not populate".
+pub fn is_dnp(text: &str) -> bool {
+    let words = || text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty());
+    let has = |mark: &str| words().any(|word| word.eq_ignore_ascii_case(mark));
+    let is_told = ["DO NOT INSTALL", "DO NOT POPULATE", "DO NOT FIT", "NOT FITTED"].iter().any(|told| {
+        let told: Vec<&str> = told.split(' ').collect();
+        words().collect::<Vec<_>>().windows(told.len()).any(|own| own.iter().zip(&told).all(|(a, b)| a.eq_ignore_ascii_case(b)))
+    });
+    is_told || ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| has(mark))
 }
 
 /// Many projects mark such parts with a field of their own instead of the attribute that `KiCad` has since version 7.
@@ -265,7 +302,6 @@ struct Fit<'a> {
     at: usize,
 }
 
-/// Best first: real parts before whatever looks like one, and among those by the text that says it.
 /// A USB socket or a button that the library does not know by any name, by what is drawn.
 fn by_shape(component: &Component) -> Option<Identified> {
     let made = |model: &str, kind, why: &str, params: Map<String, Value>, roles: shape::Roles| {
@@ -289,6 +325,7 @@ fn by_shape(component: &Component) -> Option<Identified> {
     Some(made("Switch", Kind::Passive, &why, params, roles))
 }
 
+/// Best first: real parts before whatever looks like one, and among those by the text that says it.
 fn fitting<'a>(library: &'a Library, component: &Component, texts: &Texts) -> Vec<Fit<'a>> {
     let fit = |way: &'a Way| {
         let found = library.when(way).iter().filter_map(|condition| fits(condition, component, texts));
@@ -688,7 +725,7 @@ fn params(library: &Library, rule: &Rule, captures: &Captures, component: &Compo
 }
 
 /// "~{CS}" and "#CS" -> "CS"
-fn clean(function: &str) -> String {
+pub(crate) fn clean(function: &str) -> String {
     function.chars().filter(|c| !matches!(c, '~' | '{' | '}' | '#')).collect::<String>().trim().to_ascii_uppercase()
 }
 
@@ -744,6 +781,16 @@ mod tests {
         let identified = identify(&library, &component);
         std::fs::remove_dir_all(folder).unwrap();
         identified
+    }
+
+    #[test]
+    fn what_is_not_put_on() {
+        for text in ["DNP", "10k dnp", "Do not populate", "100n (not fitted)", "DNI"] {
+            assert!(is_dnp(text), "{text}");
+        }
+        for text in ["", "10k", "DNP2", "not", "FITTED", "do not touch"] {
+            assert!(!is_dnp(text), "{text}");
+        }
     }
 
     /// The symbol of a button with four legs calls them by their numbers. That says nothing about which of them are one side of the

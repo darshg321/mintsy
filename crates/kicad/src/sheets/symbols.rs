@@ -8,7 +8,7 @@ use crate::geometry::Point;
 use crate::sch::design::Scope;
 use crate::sch::page::{Pin, Placed, Power};
 use crate::sexpr::Node;
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 /// Between a pin and the texts beside it, besides what the project says.
 const PIN_GAP: f64 = 4.0 * MIL;
@@ -39,7 +39,7 @@ impl Draft<'_> {
     pub(super) fn draw_symbols(&self, sheet: &mut SheetDrawing) {
         let design = &self.connected.design;
         let library = self.root.children("lib_symbols").flat_map(|library| library.children("symbol"));
-        let library: HashMap<String, Node> =
+        let library: BTreeMap<String, Node> =
             library.map(|symbol| (symbol.arg(0).unwrap_or_default().replace("{slash}", "/"), symbol)).collect();
         for (index, node) in self.root.children("symbol").enumerate() {
             let (placed, known) = design.symbol(self.sheet, index);
@@ -336,7 +336,7 @@ impl Draft<'_> {
 }
 
 /// The symbol that has the drawing: itself, or the one it was made from.
-fn with_pins<'a>(symbol: Node<'a>, library: &HashMap<String, Node<'a>>) -> Node<'a> {
+fn with_pins<'a>(symbol: Node<'a>, library: &BTreeMap<String, Node<'a>>) -> Node<'a> {
     let has_own = symbol.children("symbol").next().is_some() || symbol.child("pin").is_some();
     let Some(parent) = symbol.text("extends").filter(|_| !has_own) else { return symbol };
     let parent = parent.replace("{slash}", "/");

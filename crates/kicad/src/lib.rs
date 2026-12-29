@@ -11,6 +11,7 @@ mod find;
 mod fits;
 mod font;
 mod geometry;
+mod hands;
 mod harness;
 mod identify;
 pub mod inside;
@@ -28,18 +29,22 @@ mod sch;
 mod sexpr;
 pub mod shape;
 pub mod sheets;
+mod union;
 mod values;
 mod wiring;
 
+pub use bridges::JUMPER_PADS;
 pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
+pub use hands::each;
 pub use harness::{Harness, Override, Physics, Plug, SOURCE, State, expand_home};
-pub use identify::{Coverage, Status};
+pub use identify::{Coverage, Status, is_dnp};
 pub use inside::Placed;
 pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::Origin;
 pub use sheets::{Schematic, draw_schematic};
+pub use union::Union;
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, PartSpec, Program, Severity};
@@ -288,6 +293,7 @@ fn build(
     let mut whole = Wiring::new(netlist.clone(), BTreeMap::new());
     inside::expand(library, &mut whole)?;
     let whole = whole.components;
+    let known = identify::Known::of(library, &whole);
     for reference in harness.overrides.keys().chain(harness.plugs.keys()) {
         let on_board = whole.iter().any(|component| component.reference == *reference);
         if on_board && harness.plugs.contains_key(reference) {
@@ -306,7 +312,7 @@ fn build(
     }
     let mut plugs = harness.plugs.clone();
     let mut pulled_out = Vec::new();
-    for fit in fits::fits(library, &whole, &plugs) {
+    for fit in fits::fits(&known, &plugs) {
         // a board file says what is plugged in; without one it is what the board needs to run
         if harness.is_written || !fit.supplies {
             pulled_out.push(fit.name.clone());
@@ -358,7 +364,7 @@ fn build(
     let mut uncompiled: Vec<String> = Vec::new();
     let is_uncompiled = |model: &String| loader::unbuilt().iter().any(|source| source.models.contains(model));
     for component in &wiring.components {
-        let mut identified = identify::identify(library, component);
+        let mut identified = known.identify(component).into_owned();
         let revalued = wiring.revalued.contains(&component.reference);
         if revalued && identified.coverage.status == Status::Unmodelled {
             bail!("value {} {}: {}", component.reference, component.value, identified.coverage.why);

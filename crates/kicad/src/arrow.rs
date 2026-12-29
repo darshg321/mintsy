@@ -1,6 +1,7 @@
 //! Which way a diode is drawn: the triangle points to the bar, and the bar is the cathode. Many symbols say it in no other way, and many
 //! footprints have the same drawing between their pads, or a letter beside one of them.
 use crate::geometry::Point;
+use crate::pcb::point as place;
 use crate::sexpr::Node;
 
 /// Lines that come as near as this touch each other, in millimetres. Symbols from other programs are rounded to mils.
@@ -24,11 +25,6 @@ fn cross(a: Point, b: Point) -> f64 {
 
 fn is_parallel(a: Point, b: Point) -> bool {
     cross(a, b).abs() < 0.03 * a.x.hypot(a.y) * b.x.hypot(b.y)
-}
-
-fn place(node: Node, name: &str) -> Option<Point> {
-    let node = node.child(name)?;
-    Some(Point::new(node.number(0)?, node.number(1)?))
 }
 
 /// The straight lines of a drawing: of a symbol or, with "fp_" before their names, of a footprint.
