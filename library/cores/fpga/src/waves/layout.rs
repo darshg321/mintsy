@@ -2,7 +2,7 @@
 use super::blocks::{Log, Rows};
 use super::plan::{Build, Plan, Planned};
 use super::wave::Wave;
-use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, STEPS, TRUST, Unit, Waves};
+use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, STEPS, TRUST, Unit, Waves, bits};
 use crate::circuit::{Circuit, HIGH, LOW, Port, Role, Signal};
 use crate::model::Model;
 use crate::streams::Streams;
@@ -170,6 +170,14 @@ pub(crate) fn compile_part<M: Model>(
         }
     }
 
+    let is_tried = |rank: u32| in_tried_loop[(rank >> 6) as usize] >> (rank & 63) & 1 == 1;
+    for domain in &mut domains.list {
+        let has_tried = |unit: &u32| bits(units[*unit as usize].used).any(|at| is_tried(ff_rank[(*unit as usize) << 6 | at]));
+        let (tried, others): (Vec<u32>, Vec<u32>) = domain.units.iter().partition(|unit| has_tried(unit));
+        domain.tried = tried.len();
+        domain.units = [tried, others].concat();
+    }
+
     // From here on every signal has another number: first the constants and what comes from outside, then the others as they are
     // made, and at the end those of which the optimiser has left nothing. The wires that only `dense` knows do the same among themselves.
     let mut names = vec![NONE; count + dense.inner as usize];
@@ -204,8 +212,7 @@ pub(crate) fn compile_part<M: Model>(
     let mut spans = [vec![(0, 0); count], vec![(0, 0); count]];
     for (signal, list) in listeners_of.iter().enumerate() {
         let start = listeners.len() as u32;
-        let is_tried = |rank: &&u32| in_tried_loop[(**rank >> 6) as usize] >> (**rank & 63) & 1 == 1;
-        let (tried, others): (Vec<u32>, Vec<u32>) = list.iter().partition(is_tried);
+        let (tried, others): (Vec<u32>, Vec<u32>) = list.iter().partition(|rank| is_tried(**rank));
         listeners.extend(&tried);
         listeners.extend(&others);
         let own = names[signal] as usize;
@@ -221,6 +228,7 @@ pub(crate) fn compile_part<M: Model>(
             derived.push(Derived { signal: name(*signal), edges: clock_of(*signal), level: false });
         }
     }
+    let resets = instant_resets(circuit);
     let inputs: Vec<Input> = inputs
         .iter()
         .map(|signal| Input {
@@ -228,17 +236,21 @@ pub(crate) fn compile_part<M: Model>(
             name: *signal,
             clock: clock_of(*signal),
             is_read: !listeners_of[*signal as usize].is_empty() || watched.contains(signal),
+            resets: resets[*signal as usize],
         })
         .collect();
     let mut wave = vec![Wave::LOW; names.len()];
     names.truncate(count);
     wave[HIGH as usize] = Wave::HIGH;
     let watched_signals: Vec<u32> = watched.iter().map(|signal| names[*signal as usize]).collect();
-    let shown = (0..).zip(watched_signals.iter().copied()).filter(|(_, signal)| *signal > HIGH).collect();
+    let shown: Vec<(u32, u32)> = (0..).zip(watched_signals.iter().copied()).filter(|(_, signal)| *signal > HIGH).collect();
     let mut constants = vec![0_u64; watched.len().div_ceil(64)];
     for (index, _) in watched_signals.iter().enumerate().filter(|(_, signal)| **signal == HIGH) {
         constants[index >> 6] |= 1 << (index & 63);
     }
+    let mut goes_out = vec![[false; 2]; count];
+    shown.iter().for_each(|(_, signal)| goes_out[*signal as usize][0] = true);
+    exports.iter().for_each(|signal| goes_out[names[*signal as usize] as usize][1] = true);
     let mut waves = Waves {
         gates,
         tables: tables.into_iter().map(split).collect(),
@@ -256,6 +268,7 @@ pub(crate) fn compile_part<M: Model>(
         wave,
         is_active: vec![false; count],
         active: Vec::new(),
+        spare: Vec::new(),
         dirty: vec![0; words],
         summary: vec![0; words.div_ceil(64)],
         units,
@@ -271,6 +284,9 @@ pub(crate) fn compile_part<M: Model>(
         length: 4,
         used_steps: 8 * STEPS,
         blocks_done: 0,
+        turned: 0,
+        goes_out,
+        is_taken: false,
         changes: Wave::LOW,
         changing: Vec::new(),
         ticked: Vec::new(),
@@ -320,6 +336,26 @@ fn read_signals<M>(circuit: &Circuit<M>, watched: &[Signal], exports: &[Signal])
     circuit.reads().chain(watched.iter().chain(exports).copied()).for_each(|signal| is_read[signal as usize] = true);
     (is_read[LOW as usize], is_read[HIGH as usize]) = (false, false);
     is_read
+}
+
+/// The signals that get to a reset which does not wait for a clock.
+fn instant_resets<M: Model>(circuit: &Circuit<M>) -> Vec<bool> {
+    // what makes each signal at once, without a register
+    let mut makers: BTreeMap<Signal, &[Signal]> = circuit.gates.iter().map(|gate| (gate.out, &gate.inputs[..])).collect();
+    let mut open: Vec<Signal> = circuit.ffs.iter().filter(|ff| ff.is_async).map(|ff| ff.reset).collect();
+    for block in &circuit.blocks {
+        for port in block.ports.iter().filter(|port| matches!(port.role, Role::Look | Role::Logic)) {
+            makers.extend(port.outputs.iter().map(|out| (*out, &port.inputs[..])));
+            open.extend(port.inputs.get(block.model.resets()).into_iter().flatten());
+        }
+    }
+    let mut resets = vec![false; circuit.signals as usize];
+    while let Some(signal) = open.pop() {
+        if signal > HIGH && !std::mem::replace(&mut resets[signal as usize], true) {
+            open.extend(makers.get(&signal).copied().unwrap_or_default());
+        }
+    }
+    resets
 }
 
 #[derive(Default)]

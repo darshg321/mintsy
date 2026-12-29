@@ -318,6 +318,17 @@ impl Plan<'_> {
             cuts.push(cut);
             parts = self.parts(places, &cuts);
         }
+        // Registers that only keep a copy of another one for later are cut as well, however many there are. They move so seldom that it
+        // takes no more rounds, and what is left is gates and flip-flops instead of a table for each of them.
+        let count = cuts.len();
+        if count > 0 {
+            cuts.extend(
+                parts.iter().filter(|(_, part)| matches!(part, Part::Table(_))).filter_map(|(places, _)| self.copy(places)),
+            );
+        }
+        if cuts.len() > count {
+            parts = self.parts(places, &cuts);
+        }
         let mut own = Vec::new();
         for (places, part) in parts {
             match part {
@@ -384,6 +395,17 @@ impl Plan<'_> {
             _ => Loop::new(&nodes, self.gates, self.units, self.ff_data, self.ff_out)
                 .map_or(Part::Tangle, |table| Part::Table(Box::new(table))),
         }
+    }
+    /// In a loop of two flip-flops the one that takes over the other when it is told to.
+    fn copy(&self, places: &[u32]) -> Option<u32> {
+        let ffs = self.ffs(places);
+        let [first, second] = ffs[..] else { return None };
+        let is_copy = |ff: u32, of: u32| {
+            let is_told = self.units[(ff >> 6) as usize].enable > 1;
+            is_told && self.ff_data[ff as usize] == self.ff_out[of as usize]
+        };
+        let copy = [(first, second), (second, first)].into_iter().find(|(ff, of)| is_copy(*ff, *of))?.0;
+        places.iter().copied().find(|place| self.order[*place as usize] == Node::Ff(copy))
     }
     /// The place whose cut leaves the least of a loop.
     fn best_cut(&self, places: &[u32]) -> Option<u32> {

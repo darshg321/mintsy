@@ -518,11 +518,12 @@ impl<M: Model> Waves<M> {
             if state.domain == NONE || !self.domains[state.domain as usize].left_out {
                 continue;
             }
-            // it did not wait when the block began, so something must have happened to it since
+            // it did not wait when the block began, so something must have happened to it since, or just now at the present position
             let mut places = if is_written {
                 Wave::HIGH
             } else {
                 state.inputs.iter().fold(Wave::LOW, |moves, signal| moves | self.wave[*signal as usize].moves()).later(1)
+                    | Wave::only(self.here)
             };
             places &= Wave::first(self.steps + 1);
             for signal in &state.inputs[state.enables.clone()] {

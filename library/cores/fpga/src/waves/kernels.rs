@@ -131,12 +131,12 @@ fn in_two(table: u16) -> Option<Vec<Piece>> {
     let mut best: Option<(u32, [Piece; 2])> = None;
     for other in 0..4 {
         let three: Vec<usize> = (0..4).filter(|input| *input != other).collect();
+        // the row of the first part for each row of the whole
+        let rows: [usize; 16] =
+            std::array::from_fn(|i| three.iter().enumerate().fold(0, |at, (number, input)| at | (i >> input & 1) << number));
         // the opposite of a function does as well as the function itself
         for first in 1..128_u8 {
-            let of_first = |i: usize| {
-                let at = three.iter().enumerate().fold(0, |at, (number, input)| at | (i >> input & 1) << number);
-                usize::from(first >> at & 1)
-            };
+            let of_first = |i: usize| usize::from(first >> rows[i] & 1);
             for again in [None, Some(three[0]), Some(three[1]), Some(three[2])] {
                 let bit = |i: usize, input: usize| i >> input & 1;
                 let (mut last, mut known) = (0_u8, 0_u8);

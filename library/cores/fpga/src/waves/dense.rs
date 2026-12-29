@@ -174,14 +174,19 @@ impl<M: Model> Waves<M> {
 
     fn compute_ffs(&mut self, index: u32, ffs: &[Ff]) {
         let unit = &mut self.units[index as usize];
+        let is_idle = unit.takes.is_low();
+        // They keep what they have, and their waves say so since the block began, unless they came out differently in a round before this
+        // one. Only with a clock that was left out does it matter whether they wait for it.
+        if is_idle && unit.touched == 0 && !self.domains[unit.domain as usize].left_out {
+            return;
+        }
         if unit.touched == 0 {
             self.touched_units.push(index);
         }
         unit.touched = ffs.iter().fold(unit.touched, |touched, ff| touched | 1 << ff.at);
         // enabled all the time and no reset, as most are most of the time
         let is_free = unit.gaps.is_none() && unit.resets.is_low();
-        if unit.takes.is_low() {
-            // or never
+        if is_idle {
             ffs.iter().for_each(|ff| self.wave[ff.out as usize] = Wave::splat(unit.start(ff.at)));
             return;
         }
