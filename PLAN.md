@@ -6,17 +6,18 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 
 ## Where things stand
 
-- **0.2.1** is on main, with everything that waited on `app3`, `findings2` and `safe`; packages in `.tools/linux/out`. What is new: `tools/linux/changelog`.
-- **End-to-end run** on `6581dcfa`: 151 passed, 0 failed (the one left out measures speed). What came after it are small repairs, tested by the landing.
-- **All 14 faults of the second outside test** (`.spike/final2/REPORT.md`) were repeated on that same board or the one named there, and are gone.
-- Found on the way and repaired: a missing capacitor and a short at the same pin hid each other, also in the list of what is ignored; the magnifier of the app found no parts; a part that somebody had begun to describe stopped working until the entry was finished.
-- Logs of the last day: `.spike/finish021`.
+- **0.2.2** is on main: 0.2.1 (all 14 faults of the second outside test gone) and the review of the whole code base of Dec 29 by eight agents. Packages in
+  `.tools/linux/out`; what is new: `tools/linux/changelog`.
+- **How the review was checked:** 17 boards do exactly the same as before (`.spike/review3/baseline.txt`, `measure.sh`, `compare.sh`); only one finding of `ramps`
+  names its pin now. Everything about it: `.spike/review3` (brief, handoffs, lists of copies).
 
 ## Step 2: decisions of the owner
 
 - **Licence of boardsim.** None yet; the package says "all rights reserved".
 - **His own three boards on the site and in the online version?** Off now (`own_boards` in `site/site.toml`, `crates/online/examples.toml`).
 - **The LumenPnP on the site?** Its licence reserves logo and names. Off now.
+- **`usb connect` from another computer or a phone** is refused since 0.2.2: the buttons of a simulated keyboard would type on his computer. Back with one line in
+  `crates/app/src/callers.rs`.
 - **Publish at all, and where?** Before that: the licences of the example programs (`long-clock` contains newlib; the iCEBreaker's `blink_count_shift` states none, so do not pass it on; RAMPS is GPL).
 
 ## Step 3: things only he can try
@@ -27,7 +28,14 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 
 ## Step 4: later, by worth
 
-**Speed.** Icey with a full design runs at 0.34 of real time, Icepi Zero with HDMI 0.24, designs that use its SDRAM far slower, Corne 0.17, PicoROM while it is read 25 times slower than real. Notes: `.spike/ecp5/tools`, DESIGN.md "How a design in an FPGA is run".
+**Speed.** `site/data/pace.json` has what each board reached with 0.2.0 at full clock; measure anew (`site/tools/pace.py`) when the laptop is not held at 2.1 GHz. **Measure
+with the real program** (`.spike/review3/wall.py`, `prof.sh`, `named.sh`): `board_speed` has no computer at the USB socket and hid that a third of Corne's time went into
+the look ahead at its supply. What the review found and left, by effect:
+- Corne and other boards with two processors: turns of 1 us cost half of it. With 10 us it is twice as fast, but does something else in detail. To stay exact the busy
+  one would have to run alone while the other sleeps (`.spike/review3/handoff-r-last.md`, trial in `r-last-sleep.patch`).
+- Designs of the Icepi Zero that use its SDRAM (0.01 of real time), PicoROM while it is read (40 to 60 times slower than real).
+- Review of a layout: factorising the supply networks is most of it (`physics/src/sparse.rs`: blocks of columns, one ordering for both networks).
+- MCP does not answer several requests in one message, which the protocol it names asks for.
 
 **Not simulated yet**
 - Strength of radio signals (the physics for it is there: `Lines::radios`, `radio::range`), Wi-Fi and Bluetooth traffic
@@ -56,5 +64,5 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 
 - Rules for whoever works here: `.spike/BRIEF.md`; the contract: `DESIGN.md`; what happened: `.spike/night/notes.md`; hand-over notes: `.spike/{avr,esp32c3,motors}/NEXT.md`, `.spike/{site,online}/README`.
 - `main` changes only through `.spike/land.sh BRANCH "what"`. Builds stop by themselves while the laptop is on battery.
-- These branches are on main and can go with their worktrees: `app3`, `findings2`, `safe`. These are old and can go: `app2`, `boards`, `coord`, `engine2`, `gui-with-rp2040`, `picorom`, `rp2040`, `zoo-marlin`, `zoo-try`.
+- These branches are on main and can go with their worktrees: `app3`, `findings2`, `safe`, `review-base`, `review-all` and all `r-*`. These are old and can go: `app2`, `boards`, `coord`, `engine2`, `gui-with-rp2040`, `picorom`, `rp2040`, `zoo-marlin`, `zoo-try`.
 - Virtual machines and downloads for the package tests take 8.6 GB in `.tools/linux/{vm,dl}`; they are fetched again when needed.
