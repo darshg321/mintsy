@@ -2,10 +2,11 @@
 //! Sections and pages are those of the TMC2209 data sheet, revision 1.09; its figures and those of its sisters stand in their entries.
 use crate::output::Short;
 use crate::registers::{self as reg, Registers};
-use crate::stage::{LATEST, Pace, Stage};
+use crate::stage::{LATEST, NO_SENSE_OHMS, Pace, Stage};
 use crate::uart::{self, Answer, Datagram, Heard, Receiver};
 use board::{Ctx, Kind, Level, Ns, Part, PartSpec, PinId, Severity};
 use kit::electrical::{MS, wired};
+use kit::params::pair;
 use serde_json::{Value, json};
 
 // timers
@@ -18,13 +19,6 @@ const TURN: u32 = 6;
 /// While it turns the motor by itself, see `VACTUAL`.
 const OWN_NS: Ns = 100_000;
 
-const SLOW_NS: Ns = 5 * MS;
-const COOLING_NS: Ns = 100 * MS;
-/// With this voltage behind this resistance the sense resistors are measured at power-on.
-const PROBE_VOLTS: f64 = 1.0;
-const PROBE_OHMS: f64 = 100.0;
-/// More than this at a sense pin is no sense resistor.
-const NO_SENSE_OHMS: f64 = 20.0;
 /// "standstill indicator: 2^20 clocks after the last step pulse", section 5.5.3.
 const STANDSTILL_CLOCKS: f64 = 1_048_576.0;
 /// Unit of `TPOWERDOWN` and `IHOLDDELAY`, section 5.2.
@@ -55,21 +49,19 @@ struct Figures {
 
 impl Figures {
     fn new(spec: &PartSpec) -> Self {
-        let list = |key: &str, at: usize, otherwise: f64| {
-            spec.params.get(key).and_then(|list| list.get(at)).and_then(Value::as_f64).unwrap_or(otherwise)
-        };
+        let steps = |at: usize| spec.params.get("microsteps").and_then(|list| list.get(at)).and_then(Value::as_f64);
         let names = spec.params.get("ioin").and_then(Value::as_array).into_iter().flatten();
         Self {
             clock_hz: spec.param_f64("clock_hz", 12e6),
             full_volts: [spec.param_f64("sense_volts", 0.325), spec.param_f64("sense_volts_high", 0.18)],
             extra_ohms: spec.param_f64("sense_extra_ohms", 0.02),
-            volts: (list("supply_vs", 0, 4.7), list("supply_vs", 1, 29.0)),
+            volts: pair(spec, "supply_vs", [4.7, 29.0]).into(),
             volts_abs: spec.param_f64("motor_volts_abs", 33.0),
-            io_volts: [list("supply_vcc_io", 0, 3.0), list("supply_vcc_io", 1, 5.25)],
+            io_volts: pair(spec, "supply_vcc_io", [3.0, 5.25]),
             version: spec.param_f64("version", 33.0) as u32,
             stallguard: spec.params.get("stallguard").and_then(Value::as_bool).unwrap_or(true),
             addressed: spec.params.get("addressed").and_then(Value::as_bool).unwrap_or(true),
-            microsteps: [0, 1, 2, 3].map(|at| list("microsteps", at, 16.0)),
+            microsteps: [0, 1, 2, 3].map(|at| steps(at).unwrap_or(16.0)),
             inputs: names.map(|name| name.as_str().unwrap_or_default().to_owned()).collect(),
         }
     }
@@ -265,8 +257,7 @@ impl Tmc22xx {
             // the full current flows until the standstill has been noticed again
             (self.scale, self.last_step, self.gradient) = (self.registers.run, ctx.now(), 0.0);
             self.apply(ctx);
-            ctx.cancel(SLOW);
-            ctx.after(SLOW_NS, SLOW);
+            self.stage.look_again(ctx, SLOW);
         } else if !on && was {
             self.digest(ctx, 0);
             self.stage.off(ctx);
@@ -329,15 +320,7 @@ impl Tmc22xx {
             self.registers.gstat |= reg::DRV_ERR;
         }
         self.switch(ctx);
-        ctx.cancel(SLOW);
-        if self.stage.is_on() {
-            ctx.after(SLOW_NS, SLOW);
-        } else {
-            self.stage.heat.take(now, 0.0);
-            if self.stage.heat.last() > 26.0 {
-                ctx.after(COOLING_NS, SLOW);
-            }
-        }
+        self.stage.look_again(ctx, SLOW);
     }
 
     // ---- the wire ------------------------------------------------------------------------------------------------
@@ -372,7 +355,7 @@ impl Tmc22xx {
             Heard::Whole(_) => {}
             Heard::WrongChecksum | Heard::NotUnderstood => {
                 self.errors += 1;
-                if self.errors == ERRORS && heard == Heard::WrongChecksum {
+                if self.errors >= ERRORS && heard == Heard::WrongChecksum {
                     let name = ctx.reference();
                     ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
                         format!("datagrams reach {name} with a wrong checksum, and it ignores them")
@@ -436,19 +419,7 @@ impl Tmc22xx {
     }
     /// The sense resistors are known now.
     fn begin(&mut self, ctx: &mut Ctx) {
-        for (ohms, pin) in self.sense_ohms.iter_mut().zip(self.pins.sense) {
-            let Some(pin) = pin else { continue };
-            let volts = ctx.volts(pin).unwrap_or(PROBE_VOLTS);
-            *ohms = PROBE_OHMS * volts / (PROBE_VOLTS - volts).max(1e-9);
-            ctx.release(pin);
-        }
-        if self.sense_ohms.iter().any(|ohms| *ohms >= NO_SENSE_OHMS) {
-            let name = ctx.reference();
-            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
-                format!("{name} cannot drive a motor: from one of its sense pins no way of a few ohms or less leads to ground")
-            });
-        }
-        self.stage.output.sense_ohms = self.sense_ohms.iter().copied().fold(0.0, f64::max).min(NO_SENSE_OHMS);
+        self.sense_ohms = self.stage.measure_sense(ctx, self.pins.sense);
         self.ready = true;
         self.switch(ctx);
     }
@@ -526,9 +497,7 @@ impl Part for Tmc22xx {
             ctx.drive(pin, supply + 4.8, 1e3);
         }
         self.hold_reference(ctx);
-        for pin in self.pins.sense.into_iter().flatten() {
-            ctx.drive(pin, PROBE_VOLTS, PROBE_OHMS);
-        }
+        Stage::probe_sense(ctx, self.pins.sense);
         for pin in [self.pins.diag, self.pins.index].into_iter().flatten() {
             ctx.drive_logic(pin, false);
         }

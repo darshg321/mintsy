@@ -1,8 +1,9 @@
 //! Drivers that pins alone set up, such as the A4988 and the DRV8825: pins choose the microsteps, and the voltage at the reference input
 //! chooses the current. Their data sheets have the same table of currents, which begins at 45 degrees of the field.
-use crate::stage::{Pace, Stage};
-use board::{Ctx, Kind, Level, Ns, Part, PartSpec, PinId, Severity};
+use crate::stage::{NO_SENSE_OHMS, Pace, Stage};
+use board::{Ctx, Figures, Kind, Level, Part, PartSpec, PinId, Severity};
 use kit::electrical::{MS, OpenDrain, wired};
+use kit::params::pair;
 use serde_json::{Value, json};
 use std::f64::consts::TAU;
 
@@ -10,15 +11,8 @@ use std::f64::consts::TAU;
 const FLUSH: u32 = 1;
 const SLOW: u32 = 2;
 const READY: u32 = 3;
-const SLOW_NS: Ns = 5 * MS;
-const COOLING_NS: Ns = 100 * MS;
 /// "The home position is by default common to all step modes": 45 degrees, in parts of a circle of 1024.
 const START: i32 = 128;
-/// With this voltage behind this resistance the sense resistors are measured at power-on.
-const PROBE_VOLTS: f64 = 1.0;
-const PROBE_OHMS: f64 = 100.0;
-/// More than this at a sense pin is no sense resistor.
-const NO_SENSE_OHMS: f64 = 20.0;
 
 #[derive(Default)]
 struct Pins {
@@ -60,20 +54,16 @@ pub struct StepDriver {
 
 impl StepDriver {
     pub fn new(spec: &PartSpec) -> Self {
-        let list = |key: &str| -> Vec<f64> {
-            spec.params.get(key).and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_f64).collect()
-        };
-        let pair = |key: &str, otherwise: [f64; 2]| list(key).try_into().unwrap_or(otherwise);
-        let motor_volts = pair("supply_vm", [8.0, 35.0]);
+        let motor_volts = pair(spec, "supply_vm", [8.0, 35.0]);
         let shutdown = spec.param_f64("shutdown_c", 165.0);
         Self {
             motor_volts: motor_volts[0],
             motor_volts_abs: spec.param_f64("motor_volts_abs", 35.0),
-            logic_volts: pair("supply_vdd", [3.0, 5.5]),
-            levels: pair("input_levels", [0.3, 0.7]),
+            logic_volts: pair(spec, "supply_vdd", [3.0, 5.5]),
+            levels: pair(spec, "input_levels", [0.3, 0.7]),
             gain: spec.param_f64("reference_gain", 8.0).max(0.1),
             vref_max: spec.param_f64("vref_max", 4.0),
-            microsteps: list("microsteps"),
+            microsteps: Figures::new(&spec.params).list("microsteps"),
             pull_ohms: spec.param_f64("pull_down_ohms", 100e3),
             shutdown: [shutdown, shutdown - spec.param_f64("shutdown_hysteresis_c", 15.0)],
             pins: Pins::default(),
@@ -132,8 +122,7 @@ impl StepDriver {
             self.stage.off(ctx);
         }
         if on && !was {
-            ctx.cancel(SLOW);
-            ctx.after(SLOW_NS, SLOW);
+            self.stage.look_again(ctx, SLOW);
         }
         self.show(ctx);
     }
@@ -145,38 +134,18 @@ impl StepDriver {
         self.stage.digest(ctx);
         self.stage.look(ctx, self.shutdown);
         self.switch(ctx);
-        ctx.cancel(SLOW);
-        if self.stage.is_on() {
-            ctx.after(SLOW_NS, SLOW);
-        } else {
-            self.stage.heat.take(ctx.now(), 0.0);
-            if self.stage.heat.last() > 26.0 {
-                ctx.after(COOLING_NS, SLOW);
-            }
-        }
+        self.stage.look_again(ctx, SLOW);
     }
     fn begin(&mut self, ctx: &mut Ctx) {
-        for (ohms, pin) in self.sense_ohms.iter_mut().zip(self.pins.sense) {
-            let Some(pin) = pin else { continue };
-            let volts = ctx.volts(pin).unwrap_or(PROBE_VOLTS);
-            *ohms = PROBE_OHMS * volts / (PROBE_VOLTS - volts).max(1e-9);
-            ctx.release(pin);
-        }
-        let name = ctx.reference();
-        if self.sense_ohms.iter().any(|ohms| *ohms >= NO_SENSE_OHMS) {
-            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
-                format!("{name} cannot drive a motor: from one of its sense pins no way of a few ohms or less leads to ground")
-            });
-        }
+        self.sense_ohms = self.stage.measure_sense(ctx, self.pins.sense);
         for pin in [self.pins.reset, self.pins.sleep, self.pins.enable, self.pins.step].into_iter().flatten() {
             if ctx.level(pin) == Level::Floating && ctx.pins_connected(pin) == 0 {
-                let label = ctx.pin_label(pin);
+                let (name, label) = (ctx.reference(), ctx.pin_label(pin));
                 ctx.report(Severity::Warning, Kind::Level, &[&label], || {
                     format!("nothing holds {label}, so {name} may or may not run its motor")
                 });
             }
         }
-        self.stage.output.sense_ohms = self.sense_ohms.iter().copied().fold(0.0, f64::max).min(NO_SENSE_OHMS);
         self.ready = true;
         self.switch(ctx);
     }
@@ -223,9 +192,7 @@ impl Part for StepDriver {
         let logic = wired(ctx, "VDD").and_then(|pin| ctx.volts(pin));
         let share = if self.levels[1] < 1.0 { logic.unwrap_or(3.3) } else { 1.0 };
         ctx.set_io(logic.unwrap_or(3.3), self.levels[0] * share, self.levels[1] * share);
-        for pin in self.pins.sense.into_iter().flatten() {
-            ctx.drive(pin, PROBE_VOLTS, PROBE_OHMS);
-        }
+        Stage::probe_sense(ctx, self.pins.sense);
         ctx.after(MS / 10, READY);
     }
     fn on_level(&mut self, ctx: &mut Ctx, pin: PinId, level: Level) {
