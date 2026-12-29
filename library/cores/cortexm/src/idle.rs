@@ -109,16 +109,7 @@ impl<A: Arch> Cpu<A> {
         r.copy_from_slice(&self.r[..15]);
         let control = [self.use_psp, self.unprivileged, self.fp_context];
         let [use_psp, unprivileged, fp_context] = control;
-        let modes = [
-            self.primask,
-            self.faultmask,
-            use_psp,
-            unprivileged,
-            fp_context,
-            self.event,
-            self.exclusive,
-            self.fp_ready,
-        ];
+        let modes = [self.primask, self.faultmask, use_psp, unprivileged, fp_context, self.event, self.exclusive, self.fp_ready];
         State { r, flags: self.apsr(), other_sp: self.other_sp, modes, basepri: self.basepri }
     }
 
