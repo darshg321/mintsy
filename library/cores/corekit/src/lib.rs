@@ -1,8 +1,8 @@
-//! What the CPU cores of this folder share: plain memory with its mappings, the bus to everything else, decoded instructions, and
-//! the loops that wait for a peripheral.
+//! What the CPU cores of this folder share: plain memory with its mappings, the bus to everything else, and the loops that
+//! wait for a peripheral.
 //!
-//! A core keeps decoded instructions by position in [`Memory`] ([`runs`]), asks the [`Bus`] for every address that is not plain
-//! memory, and skips the rounds of a waiting loop with [`Poll`].
+//! A core keeps decoded instructions by position in [`Memory`], asks the [`Bus`] for every address that is not plain memory, and
+//! skips the rounds of a waiting loop with [`Poll`].
 
 #![allow(clippy::inline_always)] // the hot loops of the cores depend on it
 #![allow(clippy::doc_markdown)] // names from the manuals
