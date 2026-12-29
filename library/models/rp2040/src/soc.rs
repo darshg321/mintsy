@@ -387,7 +387,7 @@ impl Soc {
         self.lines_old = false;
         let bit = |on: bool, line: u32| u32::from(on) << line;
         let mut shared = (0..4).fold(0, |all, alarm| all | bit(self.timer.irq(alarm), alarm as u32));
-        shared |= bit(self.pwm.irq(), 4) | bit(self.usb.device.irq(), 5);
+        shared |= bit(self.pwm.irq(), 4) | bit(self.usb.port.device.irq(), 5);
         shared |=
             bit(self.pio[0].irq(0), 7) | bit(self.pio[0].irq(1), 8) | bit(self.pio[1].irq(0), 9) | bit(self.pio[1].irq(1), 10);
         shared |= bit(self.dma.irq(0), 11) | bit(self.dma.irq(1), 12);

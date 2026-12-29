@@ -773,7 +773,7 @@ fn a_question_that_was_given_up_is_asked_again() {
     let count = |d: &Desk| d.requests.iter().filter(|request| request.1 == 0x0303).count();
     let before = count(&d);
     let setup = [0x80, 6, 3, 3, 9, 4, 255, 0];
-    assert_eq!(d.usb.control(setup, &[]), board::Control::Later);
+    assert_eq!(d.usb.at(0).control(setup, &[]), board::Control::Later);
     d.driver.run_for(100 * MS);
     assert_eq!(usb::control(&mut d.driver, "U1", setup, &[], 100 * MS).map(|text| text.len()), Ok(20));
     assert_eq!(count(&d), before + 2);

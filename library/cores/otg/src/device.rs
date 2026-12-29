@@ -486,7 +486,7 @@ impl Device {
         self.ins[n].int | u32::from(empty) << 7
     }
 
-    pub fn update_irq(&mut self) {
+    fn update_irq(&mut self) {
         self.irq = self.ahbcfg & GINT != 0 && self.gintsts() & self.gintmsk & !(HOST_ONLY | CMOD) != 0;
     }
 
@@ -587,35 +587,6 @@ impl Device {
 
     pub fn take_fault(&mut self) -> Option<String> {
         self.fifos.take_fault()
-    }
-
-    /// Tells the device whether the host is resetting it or sending frames. Silence leads to a suspend.
-    pub fn follow_bus(&mut self, now: Ns, driven: bool) {
-        if !driven {
-            self.frames_from = None;
-        }
-        let idle = !driven && self.pulled_up();
-        if idle != self.idle {
-            self.idle = idle;
-            self.suspended = false;
-            self.suspend_at = idle.then_some(now + SUSPEND_NS);
-        }
-    }
-
-    pub fn next_event(&self) -> Option<Ns> {
-        // frames only cost time while the firmware wants to hear about them
-        let listening = self.gintmsk & SOF != 0 && self.ahbcfg & GINT != 0 && self.flags & SOF == 0;
-        let frame = self.frames_from.filter(|_| listening).map(|from| from + (self.frames_seen + 1) * FRAME_NS);
-        super::earliest(frame, self.suspend_at)
-    }
-
-    pub fn tick(&mut self, now: Ns) {
-        self.count_frames(now);
-        if self.suspend_at.is_some_and(|at| at <= now) {
-            self.suspend_at = None;
-            self.suspended = true;
-            self.flags |= ESUSP | USBSUSP;
-        }
     }
 
     fn count_frames(&mut self, now: Ns) {
@@ -759,5 +730,34 @@ impl Gadget for Device {
     }
     fn expects_odd(&self, n: usize) -> bool {
         self.outs[n].ctl & DPID != 0
+    }
+    /// Silence leads to a suspend.
+    fn follow_bus(&mut self, now: Ns, driven: bool) {
+        if !driven {
+            self.frames_from = None;
+        }
+        let idle = !driven && self.pulled_up();
+        if idle != self.idle {
+            self.idle = idle;
+            self.suspended = false;
+            self.suspend_at = idle.then_some(now + SUSPEND_NS);
+        }
+        self.update_irq();
+    }
+
+    fn next_event(&self) -> Option<Ns> {
+        // frames only cost time while the firmware wants to hear about them
+        let listening = self.gintmsk & SOF != 0 && self.ahbcfg & GINT != 0 && self.flags & SOF == 0;
+        let frame = self.frames_from.filter(|_| listening).map(|from| from + (self.frames_seen + 1) * FRAME_NS);
+        [frame, self.suspend_at].into_iter().flatten().min()
+    }
+
+    fn tick(&mut self, now: Ns) {
+        self.count_frames(now);
+        if self.suspend_at.is_some_and(|at| at <= now) {
+            self.suspend_at = None;
+            self.suspended = true;
+            self.flags |= ESUSP | USBSUSP;
+        }
     }
 }

@@ -125,7 +125,8 @@ same to the nanosecond, which `chip_tests.rs` and `pio_tests.rs` compare with a 
 ### Crate `otg` (USB owner)
 
 The USB controller of Synopsys that the STM32F405 (`OTG_FS`) and the ESP32-S3 (USB OTG) share: registers (`device.rs`) and bus (`wire.rs`);
-`otg::Chip` says how it was built into each. There is no computer in it: `Otg` is a `UsbFunction`, and whoever is the
+`otg::Chip` says how it was built into each. There is no computer in it: the chip shows its port (`Port`, which the controllers of other makers
+use too) as a `UsbFunction`, and whoever is the
 computer (`usb::Computer`, `exec`, the kernel) enumerates what the firmware describes. The wire does what none of them can say:
 it resets the bus, asks for the size of endpoint 0, resets again and sets the address, as Linux and Windows do, when the first question
 comes. A packet moves when the computer looks and the endpoint is ready, as long as the bus had time for it (19 full packets a frame).
