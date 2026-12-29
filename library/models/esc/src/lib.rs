@@ -201,14 +201,14 @@ impl Part for Esc4in1 {
             Ok(frame) => frame,
             Err(error) => {
                 let motor = &mut self.motors[index];
-                let (code, count, what) = match error {
-                    FrameError::Shape => (Kind::Signal, &mut motor.shape_errors, "are no DShot frames"),
-                    FrameError::Checksum => (Kind::Signal, &mut motor.checksum_errors, "fail their checksum"),
+                let (count, what) = match error {
+                    FrameError::Shape => (&mut motor.shape_errors, "are no DShot frames"),
+                    FrameError::Checksum => (&mut motor.checksum_errors, "fail their checksum"),
                 };
                 *count += 1;
                 let name = ctx.reference();
                 let label = format!("M{}", index + 1);
-                ctx.report(Severity::Error, code, &[&name, &label], || {
+                ctx.report(Severity::Error, Kind::Signal, &[&name, &label, what], || {
                     format!("the pulses {name} receives on {label} {what}; the ESC ignores them")
                 });
                 return;
