@@ -1,9 +1,8 @@
 //! Traces as transmission lines: impedance, delay, coupling, from the cross-section that the board really has at each place.
-use crate::copper::{Beside, Company, Copper, Neighbour, Stretch};
+use crate::copper::{Beside, Company, Copper, Graph, Neighbour, Stretch};
 use crate::field::{self, Conductor, Dielectric, Section, Solved, Wave};
 use crate::matter::{COPPER, MM};
 use crate::method::Method;
-use crate::share::shared;
 use crate::stack::Stack;
 use crate::value::{Unit, Value};
 use kicad::layout::NetId;
@@ -242,11 +241,22 @@ pub struct Lines<'a> {
     pub copper: &'a Copper<'a>,
     solved: Mutex<BTreeMap<Vec<i64>, Option<Arc<Solved>>>>,
     around: Vec<OnceLock<Vec<Stretch>>>,
+    graphs: Vec<OnceLock<Graph>>,
 }
 
 impl<'a> Lines<'a> {
     pub fn new(copper: &'a Copper<'a>) -> Self {
-        Self { copper, solved: Mutex::default(), around: vec![OnceLock::new(); copper.layout.tracks.len()] }
+        Self {
+            copper,
+            solved: Mutex::default(),
+            around: vec![OnceLock::new(); copper.layout.tracks.len()],
+            graphs: vec![OnceLock::new(); copper.nets.len()],
+        }
+    }
+
+    /// The pieces and joints of a net, its areas as single points, worked out once.
+    pub fn graph(&self, net: NetId) -> &Graph {
+        self.graphs[net].get_or_init(|| Graph::new(self.copper, net, false))
     }
 
     /// `Copper::around`, worked out once for each track.
@@ -288,10 +298,9 @@ impl<'a> Lines<'a> {
         /// Of the time, for finding out what lies around the tracks.
         const LOOKING: f64 = 0.2;
         let copper = self.copper;
-        let tracks: Vec<usize> = nets.iter().flat_map(|net| &copper.nets[*net].tracks).copied().collect();
-        let found: Mutex<BTreeMap<Vec<i64>, Cut>> = Mutex::default();
-        shared(tracks.len(), &|index| {
-            let track = tracks[index];
+        let tracks: Vec<(usize, usize)> = nets.iter().flat_map(|net| &copper.nets[*net].tracks).copied().enumerate().collect();
+        let found = host::thread::each(&tracks, |(index, track)| {
+            let (index, track) = (*index, *track);
             let own = &copper.layout.tracks[track];
             let mut cuts = Vec::new();
             for stretch in self.around(track) {
@@ -304,26 +313,24 @@ impl<'a> Lines<'a> {
             let is_named = |company: &&Company| copper.layout.tracks[company.track].net.is_some_and(|net| nets.contains(&net));
             let company = copper.along_with(track);
             cuts.extend(company.iter().filter(is_named).filter_map(|company| self.behind(track, company)));
-            if let Ok(mut found) = found.lock() {
-                found.extend(cuts.into_iter().map(|cut| (key(&cut, is_rough(&cut)), cut)));
-            }
             if index % 64 == 0 {
                 progress(LOOKING * index as f64 / tracks.len() as f64);
             }
+            cuts
         });
-        let mut cuts = found.into_inner().unwrap_or_default();
+        let mut cuts: BTreeMap<Vec<i64>, Cut> = found.into_iter().flatten().map(|cut| (key(&cut, is_rough(&cut)), cut)).collect();
         if let Ok(solved) = self.solved.lock() {
             cuts.retain(|key, _| !solved.contains_key(key));
         }
-        let cuts: Vec<(Vec<i64>, Cut)> = cuts.into_iter().collect();
-        shared(cuts.len(), &|index| {
-            let (key, cut) = &cuts[index];
+        let cuts: Vec<(usize, (Vec<i64>, Cut))> = cuts.into_iter().enumerate().collect();
+        let found = host::thread::each(&cuts, |(index, (_, cut))| {
             let found = self.solve_quickly(cut, is_rough(cut));
-            if let Ok(mut solved) = self.solved.lock() {
-                solved.insert(key.clone(), found);
-            }
-            progress(LOOKING + (1.0 - LOOKING) * index as f64 / cuts.len() as f64);
+            progress(LOOKING + (1.0 - LOOKING) * *index as f64 / cuts.len() as f64);
+            found
         });
+        if let Ok(mut solved) = self.solved.lock() {
+            solved.extend(cuts.into_iter().map(|(_, (key, _))| key).zip(found));
+        }
         progress(1.0);
     }
 

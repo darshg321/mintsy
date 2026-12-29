@@ -1,5 +1,5 @@
 //! The way of a signal from pad to pad: its pieces with impedance and delay, and the difference between the two ways of a pair.
-use crate::copper::{Beside, Graph, Kind, Stretch};
+use crate::copper::{Beside, Kind, Stretch};
 use crate::line::Lines;
 use crate::matter::MM;
 use crate::method::Method;
@@ -47,7 +47,7 @@ pub struct Skew {
 impl Lines<'_> {
     /// The shortest way through the copper of a net. Areas count as one point.
     pub fn way(&self, net: NetId, from: usize, to: usize) -> Option<Way> {
-        let graph = Graph::new(self.copper, net, false);
+        let graph = self.graph(net);
         let (start, goal) = (graph.joint_of(from)?, graph.joint_of(to)?);
         // Dijkstra on a few dozen joints
         let mut best: Vec<(f64, Option<usize>)> = vec![(f64::INFINITY, None); graph.joints.len()];
@@ -57,6 +57,9 @@ impl Lines<'_> {
             (0..best.len()).filter(|at| !done[*at] && best[*at].0.is_finite()).min_by(|a, b| best[*a].0.total_cmp(&best[*b].0))
         {
             done[at] = true;
+            if at == goal {
+                break;
+            }
             for (index, piece) in graph.pieces.iter().enumerate().filter(|(_, piece)| piece.a == at || piece.b == at) {
                 let other = if piece.a == at { piece.b } else { piece.a };
                 let far = best[at].0 + piece.length_mm();

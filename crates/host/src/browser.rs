@@ -31,6 +31,9 @@ pub mod thread {
     pub struct Scope<'scope, 'env: 'scope>(PhantomData<&'scope mut &'env ()>);
     pub struct Handle<T>(T);
 
+    pub fn each<T, R>(items: &[T], work: impl Fn(&T) -> R) -> Vec<R> {
+        items.iter().map(work).collect()
+    }
     /// A page must not stop, so nobody waits here. Whoever looks for something again and again finds it as fast as he can.
     pub fn sleep(_: std::time::Duration) {}
 

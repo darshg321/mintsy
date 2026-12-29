@@ -3,7 +3,7 @@
 //!
 //! Everything is linear and is computed for a step of one volt. A net that couples into another is taken to be not disturbed by it, which
 //! is right to about the square of the coupling (a tenth gives a hundredth).
-use crate::copper::{Copper, Graph, Kind, Stretch};
+use crate::copper::{Copper, Kind, Stretch};
 use crate::line::Lines;
 use crate::matter::{EPS_0, MM, MU_0};
 use crate::radiate::EdgeSpectrum;
@@ -197,7 +197,7 @@ impl Wiring {
 
     fn add_net(&mut self, lines: &Lines, net: NetId, number: usize, laid: &mut Vec<Laid>) {
         let copper = lines.copper;
-        let graph = Graph::new(copper, net, false);
+        let graph = lines.graph(net);
         let group = &mut self.groups[number];
         let first = group.circuit.nodes;
         group.circuit.nodes += graph.joints.len();

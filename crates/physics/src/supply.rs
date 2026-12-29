@@ -97,7 +97,7 @@ impl<'a> Both<'a> {
         for link in &mut fast.links {
             link.2 = index.next().map_or(0.0, |henry| 1.0 / henry);
         }
-        let factors = crate::share::each(&[slow, fast], |links| links.factor(start));
+        let factors = host::thread::each(&[slow, fast], |links| links.factor(start));
         let [slow, fast] = factors.try_into().ok()?;
         Some(Self { network, slow, fast, henry, height })
     }
