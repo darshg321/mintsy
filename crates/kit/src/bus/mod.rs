@@ -2,9 +2,11 @@
 //!
 //! What a chip measures is set from outside, with the same names everywhere: `temperature_c`, `humidity_rh`,
 //! `pressure_pa`, `light_lux`, `field_ut`, `accel_g`, `gyro_dps`... See DESIGN.md, "Settings of sensors".
+pub mod motion;
 pub mod port;
 pub mod sensirion;
 pub mod shell;
+pub mod warn;
 
 use board::{Branch, Model, Ns, PinId, Setting};
 use serde_json::{Value, json};

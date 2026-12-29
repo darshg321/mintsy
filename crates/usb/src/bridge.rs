@@ -1,9 +1,8 @@
 //! Drivers for serial chips with requests of their own: `CP210x` by Silicon Labs and `CH34x` by WCH. The requests are those
 //! that AN571 describes, and those that the drivers of Linux and the BSDs make.
 use crate::Description;
-use crate::port::{Flow, Modem, Parity, Port, Settings};
+use crate::port::{Flow, Modem, Parity, Port, Requests, Settings};
 use board::{Control, UsbFunction};
-use std::collections::VecDeque;
 
 const SILICON_LABS: u16 = 0x10C4;
 const WCH: u16 = 0x1A86;
@@ -29,7 +28,7 @@ pub(crate) struct Bridge {
     status: u8,
     packet: usize,
     settings: Option<Settings>,
-    requests: VecDeque<([u8; 8], Vec<u8>)>,
+    requests: Requests,
 }
 
 /// Prescaler and divisor of a `CH34x` for a speed: 48 MHz / 2^(12 - 3 ps - fact) / div.
@@ -68,7 +67,7 @@ impl Bridge {
             status: find(3, true).map_or(0, |end| end.address),
             packet: input.packet.max(1),
             settings: None,
-            requests: VecDeque::new(),
+            requests: Requests::default(),
         })
     }
     pub fn driver(&self) -> &'static str {
@@ -82,7 +81,7 @@ impl Bridge {
     }
     /// Somebody else has used the port: nothing is known about it any more.
     pub fn forget(&mut self) {
-        (self.settings, self.requests) = (None, VecDeque::new());
+        (self.settings, self.requests) = (None, Requests::default());
     }
 
     pub fn poll(&mut self, device: &mut dyn UsbFunction, port: &mut Port) {
@@ -97,27 +96,13 @@ impl Bridge {
                 self.write(0x00, 0, 0, Vec::new());
             }
         }
-        while let Some((setup, data)) = self.requests.front() {
-            if device.control(*setup, data) == Control::Later {
-                return;
-            }
-            self.requests.pop_front();
-        }
-        if !port.open {
+        if !self.requests.send(device) || !port.open {
             return;
         }
         port.settled = true;
         self.look(device, port);
-        while let Some(data) = device.bulk_in(self.input, 4096) {
-            port.receive(&data);
-            if data.is_empty() || !data.len().is_multiple_of(self.packet) {
-                break;
-            }
-        }
-        if !port.to_board.is_empty() {
-            let sent = device.bulk_out(self.output, port.to_board.make_contiguous());
-            port.to_board.drain(..sent.min(port.to_board.len()));
-        }
+        port.read_from(device, self.input, self.packet);
+        port.write_to(device, self.output);
     }
     /// The lines from the other side.
     fn look(&self, device: &mut dyn UsbFunction, port: &mut Port) {
@@ -141,8 +126,7 @@ impl Bridge {
     fn write(&mut self, request: u8, value: u16, index: u16, data: Vec<u8>) {
         // to the interface for the one, to the device for the other
         let kind = if self.kind == Kind::Cp210x { 0x41 } else { 0x40 };
-        let ([a, b], [c, d], [e, f]) = (value.to_le_bytes(), index.to_le_bytes(), (data.len() as u16).to_le_bytes());
-        self.requests.push_back(([kind, request, a, b, c, d, e, f], data));
+        self.requests.ask(kind, request, value, index, data);
     }
     fn set_lines(&mut self, dtr: bool, rts: bool) {
         match self.kind {
@@ -167,13 +151,7 @@ impl Bridge {
             }
         }
         if changed(|s| (0, s.bits, s.parity, s.two_stop)) {
-            let parity = match new.parity {
-                Parity::None => 0,
-                Parity::Odd => 1,
-                Parity::Even => 2,
-                Parity::Mark => 3,
-                Parity::Space => 4,
-            };
+            let parity = new.parity as u16;
             match self.kind {
                 Kind::Cp210x => {
                     let format = u16::from(new.bits) << 8 | parity << 4 | if new.two_stop { 2 } else { 0 };

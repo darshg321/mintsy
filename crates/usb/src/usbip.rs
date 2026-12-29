@@ -18,7 +18,7 @@ const HEADER: usize = 48;
 
 /// `USBIP_URB_SHORT_NOT_OK`, `USBIP_URB_ZERO_PACKET`
 const SHORT_NOT_OK: u32 = 0x01;
-const ZERO_PACKET: u32 = 0x40;
+pub(crate) const ZERO_PACKET: u32 = 0x40;
 
 /// States of a transfer, as Linux numbers errors.
 const SHORT: i32 = -121;
@@ -26,6 +26,29 @@ const STALLED: i32 = -32;
 const GIVEN_UP: i32 = -104;
 const GONE: i32 = -108;
 const NOT_POSSIBLE: i32 = -22;
+
+/// What Linux tells of a transfer that is over: its state, the bytes that moved, and those that came in. `length` bytes were asked for or
+/// sent; `given_up` is the state of one that nobody waited for any more.
+pub(crate) fn account(ending: Ending, input: bool, length: usize, flags: u32, given_up: i32) -> (i32, usize, Vec<u8>) {
+    let (sent, result) = ending;
+    let (status, mut data) = match result {
+        Ok(data) if input && flags & SHORT_NOT_OK != 0 && data.len() < length => (SHORT, data),
+        Ok(data) => (0, data),
+        Err(Trouble::Stall) => (STALLED, Vec::new()),
+        Err(Trouble::Timeout(data)) => (given_up, data),
+        Err(Trouble::Gone | Trouble::Board(_)) => (GONE, Vec::new()),
+    };
+    data.truncate(if input { length } else { 0 });
+    // the data of a control request went out as a whole or not at all
+    let count = if input {
+        data.len()
+    } else if status == 0 {
+        length
+    } else {
+        sent
+    };
+    (status, count, data)
+}
 
 /// No transfer is larger; a line that says so is out of step.
 const MOST: usize = 64 << 20;
@@ -202,31 +225,16 @@ impl<S: Read + Write> Device<S> {
     }
 
     /// A transfer is over.
-    fn answer(&mut self, sequence: u32, (sent, result): Ending) {
+    fn answer(&mut self, sequence: u32, ending: Ending) {
         let Some(at) = self.pending.iter().position(|pending| pending.sequence == sequence) else { return };
         let Pending { flags, length, input, count: packets, is_configuration, .. } = self.pending.remove(at);
-        let (status, mut data) = match result {
-            Ok(data) if input && flags & SHORT_NOT_OK != 0 && data.len() < length => (SHORT, data),
-            Ok(data) => (0, data),
-            Err(Trouble::Stall) => (STALLED, Vec::new()),
-            Err(Trouble::Timeout(data)) => (GIVEN_UP, data),
-            Err(Trouble::Gone | Trouble::Board(_)) => (GONE, Vec::new()),
-        };
-        data.truncate(if input { length } else { 0 });
+        let (status, count, data) = account(ending, input, length, flags, GIVEN_UP);
         if is_configuration {
             self.acts = self.acts.or_else(|| Acts::of(&data).filter(|_| self.only_quiet));
             for endpoint in interfaces(&data).iter().flat_map(|interface| &interface.endpoints) {
                 self.packets[place(endpoint.address)] = endpoint.packet as u16;
             }
         }
-        // the data of a control request went out as a whole or not at all
-        let count = if input {
-            data.len()
-        } else if status == 0 {
-            length
-        } else {
-            sent
-        };
         self.reply(SUBMITTED, sequence, status, count, packets);
         self.output.extend(data);
     }
