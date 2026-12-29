@@ -128,6 +128,13 @@ impl UsbSerialJtag {
         }
     }
 
+    /// As `UsbOtg::pads`.
+    fn pads(&self) -> (bool, Option<f64>, bool) {
+        let pulls = self.conf0 & PHY_SEL == 0 && self.conf0 & (PAD_PULL_OVERRIDE | DP_PULLUP) != PAD_PULL_OVERRIDE;
+        let ohms = if self.conf0 & PULLUP_VALUE != 0 { 1.1e3 } else { 2.2e3 };
+        let is_swapped = self.conf0 & (EXCHG_PINS_OVERRIDE | EXCHG_PINS) == EXCHG_PINS_OVERRIDE | EXCHG_PINS;
+        (self.conf0 & USB_PAD_ENABLE != 0, pulls.then_some(ohms), is_swapped)
+    }
     fn frames(&self, now: Ticks) -> u64 {
         now.checked_sub(self.frames_from).map_or(0, |time| time / FRAME)
     }
@@ -199,25 +206,10 @@ impl Soc {
 
     /// What the transceiver does to the two pads. Its pull-up tells the computer that there is a device.
     pub(crate) fn usb_pads(&mut self, mem: &mut Memory) {
-        let u = &self.usb;
-        if u.otg_has_phy {
-            let (is_on, pull_up, is_swapped) = self.otg.pads();
-            let plus = pull_up.map_or(Pad::Floats, |ohms| Pad::Drives(3.3, ohms));
-            let pads = if is_swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] };
-            self.gpio_usb(mem, is_on.then_some(pads));
-            self.usb_wires();
-            return;
-        }
-        if u.conf0 & USB_PAD_ENABLE == 0 {
-            self.gpio_usb(mem, None);
-        } else {
-            let ours = u.conf0 & PHY_SEL == 0;
-            let pull_up = ours && u.conf0 & (PAD_PULL_OVERRIDE | DP_PULLUP) != PAD_PULL_OVERRIDE;
-            let ohms = if u.conf0 & PULLUP_VALUE != 0 { 1.1e3 } else { 2.2e3 };
-            let plus = if pull_up { Pad::Drives(3.3, ohms) } else { Pad::Floats };
-            let swapped = u.conf0 & (EXCHG_PINS_OVERRIDE | EXCHG_PINS) == EXCHG_PINS_OVERRIDE | EXCHG_PINS;
-            self.gpio_usb(mem, Some(if swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] }));
-        }
+        let (is_on, pull_up, is_swapped) = if self.usb.otg_has_phy { self.otg.pads() } else { self.usb.pads() };
+        let plus = pull_up.map_or(Pad::Floats, |ohms| Pad::Drives(3.3, ohms));
+        let pads = if is_swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] };
+        self.gpio_usb(mem, is_on.then_some(pads));
         self.usb_wires();
     }
 

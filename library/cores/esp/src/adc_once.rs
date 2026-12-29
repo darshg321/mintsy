@@ -1,7 +1,6 @@
 //! Converters of a chip without SENS (C3 TRM chapter 34): software starts a single conversion in `APB_SARADC`, and timed ones
 //! follow one table for both converters. Times, clocks and results are in `adc.rs`.
 use crate::adc::{CONVERSION, DONE_INT};
-use crate::gdma::dma_peripheral;
 use crate::memory::Memory;
 use crate::soc::Soc;
 
@@ -64,20 +63,6 @@ impl Soc {
         let length = self.adc.once[CTRL / 4] >> 15 & 7;
         self.adc.pattern[0] = if index >= length { 0 } else { index + 1 };
         let entry = self.adc.once[PATTERN / 4 + index as usize / 4] >> (18 - index % 4 * 6);
-        let (attenuation, channel, unit) = (entry, entry >> 2 & 7, (entry >> 5 & 1) as usize);
-        let mut value = self.adc_convert(unit, channel, attenuation);
-        if self.adc.apb[1] >> [9, 10][unit] & 1 != 0 {
-            value ^= 0xFFF;
-        }
-        self.adc.data[unit] = value | channel << 13;
-        self.adc.raw |= DONE_INT[unit];
-        self.adc.in_frame += 1;
-        let last = self.adc.in_frame >= (self.adc.apb[0x6C / 4] & 0xFFFF).max(1);
-        if last {
-            self.adc.in_frame = 0;
-        }
-        // `adc_digi_output_data_t`, type 2
-        let word = value | channel << 13 | (unit as u32) << 16;
-        self.gdma_give(mem, dma_peripheral::ADC, &word.to_le_bytes(), last);
+        self.adc_timed(mem, (entry >> 5 & 1) as usize, entry >> 2 & 7, entry, 16);
     }
 }

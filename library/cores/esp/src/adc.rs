@@ -256,21 +256,26 @@ impl Soc {
             self.adc.pattern[unit] = if index >= length { 0 } else { index + 1 };
             // four entries of six bits in each register, the first one on top: attenuation, then channel
             let entry = self.adc.apb[[6, 10][unit] + index as usize / 4] >> (18 - index % 4 * 6);
-            let channel = entry >> 2 & 15;
-            let mut value = self.adc_convert(unit, channel, entry);
-            if self.adc.apb[1] >> [9, 10][unit] & 1 != 0 {
-                value ^= 0xFFF;
-            }
-            let word = value | channel << 13 | (unit as u32) << 17;
-            self.adc.data[unit] = word & 0x1_FFFF;
-            self.adc.raw |= DONE_INT[unit];
-            self.adc.in_frame += 1;
-            let last = self.adc.in_frame >= (self.adc.apb[0x6C / 4] & 0xFFFF).max(1);
-            if last {
-                self.adc.in_frame = 0;
-            }
-            self.gdma_give(mem, dma_peripheral::ADC, &word.to_le_bytes(), last);
+            self.adc_timed(mem, unit, entry >> 2 & 15, entry, 17);
         }
+    }
+
+    /// One timed conversion, which goes to the DMA as a word with the number of the converter from bit `unit_at` on
+    /// (`adc_digi_output_data_t`).
+    pub(crate) fn adc_timed(&mut self, mem: &mut Memory, unit: usize, channel: u32, attenuation: u32, unit_at: u32) {
+        let mut value = self.adc_convert(unit, channel, attenuation);
+        if self.adc.apb[1] >> [9, 10][unit] & 1 != 0 {
+            value ^= 0xFFF;
+        }
+        self.adc.data[unit] = value | channel << 13;
+        self.adc.raw |= DONE_INT[unit];
+        self.adc.in_frame += 1;
+        let last = self.adc.in_frame >= (self.adc.apb[0x6C / 4] & 0xFFFF).max(1);
+        if last {
+            self.adc.in_frame = 0;
+        }
+        let word = self.adc.data[unit] | (unit as u32) << unit_at;
+        self.gdma_give(mem, dma_peripheral::ADC, &word.to_le_bytes(), last);
     }
 
     /// Offset from 0x60008800.
