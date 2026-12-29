@@ -113,7 +113,7 @@ impl Ice40 {
         }
         for port in design.specials.iter().filter(|port| !KNOWN_CELLS.contains(&port.cell.kind)) {
             let block = format!("SB_{}", port.cell.kind);
-            board.report(Severity::Warning, Kind::Library, &[name, &block], || {
+            board.report(Severity::Info, Kind::Library, &[name, &block], || {
                 format!("the design in {name} uses the hard block {block}, which is not simulated: its outputs stay low")
             });
         }

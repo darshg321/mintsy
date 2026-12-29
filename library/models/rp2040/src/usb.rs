@@ -301,6 +301,10 @@ impl Usb {
     pub fn new() -> Self {
         Self { device: Device::new(), wire: Wire::new(), pulls: false, touched: false }
     }
+    /// The pull-up says that there is a device.
+    pub fn is_up(&self) -> bool {
+        self.pulls
+    }
     pub fn status(&self) -> serde_json::Value {
         serde_json::json!({ "attached": self.wire.is_attached(), "configured": self.wire.is_configured() })
     }

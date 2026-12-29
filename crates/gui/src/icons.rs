@@ -30,6 +30,8 @@ pub enum Icon {
     Shut,
     More,
     Computer,
+    /// As far as boardsim goes.
+    Limit,
 }
 
 pub fn draw(painter: &egui::Painter, field: Rect, icon: Icon, colour: Color32) {
@@ -109,6 +111,11 @@ pub fn draw(painter: &egui::Painter, field: Rect, icon: Icon, colour: Color32) {
         Icon::Good => {
             ring(8.0, 8.0, 5.6);
             line(&[(5.4, 8.2), (7.2, 10.0), (10.6, 6.2)]);
+        }
+        Icon::Limit => {
+            line(&[(3.0, 3.0), (3.0, 13.0)]);
+            line(&[(13.0, 3.0), (13.0, 13.0)]);
+            line(&[(6.0, 8.0), (10.0, 8.0)]);
         }
         Icon::Close => {
             line(&[(4.0, 4.0), (12.0, 12.0)]);

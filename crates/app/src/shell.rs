@@ -102,7 +102,7 @@ fn offers(typed: &str, before: &[String]) -> Vec<Offer> {
         return choices(arg);
     }
     let parsed = cli::arguments(command, given).unwrap_or_default();
-    let is_free = |arg: &&Arg| matches!(arg.kind, Kind::Texts | Kind::Table) || !parsed.contains_key(arg.name);
+    let is_free = |arg: &&Arg| matches!(arg.kind, Kind::Texts | Kind::Files | Kind::Table) || !parsed.contains_key(arg.name);
     if typed.starts_with('-') {
         let own = command.args.iter().filter(is_free).map(|arg| (format!("--{}", arg.name), arg.about));
         return own.chain(OPTIONS.map(|(word, about)| (word.to_owned(), about))).collect();

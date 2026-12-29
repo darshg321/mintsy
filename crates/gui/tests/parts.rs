@@ -6,6 +6,7 @@ use eframe::egui;
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable as _;
+use gui::stage::Thing;
 use serde_json::json;
 
 /// A regulator that nobody knows, and one of the library.
@@ -160,6 +161,11 @@ fn something_new_goes_into_any_connector() {
     assert!(bench.is_there("NEG 2  GND") && bench.is_there("What goes in: Supply"));
     // a module is wired by the names of its contacts, and what has no pin of its name waits for somebody to choose one
     bench.click_on("What goes in: Supply");
+    // the list is long, so one types what one looks for
+    bench.wait_for("OLED module with SSD1306");
+    bench.write("ssd1306 oled");
+    bench.pass(20);
+    assert!(!bench.is_there("Battery"), "only what is called that");
     bench.click_on("OLED module with SSD1306");
     bench.wait_for("VDD 3  +3V3");
     assert!(bench.is_there("GND 2  GND") && bench.is_there("SDA not connected") && !bench.is_there("Voltage"));
@@ -169,9 +175,59 @@ fn something_new_goes_into_any_connector() {
     bench.click_on("Plug it in");
     bench.wait("the supply", |app| app.board.as_ref().is_some_and(|board| board.part("SUPPLY-J2").is_some()));
     bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+
+    // what somebody has put there he can take away again, and then the connector is free
+    bench.app_mut().choose(Some(Thing::part("J2")));
+    bench.wait_for("Remove Supply");
+    bench.click_on("Remove Supply");
+    bench.wait("the connector to be free", |app| app.board.as_ref().is_some_and(|board| board.part("SUPPLY-J2").is_none()));
+    bench.wait_for("Plug something in");
+}
+
+/// Every sensor of the library can go anywhere, but what this connector is not made for comes last and says so.
+#[test]
+fn a_sensor_is_found_by_its_name() {
+    let mut bench = bench();
+    bench.app_mut().choose(Some(Thing::part("J2")));
+    bench.harness.step();
+    bench.click_on("Plug something in");
+    bench.wait_for("What goes in: Supply");
+    bench.click_on("What goes in: Supply");
+    bench.wait_for("Not made for this connector");
+    let place = |bench: &Bench, label: &str| bench.harness.get_by_label(label).rect().top();
+    assert!(place(&bench, "Supply") < place(&bench, "Not made for this connector"));
+    bench.write("sht4");
+    bench.pass(20);
+    assert!(!bench.is_there("Nothing here is called that"));
+    bench.write("xyz");
+    bench.pass(20);
+    assert!(bench.is_there("Nothing here is called that"));
+    (0..3).for_each(|_| bench.key(Modifiers::NONE, Key::Backspace));
+    bench.key(Modifiers::NONE, Key::Enter);
+    bench.wait_for("What goes in: SHT4");
 }
 
 /// The same project again, after a change in `KiCad`: the board is switched on as it is drawn now.
+/// The display of the demo board: its module lies as in the hand, and somebody can turn it all the same.
+#[test]
+fn the_picture_of_a_display_can_be_turned() {
+    let mut bench = Bench::empty(gui::shelf::Shelf::none());
+    bench.app_mut().look(concat!(env!("CARGO_MANIFEST_DIR"), "/../../boards/demo/board.toml"));
+    bench.wait("the board", |app| app.now.screens.contains_key("DS1"));
+    let size = |app: &gui::app::App| app.now.screens.get("DS1").map(|screen| (screen.width, screen.height));
+    assert_eq!((size(bench.app()), &bench.app().now.state("DS1")["turned"]), (Some((128, 64)), &serde_json::json!(0)));
+    bench.app_mut().choose(Some(Thing::part("DS1")));
+    bench.wait_for("Turn its picture");
+    bench.click_on("Turn its picture");
+    bench.wait("it to stand on its side", |app| size(app) == Some((64, 128)) && app.now.state("DS1")["turned"] == 90);
+    for _ in 0..3 {
+        let before = bench.app().now.state("DS1")["turned"].clone();
+        bench.click_on("Turn its picture");
+        bench.wait("the next quarter", |app| app.now.state("DS1")["turned"] != before);
+    }
+    assert_eq!(size(bench.app()), Some((128, 64)), "four quarters are none");
+}
+
 #[test]
 fn a_board_that_is_opened_again_is_read_again() {
     let mut bench = bench();

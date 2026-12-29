@@ -204,7 +204,8 @@ mod tests {
         assert_eq!(short_name("USB-C cable to a computer", 20), "USB-C cable");
         assert_eq!(short_name("SoloGood M10-180C compass", 20), "SoloGood M10-180C c…");
         let name = |is: &str, model: &str| {
-            let (kind, product) = plug_name(&Plug { name: "X1".into(), is: is.into(), model: model.into(), at: Vec::new() });
+            let (kind, product) =
+                plug_name(&Plug { name: "X1".into(), is: is.into(), model: model.into(), at: Vec::new(), is_removable: false });
             format!("{kind}|{product}")
         };
         assert_eq!(name("USB-C cable to a computer", "UsbHost"), "USB cable|");

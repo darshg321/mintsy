@@ -23,7 +23,11 @@ impl Fabric {
         let lacking = self.core.lacking.iter().enumerate().filter(|(_, since)| since.is_some()).map(|(net, _)| net as u32);
         let on_purpose: Vec<u32> = lacking.filter(|net| self.is_switched_off(*net, SWITCHES)).collect();
         self.core.look_at_supplies(&on_purpose);
+        self.core.hand.asking = true;
         self.look_for_heat();
+        self.core.hand.asking = false;
+        self.look_for_supply();
+        self.core.look_for_what_is_over();
     }
     /// A chip that works keeps this supply switched off. That is its business: boards give their sensors no power until the program wants
     /// them. A supply that is off because of how something is wired is another matter.
@@ -89,7 +93,7 @@ impl Core {
         self.depths = depth;
     }
     /// Nets that batteries, USB hosts and other plug-ins hold at a voltage.
-    fn sources(&self) -> Vec<u32> {
+    pub(crate) fn sources(&self) -> Vec<u32> {
         let outside = |part: PartId| self.part_info[part.0 as usize].external;
         let pins = self.pins.iter().zip(&self.solver.drives);
         let driven = pins.filter(|(pin, drive)| outside(pin.part) && drive.siemens >= 1.0 && drive.volts.abs() > 0.5);
@@ -135,7 +139,10 @@ impl Core {
             parts.dedup();
             let since = &mut self.lacking[net as usize];
             if parts.is_empty() || net_is_ground {
-                *since = None;
+                if since.take().is_some() {
+                    let name = self.net_name(net).to_owned();
+                    self.settled(Kind::Power, &[&name]);
+                }
                 continue;
             }
             if self.now - *since.get_or_insert(self.now) < PATIENCE {
@@ -174,8 +181,9 @@ impl Core {
                 story = story.shows(format!("{diode} lets nothing through"), format!("{volts:.2} V at its cathode, {cathode}"));
             }
             self.report(severity, Kind::Power, &[&name], || story);
-            if let Some(finding) = self.findings.iter_mut().rfind(|finding| finding.nets == [name.as_str()]) {
-                finding.parts = names;
+            if let Some(index) = self.index_of(Kind::Power, &[&name]) {
+                self.findings[index].parts = names;
+                self.watch(index);
             }
             self.find_causes();
         }
@@ -319,6 +327,7 @@ impl Core {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
+                && finding.is_open()
                 && !crate::needs::is_about(finding)
                 && (lost && is_plug(finding) && finding.severity == Severity::Error
                     || self.nets_of(finding).iter().any(|net| feeds.contains(net) && hurts(finding, *net))

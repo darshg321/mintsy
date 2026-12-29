@@ -213,7 +213,8 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     }
     if let Some(settings) = board.settings.get(name) {
         // plugs and buttons have a place of their own
-        let own: Vec<_> = settings.iter().filter(|setting| !["connected", "closed"].contains(&setting.key.as_str())).collect();
+        let own: Vec<_> =
+            settings.iter().filter(|setting| !["connected", "closed", "turned"].contains(&setting.key.as_str())).collect();
         if !own.is_empty() {
             rule(ui);
             for setting in own {
@@ -227,6 +228,9 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         let (field, _) = ui.allocate_exact_size(egui::vec2(wide, wide * 0.75), egui::Sense::hover());
         ui.painter().rect_filled(field, 4.0, crate::signs::SCREEN);
         app.stage.show_picture(ui, name, field);
+        if now.screens.contains_key(name) && link(ui, "Turn its picture").on_hover_text("By a quarter. It is kept").clicked() {
+            app.carry_out(crate::menus::turn_picture(now, name));
+        }
     }
     let reads =
         app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
@@ -378,6 +382,19 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
         .filter(|pin| pin.name != pin.number)
         .map(|pin| ui.painter().layout_no_wrap(pin.name.clone(), theme::text(), c.ink).size().x);
     let names = names.fold(0.0_f32, f32::max).min(0.24 * wide) + 36.0;
+    // voltages and currents take what they need, and never less again, or the columns would tremble: all else is for the nets
+    let width = |ui: &Ui, text: String| ui.painter().layout_no_wrap(text, theme::mono(), c.ink).size().x;
+    let level = |pin: &board::PinSpec| pin.net.as_ref().and_then(|net| board.net(net)).map(|net| volts(now.volts(net)));
+    let value = spec.pins.iter().filter_map(level).map(|text| width(ui, text)).fold(0.0, f32::max);
+    let current =
+        spec.pins.iter().filter_map(|pin| amps_of(&pin.number)).map(|amps| width(ui, self::amps(amps))).fold(0.0, f32::max);
+    let kept = ui.scope_id().with(("columns", name));
+    let [value, current] = ui.data_mut(|data| {
+        let widest: &mut [f32; 2] = data.get_temp_mut_or_default(kept);
+        *widest = [widest[0].max(value), widest[1].max(current)];
+        *widest
+    });
+    let (value, current) = (value + 10.0, if current > 0.0 { current + 10.0 } else { 0.0 });
     let loose: Vec<&str> = spec.pins.iter().filter(|pin| pin.net.is_none()).map(|pin| pin.number.as_str()).collect();
     for pin in spec.pins.iter().filter(|pin| pin.net.is_some() || Some(pin.number.as_str()) == pad) {
         let is_chosen = Some(pin.number.as_str()) == pad;
@@ -388,7 +405,6 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
         let column = |from: f32, to: f32| {
             egui::Rect::from_min_max(egui::pos2(field.left() + from, field.top()), egui::pos2(field.left() + to, field.bottom()))
         };
-        let (value, current) = (84.0, 80.0);
         let left = wide - value - current;
         let cell = |ui: &mut Ui, from: f32, to: f32, right: bool, add: &mut dyn FnMut(&mut Ui)| {
             let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };
@@ -468,6 +484,12 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
             let what = if plug.name == name { String::new() } else { format!(" {}", plug.is) };
             if ui.add(Button::new(format!("{}{what}", if is_in { "Pull out" } else { "Plug in" }))).clicked() {
                 app.hands.plug(&app.link, &plug.name, !is_in);
+            }
+            if plug.is_removable {
+                let remove = Button::new(dim(ui, format!("Remove{what}")));
+                if ui.add(remove).on_hover_text("Takes it off the board for good. The board starts again without it").clicked() {
+                    app.carry_out(crate::menus::remove(&plug.name));
+                }
             }
         }
         if is_free && connect != crate::connect::ELSE && ui.add(Button::new(connect)).on_hover_text(modules).clicked() {

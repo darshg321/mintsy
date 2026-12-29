@@ -2,7 +2,7 @@
 use crate::commands::{Answer, Command, Does, Wait, find};
 use crate::config::Usual;
 use crate::serial::Terminal;
-use crate::{Args, World};
+use crate::{Args, World, mounted};
 use board::{BoardSpec, Ns, Screen};
 use host::time::{Duration, Instant};
 use serde::{Deserialize, Serialize};
@@ -113,10 +113,27 @@ pub struct Drawn {
     pub variant: Option<String>,
 }
 
+/// A board as it is now, for whoever looks at it: one of this program, or one that another program tells about (`wire::follow`).
 #[derive(Default)]
-struct Shared {
+pub struct Watch {
     live: Mutex<Arc<Live>>,
     changed: Condvar,
+}
+impl Watch {
+    pub fn live(&self) -> Arc<Live> {
+        lock(&self.live).clone()
+    }
+    /// Waits for something newer than `sequence`, or returns `None` after `timeout`.
+    pub fn next(&self, sequence: u64, timeout: Duration) -> Option<Arc<Live>> {
+        let guard = lock(&self.live);
+        let waited = self.changed.wait_timeout_while(guard, timeout, |live| live.sequence <= sequence);
+        let (guard, result) = waited.unwrap_or_else(PoisonError::into_inner);
+        (!result.timed_out()).then(|| guard.clone())
+    }
+    pub(crate) fn publish(&self, live: Arc<Live>) {
+        *lock(&self.live) = live;
+        self.changed.notify_all();
+    }
 }
 
 /// A thread that panicked while holding the lock leaves a complete value behind: it is replaced in one step.
@@ -128,7 +145,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 #[derive(Clone)]
 pub struct Session {
     orders: Sender<Order>,
-    shared: Arc<Shared>,
+    shared: Arc<Watch>,
     /// Its board is on this thread and needs `turn`.
     here: bool,
 }
@@ -140,7 +157,7 @@ impl Session {
             return Self::start_here(build, running);
         }
         let (orders, inbox) = mpsc::channel();
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Watch::default());
         let (ready, built) = mpsc::channel();
         let own = shared.clone();
         let thread = std::thread::Builder::new().name("board".into());
@@ -160,7 +177,7 @@ impl Session {
     /// The same without a thread for the board.
     fn start_here(build: impl FnOnce() -> Result<World, String>, running: bool) -> Result<Self, String> {
         let (orders, inbox) = mpsc::channel();
-        let shared = Arc::new(Shared::default());
+        let shared = Arc::new(Watch::default());
         let mut runner = Runner::new(build()?, running, shared.clone());
         runner.publish();
         HERE.with_borrow_mut(|boards| boards.push((runner, inbox)));
@@ -205,14 +222,11 @@ impl Session {
         drop(self.shared.changed.wait_timeout_while(guard, most, |live| !live.ended));
     }
     pub fn live(&self) -> Arc<Live> {
-        lock(&self.shared.live).clone()
+        self.shared.live()
     }
-    /// Waits for something newer than `sequence`, or returns `None` after `timeout`.
-    pub fn next(&self, sequence: u64, timeout: Duration) -> Option<Arc<Live>> {
-        let guard = lock(&self.shared.live);
-        let waited = self.shared.changed.wait_timeout_while(guard, timeout, |live| live.sequence <= sequence);
-        let (guard, result) = waited.unwrap_or_else(PoisonError::into_inner);
-        (!result.timed_out()).then(|| guard.clone())
+    /// For whoever only looks.
+    pub fn watch(&self) -> Arc<Watch> {
+        self.shared.clone()
     }
 
     pub fn attach(&self, client: u64, port: usize, output: Sender<Vec<u8>>) -> Result<(), String> {
@@ -243,7 +257,7 @@ pub fn on_board(session: &Session, name: &str, given: Map<String, Value>) -> Res
 
 struct Runner {
     world: World,
-    shared: Arc<Shared>,
+    shared: Arc<Watch>,
     running: bool,
     pace: Pace,
     waiting: Vec<(Wait, Reply)>,
@@ -275,7 +289,7 @@ fn aside(work: impl FnOnce() -> Result<Value, String> + Send + 'static, reply: R
 }
 
 impl Runner {
-    fn new(world: World, running: bool, shared: Arc<Shared>) -> Self {
+    fn new(world: World, running: bool, shared: Arc<Watch>) -> Self {
         Self {
             world,
             shared,
@@ -490,13 +504,15 @@ impl Runner {
         let mut describe = world.machine.board().describe();
         describe["findings"] = json!(world.findings());
         for part in &world.loaded.spec.parts {
+            let degrees = world.turned(&part.reference);
             let Some(screen) = world.machine.board().screen(&part.reference) else { continue };
-            if self.screens.get(&part.reference).is_none_or(|old| old.version != screen.version) {
-                self.screens.insert(part.reference.clone(), Arc::new(screen.clone()));
+            if self.screens.get(&part.reference).is_none_or(|old| old.version != mounted::version(screen, degrees)) {
+                self.screens.insert(part.reference.clone(), Arc::new(mounted::turn(screen, degrees)));
             }
+            describe["parts"][&part.reference]["state"]["turned"] = json!(degrees);
         }
         let live = Live {
-            sequence: lock(&self.shared.live).sequence + 1,
+            sequence: self.shared.live().sequence + 1,
             generation: self.generation,
             now: world.now(),
             running: self.running,
@@ -515,8 +531,7 @@ impl Runner {
             in_computer: world.is_in_this_computer(),
             unsaved: world.keeper.as_ref().and_then(crate::keeper::Keeper::trouble),
         };
-        *lock(&self.shared.live) = Arc::new(live);
-        self.shared.changed.notify_all();
+        self.shared.publish(Arc::new(live));
         // only now, so that whoever asked sees the result in what they look at next
         for (reply, result) in self.answers.drain(..) {
             let _ = reply.send(result);

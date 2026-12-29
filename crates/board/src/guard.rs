@@ -1,6 +1,6 @@
 //! Keeps a bug in one model from taking the program with it. A panic is caught here, inside the module, because only the
 //! copy of std that raised it can catch it. The part is dead from then on, and the board goes on.
-use crate::media::{I2sFrame, I2sPins, Screen, Sound};
+use crate::media::{I2sFrame, I2sPins, Mount, Screen, Sound};
 use crate::part::{Ctx, I2cTarget, I2sTarget, Lanes, Part, PdmTarget, SpiTarget};
 use crate::{
     Clock, Kind, Level, NewPart, Ns, PartSpec, PinId, SerialByte, SerialPort, Setting, Severity, Stream, UsbDevice, UsbFunction,
@@ -178,6 +178,9 @@ impl Part for Guard {
     }
     fn screen(&mut self) -> Option<&Screen> {
         if self.works() { self.inner.get_mut().screen() } else { None }
+    }
+    fn mount(&self) -> Option<Mount> {
+        if self.works() { self.inner.borrow().mount() } else { None }
     }
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
         if self.works() { self.inner.get_mut().contents() } else { None }

@@ -3,8 +3,8 @@ use crate::paths::{Carries, Join};
 use crate::solver::{Edge, NONE};
 use crate::state::{Command, Core, Rail};
 use crate::{
-    Clock, I2sFrame, I2sPins, Kind, Level, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound, Story,
-    Stream, UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
+    Clock, I2sFrame, I2sPins, Kind, Level, Mount, Ns, PartId, PinId, Screen, SerialByte, SerialPort, Setting, Severity, Sound,
+    Story, Stream, UsbDevice, UsbFunction, UsbPacket, UsbReply, VideoSignal, Wave,
 };
 use serde_json::{Map, Value};
 use std::rc::Rc;
@@ -91,6 +91,10 @@ pub trait Part {
     fn on_usb_reply(&mut self, _ctx: &mut Ctx, _took: Ns, _reply: UsbReply) {}
     /// The picture on a display or monitor.
     fn screen(&mut self) -> Option<&Screen> {
+        None
+    }
+    /// How the display lies on its module. `None` if it is not one that everybody knows.
+    fn mount(&self) -> Option<Mount> {
         None
     }
     /// The sound a speaker made since the last call, or the picture of what a recorder got.

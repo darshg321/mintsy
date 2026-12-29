@@ -80,6 +80,8 @@ struct Poll {
     addresses: [u32; 2],
     since: Ticks,
     reads: u32,
+    /// The register that this has been said about.
+    told: Option<u32>,
 }
 
 /// So many reads in a row over so long a time are a loop that waits for something. Drivers that do give up are quicker.
@@ -228,7 +230,7 @@ impl Soc {
             otg: UsbOtg::new(),
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
-            poll: Poll { addresses: [0; 2], since: 0, reads: 0 },
+            poll: Poll { addresses: [0; 2], since: 0, reads: 0, told: None },
             dead: [0; BLOCKS.div_ceil(64)],
             ignored: [0; BLOCKS],
             board_event: None,
@@ -446,9 +448,8 @@ impl Soc {
     #[cold]
     pub fn report_feature(&mut self, unit: Unit, what: &str) {
         let (chip, name) = (self.name.clone(), unit.name());
-        self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &name, what], || {
-            format!("{name} of {chip}: not simulated: {what}")
-        });
+        self.fabric
+            .report(Severity::Info, Kind::Library, &[&chip, &name, what], || format!("{name} of {chip}: not simulated: {what}"));
     }
 
     #[cold]
@@ -457,18 +458,23 @@ impl Soc {
         // what the ROM does while it waits for a download is not the firmware's doing
         if self.flash_boot && self.first_report(block) {
             let (chip, place) = (self.name.clone(), self.unit(address).describe(address));
-            self.fabric.report(Severity::Warning, Kind::Library, &[&chip, &place], || {
+            self.fabric.report(Severity::Info, Kind::Library, &[&chip, &place], || {
                 format!("the firmware of {chip} uses {place}, which is not simulated: nothing comes out of it")
             });
         }
     }
 
     /// The firmware reads a register behind which there is nothing. If it waits for that to change, it hangs, and nobody could
-    /// tell why.
+    /// tell why. That is a limit of the simulation and says nothing about the board.
     pub fn note_poll(&mut self, address: u32) {
         let poll = &mut self.poll;
         if !poll.addresses.contains(&address) {
-            *poll = Poll { addresses: [address, poll.addresses[0]], since: self.now, reads: 0 };
+            let told = poll.told;
+            *poll = Poll { addresses: [address, poll.addresses[0]], since: self.now, reads: 0, told: None };
+            if let Some(register) = told {
+                let (chip, register) = (self.name.clone(), format!("0x{register:08X}"));
+                self.fabric.settled(Kind::Library, &[&chip, &register]);
+            }
             return;
         }
         poll.reads = poll.reads.saturating_add(1);
@@ -476,12 +482,14 @@ impl Soc {
             poll.since = self.now; // not at every read from now on
             let (chip, place) = (self.name.clone(), self.unit(address).describe(address));
             let register = format!("0x{address:08X}");
-            self.fabric.report(Severity::Error, Kind::Program, &[&chip, &register], || {
+            // Whether it needs the answer is not known: many ask with a limit, and go on without one.
+            self.fabric.report(Severity::Info, Kind::Library, &[&chip, &register], || {
                 Story::new(format!(
-                    "the firmware of {chip} waits for {place}, which is not simulated: this part of it does not go on"
+                    "the firmware of {chip} asks {place} again and again. That is not simulated, so it gets no answer"
                 ))
                 .shows("register", &register)
             });
+            self.poll.told = Some(address);
         }
     }
 

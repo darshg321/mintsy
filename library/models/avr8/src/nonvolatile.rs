@@ -222,6 +222,10 @@ impl Soc {
                     } else {
                         old.iter().zip(&self.nonvolatile.buffer).map(|(old, new)| old & new.unwrap_or(0xFFFF)).collect()
                     };
+                    if has_boot && new != old {
+                        // the boot loader does this for a computer; the next start is that of another program
+                        self.fabric.loads(self.part, true);
+                    }
                     flash.set(start / 2, &new);
                     self.nonvolatile.changed = true;
                     self.nonvolatile.pages += u32::from(control & PGWRT != 0);

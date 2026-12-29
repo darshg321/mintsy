@@ -1,11 +1,14 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
+use crate::compared::{Deed, Running, Story};
 use crate::config::Usual;
+use crate::contents::Contents;
 use crate::guest::Program;
 use crate::keeper::{Keeper, Memories};
+use crate::mounted;
 use crate::plugged::Wish;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Kind, Ns, PartSpec, PinId, SettingKind, Severity};
+use board::{Fabric, Finding, Kind, Ns, PartSpec, PinId, Screen, Setting, SettingKind, Severity};
 use host::time::{Duration, Instant};
 use kicad::{Changes, Harness, Loaded, Source, State, load_with};
 use machine::Machine;
@@ -66,6 +69,8 @@ pub struct World {
     pub real_time: bool,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
+    /// Displays whose pictures do not stand upright on the board, by degrees (`mounted`).
+    lies: BTreeMap<String, u16>,
     /// Plugs that the user put in or pulled out.
     pub plugged: BTreeMap<String, bool>,
     /// What is due at a time: supplies come back.
@@ -74,8 +79,14 @@ pub struct World {
     next_probe: u64,
     /// How each processor got its program at last, also when it has none now.
     pub ways: Vec<board::Program>,
+    /// Processors whose program another program on this computer has written since, or erased, and when.
+    pub written: BTreeMap<String, String>,
+    pub(crate) contents: Contents,
     /// What a hand has done to buttons before the board was that far, in order.
     moves: Vec<(Ns, String, bool)>,
+    /// What was done to it since it is on.
+    pub(crate) story: Story,
+    pub(crate) comparing: Option<Running>,
     /// Which button was down, from and to.
     presses: Vec<(String, Ns, Ns)>,
     /// Something that supplies the board was in at some time since it was switched on.
@@ -95,6 +106,8 @@ pub struct World {
 
 /// The setting of buttons and switches whether they do.
 const BOUNCE: &str = "bounce";
+/// The setting of displays by how many degrees their picture is turned, clockwise.
+const TURNED: Setting = Setting::number("turned", "Picture turned by", [0.0, 270.0], 90.0, "°");
 
 impl World {
     pub fn new(plan: Plan) -> Result<Self, String> {
@@ -134,9 +147,16 @@ impl World {
         Ok(world)
     }
 
+    /// One more board that lives through the same.
+    pub(crate) fn replay(plan: Plan, state: State, memories: &Memories) -> Result<Self, String> {
+        Self::start(plan, state, memories, true)
+    }
+
     fn start(mut plan: Plan, state: State, memories: &Memories, loads: bool) -> Result<Self, String> {
+        let began = state.clone();
         plan.changes.faults.splice(0..0, state.faults);
-        let Built { loaded, ways, machine, computer } = build(&mut plan, memories, loads)?;
+        let kept: Vec<String> = memories.0.keys().cloned().collect();
+        let Built { loaded, ways, machine, computer, lies } = build(&mut plan, memories, loads)?;
         let mut world = Self {
             plan,
             ways,
@@ -154,9 +174,14 @@ impl World {
             program: None,
             real_time: false,
             settings: BTreeMap::new(),
+            lies,
             plugged: state.plugged,
+            written: state.written,
+            contents: Contents::default(),
             due: Vec::new(),
             moves: Vec::new(),
+            story: Story { began, deeds: Vec::new() },
+            comparing: None,
             probes: BTreeMap::new(),
             next_probe: 0,
             presses: Vec::new(),
@@ -168,6 +193,10 @@ impl World {
             usual: Usual::default(),
             keeper: None,
         };
+        if kept.is_empty() {
+            world.written.clear(); // the memories start from the files again
+        }
+        world.note_contents(&kept);
         for (part, own) in state.settings {
             for (key, value) in own {
                 world.set(&part, &key, value).map_err(|error| format!("the board file sets {key} of {part}: {error}"))?;
@@ -176,6 +205,7 @@ impl World {
         for (part, plugged) in world.plugged.clone() {
             world.plug(&part, plugged).map_err(|error| format!("the board file has {part} plugged in or not: {error}"))?;
         }
+        world.story.deeds.clear(); // they are in the state
         Ok(world)
     }
 
@@ -226,12 +256,13 @@ impl World {
     }
     /// `filled`: parts whose memory starts anew.
     fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
+        let given: Vec<String> = plan.changes.programs.iter().map(|program| program.processor.clone()).collect();
         let mut memories = Memories(self.keeper.as_ref().map_or_default(|keeper| keeper.project.memories()));
         memories.0.retain(|part, _| !filled.contains(part));
         if let Some(keeper) = &mut self.keeper {
             keeper.refresh_parts();
         }
-        let Built { mut loaded, ways, machine, computer } = build(&mut plan, &memories, true)?;
+        let Built { mut loaded, ways, machine, computer, lies } = build(&mut plan, &memories, true)?;
         if let Some(keeper) = &mut self.keeper {
             for part in filled {
                 keeper.forget(part)?;
@@ -243,7 +274,11 @@ impl World {
             loaded.notes.append(&mut keeper.notes);
         }
         self.end_program("the board was switched on again from the start");
-        (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
+        (self.plan, self.loaded, self.ways, self.machine, self.computer, self.lies) =
+            (plan, loaded, ways, machine, computer, lies);
+        let kept: Vec<String> = memories.0.keys().cloned().collect();
+        self.written.retain(|part, _| !kept.is_empty() && !filled.contains(part) && !given.contains(part));
+        self.note_contents(&kept);
         self.last_use = 0;
         self.cables = None;
         self.join(); // the devices of the new board
@@ -251,6 +286,8 @@ impl World {
         self.moves.clear();
         self.probes.clear();
         self.presses.clear();
+        self.comparing = None;
+        self.story = Story { began: self.state(), deeds: Vec::new() };
         self.terminals.restart();
         (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
@@ -282,6 +319,11 @@ impl World {
             let name = name.strip_prefix(&format!("{}-", way.processor)).filter(|_| self.keeper.is_some()).unwrap_or(&name);
             if let Some(chip) = status.get_mut(&way.processor).filter(|chip| chip["firmware"].is_string()) {
                 chip["firmware"] = name.into();
+            }
+        }
+        for processor in self.written.keys() {
+            if let (Some(chip), Some(how)) = (status.get_mut(processor), self.written_by_another(processor)) {
+                chip["firmware"] = if self.has_program_in(processor) { how.into() } else { Value::Null };
             }
         }
         status
@@ -322,12 +364,13 @@ impl World {
         let (due, later) = std::mem::take(&mut self.due).into_iter().partition(|(at, ..)| *at <= now);
         self.due = later;
         for (_, part, key, value) in due {
-            let _ = self.machine.board().set(&part, &key, &value);
+            let _ = self.do_set(&part, &key, &value);
         }
         while self.moves.first().is_some_and(|(at, ..)| *at <= now) {
             let (_, part, down) = self.moves.remove(0);
             let _ = self.push(&part, down);
         }
+        self.look_at_programs();
         self.collect();
         if !self.probes.is_empty() {
             let events = self.machine.board().take_trace();
@@ -364,7 +407,7 @@ impl World {
 
     /// Closes or opens a push button.
     pub fn push(&mut self, part: &str, down: bool) -> Result<(), String> {
-        self.machine.board().set(part, "closed", &json!(down))?;
+        self.do_set(part, "closed", &json!(down))?;
         let now = self.now();
         if down {
             self.presses.push((part.to_owned(), now, Ns::MAX));
@@ -399,10 +442,16 @@ impl World {
         if let ("connected", Some(plugged), true) = (key, value.as_bool(), self.is_plug(part)) {
             return self.plug(part, plugged);
         }
+        if key == TURNED.key && self.machine.board().screen(part).is_some() {
+            let degrees = value.as_f64().filter(|degrees| degrees % 90.0 == 0.0).map(|degrees| degrees.rem_euclid(360.0) as u16);
+            let degrees = degrees.ok_or("a picture is turned by 0, 90, 180 or 270 degrees, clockwise")?;
+            self.settings.insert((part.to_owned(), key.to_owned()), json!(degrees));
+            return Ok(());
+        }
         // a text that was typed is something that happened, not a state
         let known = self.machine.board().settings(part);
         let happens = known.iter().any(|setting| setting.key == key && matches!(setting.kind, SettingKind::Text));
-        self.machine.board().set(part, key, &value)?;
+        self.do_set(part, key, &value)?;
         if !happens {
             self.settings.insert((part.to_owned(), key.to_owned()), value);
         }
@@ -418,13 +467,34 @@ impl World {
     }
     /// Puts a plug in or pulls it out, and remembers it.
     pub fn plug(&mut self, part: &str, into: bool) -> Result<(), String> {
-        self.machine.board().plug(part, into)?;
+        self.do_plug(part, into)?;
         self.plugged.insert(part.to_owned(), into);
         Ok(())
     }
     /// What a part says about itself.
     pub fn state_of(&mut self, part: &str) -> Value {
-        self.machine.board().state(part)
+        let mut state = self.machine.board().state(part);
+        if state.is_object() && self.machine.board().screen(part).is_some() {
+            state[TURNED.key] = json!(self.turned(part));
+        }
+        state
+    }
+    /// What can be changed about a part.
+    pub fn settings_of(&mut self, part: &str) -> Vec<Setting> {
+        let board = self.machine.board();
+        let mut all = board.settings(part);
+        all.extend(board.screen(part).map(|_| TURNED));
+        all
+    }
+    /// By how many degrees the picture of a display is turned, clockwise: as somebody has said, or as its module lies on the board.
+    pub fn turned(&self, part: &str) -> u16 {
+        let said = self.settings.get(&(part.to_owned(), TURNED.key.to_owned())).and_then(Value::as_u64);
+        said.map_or_else(|| self.lies.get(part).copied().unwrap_or(0), |degrees| degrees as u16)
+    }
+    /// What a display shows, as somebody sees it who looks at the board.
+    pub fn screen(&mut self, part: &str) -> Option<Screen> {
+        let degrees = self.turned(part);
+        self.machine.board().screen(part).map(|screen| mounted::turn(screen, degrees))
     }
     /// The USB devices that a computer sees now, in words.
     pub fn usb_devices(&self) -> Vec<String> {
@@ -454,8 +524,19 @@ impl World {
     pub fn power(&mut self, on: bool) -> Result<(), String> {
         for part in self.supplies() {
             let connected = on && self.is_wanted(&part);
-            self.machine.board().plug(&part, connected)?;
+            self.do_plug(&part, connected)?;
         }
+        Ok(())
+    }
+    /// At the board itself, and remembered with its time.
+    pub(crate) fn do_set(&mut self, part: &str, key: &str, value: &Value) -> Result<(), String> {
+        self.machine.board().set(part, key, value)?;
+        self.story.add(self.machine.now(), Deed::Set(part.to_owned(), key.to_owned(), value.clone()));
+        Ok(())
+    }
+    pub(crate) fn do_plug(&mut self, part: &str, into: bool) -> Result<(), String> {
+        self.machine.board().plug(part, into)?;
+        self.story.add(self.machine.now(), Deed::Plug(part.to_owned(), into));
         Ok(())
     }
     /// Off, and on again when it has been off for long enough. Returns when that is.
@@ -547,13 +628,19 @@ impl World {
             }
         }
         blame_the_library(&mut all);
-        sorted(&all)
+        let net_of = |pin: &str| {
+            let (part, rest) = pin.split_once(" pin ")?;
+            let number = rest.split(' ').next()?;
+            let part = self.loaded.spec.parts.iter().find(|own| own.reference == part)?;
+            part.pins.iter().find(|own| own.number == number)?.net.clone()
+        };
+        sorted(&crate::alike::together(&all, net_of))
     }
     pub fn has_supply(&mut self) -> bool {
         self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
     }
     pub fn count(&mut self, severity: Severity) -> usize {
-        self.findings().iter().filter(|finding| finding.severity == severity).count()
+        self.findings().iter().filter(|finding| finding.is_open() && finding.severity == severity).count()
     }
     pub fn ports(&self) -> Vec<Terminal> {
         self.terminals.all()
@@ -588,10 +675,10 @@ fn blame_missing_supply(all: &mut Vec<Finding>, plugs: &[String]) {
     all.push(Finding::new(Severity::Error, Kind::Power, &[], &[], message));
 }
 
-/// Worst first. What a finding is caused by is its place in the list, so that moves along.
+/// What is so now, worst first, then what is over. What a finding is caused by is its place in the list, so that moves along.
 fn sorted(all: &[Finding]) -> Vec<Finding> {
     let mut order: Vec<usize> = (0..all.len()).collect();
-    order.sort_by_key(|at| std::cmp::Reverse(all[*at].severity));
+    order.sort_by_key(|at| (!all[*at].is_open(), std::cmp::Reverse(all[*at].severity)));
     let place = |old: usize| order.iter().position(|at| *at == old);
     order.iter().map(|at| Finding { cause: all[*at].cause.and_then(place), ..all[*at].clone() }).collect()
 }
@@ -601,6 +688,7 @@ struct Built {
     ways: Vec<board::Program>,
     machine: Machine,
     computer: Computer,
+    lies: BTreeMap<String, u16>,
 }
 
 fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
@@ -626,7 +714,11 @@ fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, Str
         usb::load_programs(&mut machine);
     }
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
-    Ok(Built { loaded, ways, machine, computer })
+    let mounts = machine.board().mounts();
+    // the drawing is only read for boards with a display
+    let drawing = (!mounts.is_empty()).then(|| kicad::draw(&loaded.pcb).ok()).flatten();
+    let lies = drawing.map_or_default(|drawing| mounted::turned(&loaded.spec, &mounts, &loaded.sits_at, &drawing));
+    Ok(Built { loaded, ways, machine, computer, lies })
 }
 
 #[cfg(test)]

@@ -1,11 +1,13 @@
 //! Running boards are found through sockets in a folder of the user, one per board. Over a socket goes one JSON object per
-//! line: `{"command": "measure", "arguments": {"at": "+3V3"}}`, answered by `{"result": ...}` or `{"error": "..."}`.
-use crate::session::{Session, on_board};
+//! line: `{"command": "measure", "arguments": {"at": "+3V3"}}`, answered by `{"result": ...}` or `{"error": "..."}`. After
+//! `{"command": "follow"}` the connection only carries the board as it changes: a `Parcel` after its length, again and again.
+use crate::parcel::{Listener, Parcel, Teller};
+use crate::session::{Live, Session, Watch, on_board};
 use host::time::{Duration, Instant};
 use project::Known;
 pub use project::plain;
 use serde_json::{Map, Value, json};
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -167,7 +169,11 @@ fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &Atom
     for line in BufReader::new(stream).lines() {
         let line = line?;
         used.store(started.elapsed().as_secs(), Ordering::Relaxed);
-        let result = serde_json::from_str::<Value>(&line).map_err(|error| format!("not JSON: {error}")).and_then(|request| {
+        let request = serde_json::from_str::<Value>(&line);
+        if request.as_ref().is_ok_and(|request| request["command"] == "follow") {
+            return tell(output, &session.watch(), used, started);
+        }
+        let result = request.map_err(|error| format!("not JSON: {error}")).and_then(|request| {
             let name = request["command"].as_str().ok_or("no command")?;
             let given = request["arguments"].as_object().cloned().unwrap_or_default();
             if name == "sessions" {
@@ -183,6 +189,83 @@ fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &Atom
         used.store(started.elapsed().as_secs(), Ordering::Relaxed);
     }
     Ok(())
+}
+
+/// Nobody waits longer for a sign of life. It also shows whether there is still somebody who looks.
+const SIGN: Duration = Duration::from_secs(1);
+
+/// Tells how the board is until it ends, or until nobody listens any more. Nothing new is an empty message.
+fn tell(mut output: UnixStream, watch: &Watch, used: &AtomicU64, started: Instant) -> std::io::Result<()> {
+    let mut teller = Teller::default();
+    let mut news = Some(watch.live());
+    let mut last = 0;
+    loop {
+        let bytes = news.as_ref().map_or_default(|live| teller.tell(live).pack());
+        output.write_all(&(bytes.len() as u32).to_le_bytes())?;
+        output.write_all(&bytes)?;
+        used.store(started.elapsed().as_secs(), Ordering::Relaxed);
+        if let Some(live) = news {
+            last = live.sequence;
+            if live.ended {
+                return Ok(());
+            }
+        }
+        news = watch.next(last, SIGN);
+    }
+}
+
+/// No board is larger than this. A program that does not know `follow` answers with words, which read as a length are more.
+const LARGEST: usize = 1 << 29;
+
+/// The next message about a board. `None` when nothing is new.
+fn hear(input: &mut UnixStream, listener: &mut Listener) -> Result<Option<Arc<Live>>, String> {
+    const GONE: &str = "the running board has gone";
+    let mut length = [0; 4];
+    input.read_exact(&mut length).map_err(|_| GONE.to_owned())?;
+    let length = u32::from_le_bytes(length) as usize;
+    if length > LARGEST {
+        return Err("the program that runs this board is of another version: start it again".into());
+    }
+    let mut bytes = vec![0; length];
+    input.read_exact(&mut bytes).map_err(|_| GONE.to_owned())?;
+    if bytes.is_empty() { Ok(None) } else { listener.hear(Parcel::unpack(&bytes)?).map(Some) }
+}
+
+/// Looks at a board that another program runs. What becomes of it arrives by itself, until it ends there or nobody has the
+/// `Watch` any more.
+pub fn follow(name: &str) -> Result<Arc<Watch>, String> {
+    let remote = Remote::connect(name)?;
+    let lost = |error: std::io::Error| format!("{name}: {error}");
+    let connection = remote.connection.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut input = connection.get_ref().try_clone().map_err(lost)?;
+    drop(connection);
+    input.set_read_timeout(Some(DOUBT)).map_err(lost)?;
+    writeln!(input, "{}", json!({ "command": "follow" })).map_err(lost)?;
+    let mut listener = Listener::default();
+    let watch = Arc::new(Watch::default());
+    let mut last = hear(&mut input, &mut listener)?.unwrap_or_default();
+    watch.publish(last.clone());
+    let told = Arc::downgrade(&watch);
+    let listens = std::thread::Builder::new().name("follow".into()).spawn(move || {
+        while !last.ended {
+            let news = hear(&mut input, &mut listener);
+            let Some(watch) = told.upgrade() else { return };
+            match news {
+                Ok(None) => {}
+                Ok(Some(live)) => {
+                    last = live;
+                    watch.publish(last.clone());
+                }
+                // its program has died, or hangs
+                Err(_) => {
+                    let gone = Live { ended: true, running: false, sequence: last.sequence + 1, ..Live::clone(&last) };
+                    return watch.publish(Arc::new(gone));
+                }
+            }
+        }
+    });
+    listens.map_err(lost)?;
+    Ok(watch)
 }
 
 /// A board that another program runs.
@@ -273,6 +356,23 @@ mod tests {
         assert_eq!(running(), ["same"], "the new one can be reached");
         new.close();
         assert!(std::fs::read_dir(folder().unwrap()).unwrap().next().is_none(), "nothing stays");
+        std::fs::remove_dir_all(folder().unwrap()).unwrap();
+    }
+
+    /// Boards go on for hours, and the app may have been installed anew meanwhile.
+    #[test]
+    fn a_program_that_cannot_be_followed_says_so() {
+        let listener = UnixListener::bind(folder().unwrap().join("old.sock")).unwrap();
+        let answers = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
+            writeln!(stream, "{}", json!({ "error": "no command follow" })).unwrap();
+            line
+        });
+        let error = follow("old").err().unwrap();
+        assert!(error.contains("is of another version"), "{error}");
+        assert!(answers.join().unwrap().contains("follow"));
         std::fs::remove_dir_all(folder().unwrap()).unwrap();
     }
 

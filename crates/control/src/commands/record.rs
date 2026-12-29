@@ -99,7 +99,7 @@ pub fn screen(world: &mut World, args: &Args) -> Result {
     let mut all: Vec<String> = world.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
     all.retain(|part| world.board().screen(part).is_some());
     let part = only("screen", args.text("part"), &all)?;
-    let screen = world.board().screen(&part).ok_or(GONE)?;
+    let screen = world.screen(&part).ok_or(GONE)?;
     let mut result = json!({ "part": part, "width": screen.width, "height": screen.height });
     if screen.rgb.is_empty() {
         result["note"] = json!("it shows nothing: no picture has arrived yet");

@@ -70,7 +70,7 @@ pub(crate) struct Unrest {
     pub until: Option<Ns>,
     rest: Ns,
     /// Nets that a finding tells of.
-    told: Vec<u32>,
+    pub told: Vec<u32>,
     window: Ns,
     timers: u32,
     racers: Vec<Racer>,

@@ -361,7 +361,7 @@ impl Soc {
     pub(crate) fn report_feature(&mut self, unit: Unit, what: &str) {
         let (mcu, name) = (self.mcu_name.clone(), self.chip.name(unit).to_owned());
         self.fabric
-            .report(Severity::Warning, Kind::Library, &[&mcu, &name, what], || format!("{name} of {mcu}: not simulated: {what}"));
+            .report(Severity::Info, Kind::Library, &[&mcu, &name, what], || format!("{name} of {mcu}: not simulated: {what}"));
     }
 
     #[cold]

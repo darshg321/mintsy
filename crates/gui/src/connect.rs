@@ -7,7 +7,7 @@ use crate::theme;
 use crate::tools::feed;
 use crate::widgets::{caption, dim};
 use eframe::egui;
-use egui::{Button, ComboBox, DragValue, Label, RichText, Ui};
+use egui::{Button, ComboBox, DragValue, Label, PopupCloseBehavior, RichText, TextEdit, Ui};
 use serde_json::{Map, Value, json};
 
 const NAMES: f32 = 84.0;
@@ -23,6 +23,8 @@ pub struct Connect {
     volts: f64,
     amps: Option<f64>,
     failed: Option<String>,
+    /// What is looked for in the list of things.
+    search: String,
 }
 
 /// Whether something can be plugged in there by hand.
@@ -44,8 +46,17 @@ pub const ELSE: &str = "Plug something else in";
 impl Connect {
     pub fn new(link: &Link, at: &str) -> Self {
         // what most connectors without a plug of their own are for
-        let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Supply" })));
-        Self { at: at.to_owned(), asked, reads: Value::Null, wires: Vec::new(), volts: 5.0, amps: None, failed: None }
+        let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Supply", "full": true })));
+        Self {
+            at: at.to_owned(),
+            asked,
+            reads: Value::Null,
+            wires: Vec::new(),
+            volts: 5.0,
+            amps: None,
+            failed: None,
+            search: String::new(),
+        }
     }
     fn catch_up(&mut self, board: &Board) {
         let Some(answer) = self.asked.as_ref().and_then(Asked::take) else { return };
@@ -69,6 +80,44 @@ impl Connect {
     }
 }
 
+/// The things that can be plugged in, those first that this connector is made for. As many as fit what is typed: the library knows more
+/// than anybody wants to read. Returns the chosen one.
+fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: &str) -> Option<String> {
+    let field = ui.add(TextEdit::singleline(search).hint_text("Search").desired_width(f32::INFINITY));
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search what goes in"));
+    // before it gets the keyboard back
+    let goes = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    if ui.memory(|memory| memory.focused().is_none()) {
+        field.request_focus();
+    }
+    let text = |thing: &Value, key: &str| thing[key].as_str().unwrap_or_default().to_owned();
+    let is_found = |thing: &&Value| {
+        let words = ["is", "model"].map(|key| text(thing, key)).join(" ").to_lowercase();
+        search.to_lowercase().split_whitespace().all(|word| words.contains(word))
+    };
+    let [fits, others] = [fits, others].map(|things| things.iter().filter(is_found).collect::<Vec<_>>());
+    if fits.is_empty() && others.is_empty() {
+        let says = dim(ui, "Nothing here is called that");
+        ui.label(says);
+    }
+    let mut wanted = fits.iter().chain(&others).next().filter(|_| goes).map(|thing| text(thing, "model"));
+    let mut list = |ui: &mut Ui, things: &[&Value]| {
+        for thing in things {
+            let model = text(thing, "model");
+            if ui.selectable_label(model == now, text(thing, "is")).clicked() {
+                wanted = Some(model);
+            }
+        }
+    };
+    list(ui, &fits);
+    if !others.is_empty() {
+        let says = dim(ui, "Not made for this connector");
+        ui.label(says).on_hover_text("Its contacts have no pin here that is called alike: you say which wire goes where");
+        list(ui, &others);
+    }
+    wanted
+}
+
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     let Some(mut own) = app.detail.connect.take() else { return };
     own.catch_up(board);
@@ -83,13 +132,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         })
         .collect();
     let model = own.reads["model"].as_str().unwrap_or_default();
-    let things = || {
-        own.reads["things"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)))
-    };
+    let [fits, others] = ["things", "others"].map(|key| own.reads[key].as_array().map_or(&[][..], Vec::as_slice));
+    let things = || fits.iter().chain(others).filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)));
     let name = things().find(|(_, other)| *other == model).map_or("", |(is, _)| is);
     let gives_power = own.reads["gives_power"] == true;
     let mut wanted = None;
@@ -102,13 +146,16 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
             .selected_text(name)
             .width(ui.available_width() - 8.0)
             .height(360.0)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
-                for (is, other) in things() {
-                    if ui.selectable_label(other == model, is).clicked() {
-                        wanted = Some(other.to_owned());
-                    }
+                wanted = choose(ui, &mut own.search, [fits, others], model);
+                if wanted.is_some() {
+                    ui.close();
                 }
             });
+        if list.inner.is_none() {
+            own.search.clear();
+        }
         list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("What goes in: {name}")));
     });
     for (contact, pin) in &mut own.wires {
@@ -182,7 +229,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         return;
     }
     if let Some(model) = wanted {
-        own.asked = Some(app.link.ask("plugs", json!({ "at": own.at, "model": model })));
+        own.asked = Some(app.link.ask("plugs", json!({ "at": own.at, "model": model, "full": true })));
         own.failed = None;
     }
     app.detail.connect = Some(own);

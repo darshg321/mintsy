@@ -15,6 +15,7 @@ mod hands;
 mod library;
 mod look;
 mod meter;
+mod params;
 mod parts;
 mod project;
 mod record;
@@ -23,7 +24,7 @@ mod serial;
 mod sheets;
 mod time;
 
-pub use look::{is_good, listed, plan};
+pub use look::{is_good, listed, over, plan};
 pub(crate) use parts::compile;
 pub use record::png;
 
@@ -268,10 +269,12 @@ static COMMANDS: &[Command] = &[
         may("params", Kind::Table, "its figures, like {\"volts\": 5}"), may("called", Kind::Text, "something new: what it is called, like Bench supply"), REACT,
     ], Does::Board(hands::plug)),
     command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
-        need("part", Kind::Text, "the connector or the plug, from `controls`"), REACT,
+        need("part", Kind::Text, "the connector or the plug, from `controls`"),
+        may("remove", Kind::Flag, "for good: something that was put on with `plug` and `model` is taken off the board, which starts again without it"), REACT,
     ], Does::Board(hands::unplug)),
     command("plugs", "What is plugged in or fits, and what else there is to plug in", &[
         may("at", Kind::Text, "a connector: its pins, and what could go in there"), may("model", Kind::Text, "with `at`: which of its contacts would meet which pin"),
+        may("full", Kind::Flag, "with `at`: every sensor of the library too, also where its contacts are not on this connector"),
     ], Does::Board(hands::plugs)),
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),
@@ -296,7 +299,8 @@ static COMMANDS: &[Command] = &[
         may("mhz", Kind::Number, "its frequency, 900 otherwise"),
     ], Does::Board(copper::field)),
     command("compare", "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds", &[
-        may("ms", Kind::Number, "how long, 500 otherwise"),
+        may("ms", Kind::Number, "how long in board time; otherwise until the problems of this board have come again, 15 minutes at most"),
+        may("do", Kind::One(&["start", "progress", "stop"]), "\"progress\" says how far it is, \"stop\" ends it with what is known by then"),
     ], Does::Board(copper::compare)),
     command("edge", "How an edge on a net arrives at each pin and at the wires beside it", &[
         need("net", Kind::Text, "a net like /SCK, or a pin like U2.6"),
@@ -304,11 +308,12 @@ static COMMANDS: &[Command] = &[
         may("volts", Kind::Flag, "with the voltage over time"),
     ], Does::Board(copper::edge)),
     command("program", "Give a processor another program and switch the board on again", &[
-        need("processor", Kind::Text, "its reference"), need("file", Kind::File, "firmware or bitstream"),
+        need("processor", Kind::Text, "its reference"), need("file", Kind::Files, "firmware or bitstream. Several that belong together become one image: each finds its address in a list beside it (flasher_args.json, manifest.json), in its name or by what it holds, or gets it here, 0x8000=FILE. A build folder will do as well"),
         may("into", Kind::Text, "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"),
         may("offset", Kind::Whole, "bytes from the start of that chip"),
         may("over", Kind::Text, "load it through this USB chip after power-on"),
         may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
+        may("plan", Kind::Flag, "only say which file would go where"),
     ], Does::Board(act::program)),
     command("memory", "Read a memory chip or card, or save it to a file", &[
         PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),

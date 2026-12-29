@@ -28,6 +28,8 @@ pub struct Ecp5 {
     pub(crate) user: Option<User>,
     /// The design that waits for its pads.
     loaded: Option<User>,
+    /// What it was configured with at last.
+    image: Option<Image>,
     now: Ns,
     check_at: Ns,
     floats_at: Option<Ns>,
@@ -59,6 +61,7 @@ impl Ecp5 {
             config: Config::new(device, &figures),
             user: None,
             loaded: None,
+            image: None,
             now: board.now(),
             check_at: 0,
             floats_at: None,
@@ -170,6 +173,12 @@ impl Ecp5 {
         }
     }
     fn load(&mut self, image: &Image, board: &mut Fabric) {
+        // somebody has written another design into its memory
+        if self.image.as_ref().map_or(self.failure.is_some(), |before| before != image) {
+            board.loads(self.part, true);
+            board.loads(self.part, false);
+        }
+        self.image = Some(image.clone());
         match Design::new(image) {
             Ok(design) => {
                 self.failure = None;

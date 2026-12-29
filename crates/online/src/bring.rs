@@ -66,6 +66,12 @@ pub fn bring(home: &Path, name: &str, files: Vec<Packed>) -> Result<PathBuf, Str
         }
         (None, None) => match &files[..] {
             [only] => (home.join("files"), Some(only.name.clone())),
+            // a program in several files, with the list that says where each goes
+            _ if files.iter().any(|file| ending(&file.name) == "bin") => {
+                let folder = home.join("files").join(stem(name));
+                let _ = fs::remove_dir_all(&folder);
+                (folder, None)
+            }
             _ => {
                 return Err(format!("there is no KiCad project in {name}, that is no file .kicad_pro, .kicad_sch or .kicad_pcb"));
             }
@@ -73,7 +79,7 @@ pub fn bring(home: &Path, name: &str, files: Vec<Packed>) -> Result<PathBuf, Str
     };
     let is_wanted = |name: &str| {
         let ending = ending(name);
-        files.len() == 1 || project.is_some() || DRAWINGS.contains(&&*ending) || USEFUL.contains(&&*ending)
+        files.len() == 1 || project.is_some() || drawing.is_none() || DRAWINGS.contains(&&*ending) || USEFUL.contains(&&*ending)
     };
     for file in files.iter().filter(|file| is_wanted(&file.name)) {
         let kept = Path::new(&file.name).strip_prefix(COPPER).ok().filter(|_| project.is_some() && host::IN_BROWSER);
@@ -194,6 +200,11 @@ mod tests {
     fn a_program_is_a_file_and_other_things_are_refused() {
         let home = home("other");
         assert_eq!(bring(&home, "a.bin", vec![file("a.bin", "x")]).unwrap(), home.join("files/a.bin"));
+        // one in several files, with the list that says where each goes: they stay together
+        let several = [file("bootloader.bin", "b"), file("app.bin", "a"), file("manifest.json", "{}")];
+        let folder = bring(&home, "bootloader.bin", several.into()).unwrap();
+        assert_eq!(folder, home.join("files/bootloader"));
+        assert!(control::is_program(&folder) && folder.join("manifest.json").is_file());
         assert!(bring(&home, "music", vec![file("music/a.mp3", ""), file("music/b.mp3", "")]).unwrap_err().contains("no KiCad"));
         assert!(bring(&home, "", Vec::new()).is_err());
         std::fs::remove_dir_all(home).unwrap();

@@ -9,12 +9,16 @@ use eframe::egui;
 use egui::{Align, Button, Layout, Rect, RichText, Sense, Ui, vec2};
 use serde_json::{Value, json};
 
-/// Board time that each of the two runs.
-const MS: u32 = 500;
+/// Between two looks at how far the two boards are, seconds.
+const LOOK: f64 = 0.5;
 
 #[derive(Default)]
 pub struct Compared {
     asked: Option<Asked>,
+    /// The question how far they are, when it was asked, and the last answer: board time of both, and where they end.
+    looks: Option<Asked>,
+    looked: f64,
+    far: Option<(f64, f64)>,
     /// With the build of the board that it is about.
     answer: Option<(u64, Result<Verdict, String>)>,
 }
@@ -23,6 +27,10 @@ pub struct Compared {
 struct Verdict {
     copper: Vec<String>,
     ideal: Vec<String>,
+    /// Problems of this board that both had, and those that neither had by the end.
+    both: usize,
+    unseen: Vec<String>,
+    seconds: f64,
 }
 impl Verdict {
     fn read(value: &Value) -> Self {
@@ -43,24 +51,56 @@ impl Verdict {
             }
             all
         };
-        Self { copper: says("only_with_copper"), ideal: says("only_with_ideal_wires") }
-    }
-    /// The answer in one sentence.
-    const fn says(&self) -> &'static str {
-        match (self.copper.is_empty(), self.ideal.is_empty()) {
-            (true, true) => "Both do the same: nothing here comes from the layout.",
-            (false, true) => "It comes from the layout. With ideal wires this does not happen:",
-            (true, false) => "The copper of the layout does no harm. Only with ideal wires:",
-            (false, false) => "They differ. Only with the copper of the layout:",
+        let lines = |key: &str| value[key].as_array().into_iter().flatten().filter_map(|line| line["says"].as_str());
+        Self {
+            copper: says("only_with_copper"),
+            ideal: says("only_with_ideal_wires"),
+            both: value["asked_about"].as_array().map_or(0, Vec::len),
+            unseen: lines("did_not_appear").map(crate::glance::sentence).collect(),
+            seconds: value["ran_seconds"].as_f64().unwrap_or(0.0),
         }
     }
+    /// The answer in one sentence. It says nothing about what did not happen in that time.
+    fn says(&self) -> String {
+        let time = seconds(self.seconds);
+        match (self.copper.is_empty(), self.ideal.is_empty()) {
+            (true, true) if self.both > 0 => {
+                let (what, come) = if self.both == 1 {
+                    ("The problem is".into(), "it does")
+                } else {
+                    (format!("{} problems are", self.both), "they do")
+                };
+                format!("{what} there with ideal wires too: {come} not come from the layout.")
+            }
+            (true, true) if self.unseen.is_empty() => format!("Both do the same for {time}."),
+            (true, true) => format!("Nothing can be said: what is wrong here did not happen in {time}."),
+            (false, true) => "It comes from the layout. With ideal wires this does not happen:".into(),
+            (true, false) => "Only with ideal wires, and not with the copper of the layout:".into(),
+            (false, false) => "They differ. Only with the copper of the layout:".into(),
+        }
+    }
+    fn is_answer(&self) -> bool {
+        !self.copper.is_empty() || !self.ideal.is_empty() || self.both > 0 || self.unseen.is_empty()
+    }
+}
+fn seconds(time: f64) -> String {
+    if time < 90.0 { format!("{time:.1} s") } else { format!("{:.1} minutes", time / 60.0) }
 }
 
 impl Compared {
     pub fn ask(&mut self, link: &Link) {
         if self.asked.is_none() {
-            self.answer = None;
-            self.asked = Some(link.ask("compare", json!({ "ms": MS })));
+            (self.answer, self.far) = (None, None);
+            self.asked = Some(link.ask("compare", json!({})));
+        }
+    }
+    /// How far the two boards are, asked now and then.
+    fn look(&mut self, link: &Link, now: f64) {
+        if let Some(Ok(value)) = self.looks.as_ref().and_then(Asked::take) {
+            self.far = value["seconds"].as_f64().zip(value["of_at_most"].as_f64());
+        }
+        if now > self.looked + LOOK {
+            (self.looked, self.looks) = (now, Some(link.ask("compare", json!({ "do": "progress" }))));
         }
     }
 }
@@ -82,10 +122,20 @@ pub fn button(app: &mut App, ui: &mut Ui, board: &Board) {
         ui.label(text);
         return;
     }
-    let busy = app.compared.asked.is_some();
-    let button = ui.add_enabled(!busy, Button::new(if busy { "Comparing" } else { "Is it the layout?" }));
-    let about = "Runs the board afresh twice, for half a second each: with ideal wires, and with the copper of its layout";
-    if button.on_hover_text(about).clicked() {
+    if app.compared.asked.is_some() {
+        app.compared.look(&app.link, ui.input(|input| input.time));
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(500));
+        if ui.add(Button::new("Stop")).on_hover_text("What is known by then is shown").clicked() {
+            app.link.ask("compare", json!({ "do": "stop" }));
+        }
+        let far =
+            app.compared.far.map_or_else(|| "Comparing".to_owned(), |(now, end)| format!("Comparing, {now:.0} of {end:.0} s"));
+        let text = dim(ui, far);
+        ui.label(text);
+        return;
+    }
+    let about = "Runs the board afresh twice, with ideal wires and with the copper of its layout, until these problems have come again. Presses and plugs come at the same times as here";
+    if ui.add(Button::new("Is it the layout?")).on_hover_text(about).clicked() {
         app.compared.ask(&app.link);
     }
 }
@@ -114,8 +164,12 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
                 Err(why) => _ = ui.add(egui::Label::new(why).wrap()),
                 Ok(verdict) => {
                     let is_layout = !verdict.copper.is_empty();
-                    let (icon, colour) = if is_layout { (Icon::Error, c.error) } else { (Icon::Good, c.dim) };
-                    line(ui, icon, colour, verdict.says(), theme::strong());
+                    let (icon, colour) = match () {
+                        () if is_layout => (Icon::Error, c.error),
+                        () if verdict.is_answer() => (Icon::Good, c.dim),
+                        () => (Icon::Warning, c.warning),
+                    };
+                    line(ui, icon, colour, &verdict.says(), theme::strong());
                     let first = if is_layout { &verdict.copper } else { &verdict.ideal };
                     for says in first {
                         line(ui, Icon::Warning, c.warning, says, theme::text());
@@ -124,6 +178,13 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
                         ui.label(RichText::new("Only with ideal wires:").font(theme::strong()));
                         for says in &verdict.ideal {
                             line(ui, Icon::Warning, c.warning, says, theme::text());
+                        }
+                    }
+                    if !verdict.unseen.is_empty() {
+                        let title = format!("Did not happen in {}, so nothing is known about:", seconds(verdict.seconds));
+                        ui.label(RichText::new(title).font(theme::strong()));
+                        for says in &verdict.unseen {
+                            line(ui, Icon::Warning, c.dim, says, theme::text());
                         }
                     }
                 }
@@ -148,8 +209,17 @@ mod tests {
         }));
         assert_eq!(wrong.copper, ["U2 sees 24 clocks where 8 were sent"]);
         assert!(wrong.says().starts_with("It comes from the layout"));
-        let same = Verdict::read(&json!({ "same": true, "only_with_copper": [], "only_with_ideal_wires": [] }));
-        assert!(same.says().starts_with("Both do the same"));
+        let late = json!({ "finding": "program U1", "says": "it crashed", "since": 369.0 });
+        let read = |seen: &Value, unseen: &Value| {
+            Verdict::read(&json!({
+                "same": true, "only_with_copper": [], "only_with_ideal_wires": [], "ran_seconds": 20.0, "asked_about": seen, "did_not_appear": unseen,
+            }))
+        };
+        assert_eq!(read(&json!([]), &json!([])).says(), "Both do the same for 20.0 s.");
+        assert!(read(&json!([late]), &json!([])).says().ends_with("it does not come from the layout."));
+        // no all-clear for what was not reached
+        let unknown = read(&json!([]), &json!([late]));
+        assert!(unknown.says().starts_with("Nothing can be said") && !unknown.is_answer() && unknown.unseen == ["It crashed"]);
         let ended = Verdict::read(&json!({ "ended": { "ideal": null, "real": "the processor stopped" } }));
         assert_eq!((ended.copper.len(), ended.ideal.len()), (1, 0));
     }

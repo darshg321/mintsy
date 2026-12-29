@@ -61,6 +61,15 @@ fn both_releases_start() {
         let screen = session.screen("OLED1");
         let lit = screen.rgb.chunks(3).filter(|pixel| *pixel != &screen.rgb[..3]).count();
         assert!(lit > 50, "{version}: {lit} pixels");
+        // its module hangs on J3 with its pins at the right, for which the firmware turns the picture (A0, C0): on the maker's photo it is
+        // the right way up. Its lines begin at the left
+        assert_eq!(session.ask("settings", &json!({ "part": "OLED1" }))["settings"]["OLED1"][0]["value"], 180);
+        let lit_in = |columns: std::ops::Range<u32>| {
+            let at = |x: u32, y: u32| 3 * (y * screen.width + x) as usize;
+            let all = columns.flat_map(|x| (0..screen.height).map(move |y| (x, y)));
+            all.filter(|(x, y)| screen.rgb[at(*x, *y)..][..3].iter().any(|part| *part > 60)).count()
+        };
+        assert!(lit_in(0..32) > lit_in(96..128), "{version}: {} and {}", lit_in(0..32), lit_in(96..128));
 
         // the counters of the chip start with the chip, however long its reset button was held
         session.ask("hold", &json!({ "part": "SW1" }));

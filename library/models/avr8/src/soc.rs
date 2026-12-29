@@ -356,7 +356,7 @@ impl Soc {
             return;
         }
         let name = self.name.clone();
-        self.fabric.report(Severity::Warning, Finding::Library, &[&name, what], || {
+        self.fabric.report(Severity::Info, Finding::Library, &[&name, what], || {
             format!("the program of {name} uses {what}, which is not simulated")
         });
     }

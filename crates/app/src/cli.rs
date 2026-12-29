@@ -68,7 +68,7 @@ pub fn arguments(command: &Command, words: &[String]) -> Result<Map<String, Valu
             };
             (arg, value)
         } else {
-            let several = |arg: &Arg| matches!(arg.kind, Kind::Texts | Kind::Table);
+            let several = |arg: &Arg| matches!(arg.kind, Kind::Texts | Kind::Files | Kind::Table);
             // flags are only given by name
             let free = |arg: &&Arg| arg.kind != Kind::Flag && (several(arg) || !given.contains_key(arg.name));
             // what stands behind "--" is a list, if the command takes one
@@ -106,8 +106,8 @@ pub fn usage(command: &Command) -> String {
         let name = arg.name.to_uppercase();
         match (arg.kind, arg.needed) {
             (Kind::Flag, _) => format!("[--{}]", arg.name),
-            (Kind::Texts | Kind::Table, true) => format!("{name}..."),
-            (Kind::Texts | Kind::Table, false) => format!("[--{} {name}]...", arg.name),
+            (Kind::Texts | Kind::Files | Kind::Table, true) => format!("{name}..."),
+            (Kind::Texts | Kind::Files | Kind::Table, false) => format!("[--{} {name}]...", arg.name),
             (_, true) => name,
             (_, false) => format!("[--{} {name}]", arg.name),
         }
@@ -169,6 +169,7 @@ mod tests {
             ("scope --full true /SCL", "scope", json!({ "nets": ["/SCL"], "full": true })),
             ("set U3 heading 31.5", "set", json!({ "part": "U3", "key": "heading", "value": 31.5 })),
             ("set U3 field [1,2,3]", "set", json!({ "part": "U3", "key": "field", "value": [1, 2, 3] })),
+            ("program U1 a.bin 0x8000=b.bin", "program", json!({ "processor": "U1", "file": ["a.bin", "0x8000=b.bin"] })),
             ("set U3 offset -- -5", "set", json!({ "part": "U3", "key": "offset", "value": -5 })),
             (
                 "capture /SCL /SDA --full --seconds=0.01",

@@ -32,6 +32,11 @@ fn group(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// What can be done about the folder of a board: only looked at, it can get one, by whoever runs it.
+pub fn folder(board: &Board) -> Option<Action> {
+    if board.project.is_some() { Some(Action::ShowFiles) } else { (!board.is_elsewhere).then_some(Action::Keep) }
+}
+
 /// The button at the top left.
 pub fn main(app: &mut App, ui: &mut Ui) {
     let button = icons::button(ui, Icon::Menu, "Menu", &app.keys.words(Action::Menu), false);
@@ -55,7 +60,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             }
             if let Some(board) = &board {
                 ui.separator();
-                list(ui, &[if board.project.is_some() { Action::ShowFiles } else { Action::Keep }]);
+                list(ui, folder(board).as_slice());
             }
             ui.separator();
             list(ui, &[Action::Settings, Action::Keys]);
@@ -199,6 +204,15 @@ fn title(ui: &mut Ui, name: &str, about: &str) {
         ui.label(about);
     });
 }
+/// Takes something off the board that somebody has plugged in, for good.
+pub fn remove(plug: &str) -> Done {
+    Done::Tell("unplug", json!({ "part": plug, "remove": true }))
+}
+/// The picture of a display a quarter further, clockwise. It is kept with the project.
+pub fn turn_picture(now: &Now, name: &str) -> Done {
+    let turned = now.state(name)["turned"].as_u64().unwrap_or(0);
+    Done::Tell("set", json!({ "part": name, "key": "turned", "value": (turned + 90) % 360 }))
+}
 /// What a hand can do to a part.
 fn hand(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, name: &str, done: &mut Option<Done>) {
     match board.control(name).map(|control| &control.is) {
@@ -222,11 +236,17 @@ fn hand(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, name:
         }
         _ => {}
     }
+    if now.screens.contains_key(name) && line(ui, "Turn its picture", "") {
+        *done = Some(turn_picture(now, name));
+    }
     for plug in board.plugs.iter().filter(|plug| plug.name == name || plug.at.iter().any(|at| at == name)) {
         let is_in = now.is_in(&plug.name);
         let what = crate::glance::plug_name(plug).0;
         if line(ui, &format!("{} {what}", if is_in { "Pull out" } else { "Plug in" }), "") {
             *done = Some(Done::Plug(plug.name.clone(), !is_in));
+        }
+        if plug.is_removable && line(ui, &format!("Remove {what}"), "") {
+            *done = Some(remove(&plug.name));
         }
     }
 }

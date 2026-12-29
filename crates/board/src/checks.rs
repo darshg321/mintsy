@@ -21,6 +21,7 @@ const GROUND_LIMITS: (f64, f64) = (-0.3, 0.3);
 impl Fabric {
     pub(crate) fn check_suspects(&mut self) {
         let mut suspects = std::mem::take(&mut self.core.suspects);
+        self.core.hand.asking = true;
         for net in &suspects {
             self.core.check_window(*net);
             for index in self.core.solver.net_pins.range(*net) {
@@ -41,6 +42,7 @@ impl Fabric {
         }
         // each part once, in order
         self.check_parts_on(&suspects);
+        self.core.hand.asking = false;
         suspects.clear();
         if self.core.suspects.is_empty() {
             self.core.suspects = suspects; // keep the storage
@@ -49,6 +51,7 @@ impl Fabric {
     /// Two outputs fought on this net a moment ago. Report it if they still do.
     pub(crate) fn judge_fight(&mut self, net: u32) {
         self.core.fights.retain(|n| *n != net);
+        self.core.hand.asking = true;
         for index in self.core.solver.net_pins.range(net) {
             let pin = PinId(self.core.solver.net_pins.at(index));
             let amps = self.core.solver.pin_amps(pin.0 as usize);
@@ -57,6 +60,7 @@ impl Fabric {
                 self.core.overcurrent(pin, amps);
             }
         }
+        self.core.hand.asking = false;
     }
     fn check_parts_on(&mut self, nets: &[u32]) {
         let mut parts: Vec<u32> = nets.iter().flat_map(|n| self.core.electrical_on.of(*n)).copied().collect();
@@ -152,7 +156,9 @@ impl Core {
         if let Some((_, again)) = self.strays.iter_mut().find(|(stray, _)| *stray == net) {
             *again = true;
         }
+        self.hand.asking = true;
         self.check_window(net);
+        self.hand.asking = false;
     }
 
     /// More current through a driver than it can take.

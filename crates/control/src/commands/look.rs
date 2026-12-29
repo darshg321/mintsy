@@ -79,7 +79,7 @@ pub fn of_the_board(world: &mut World) -> Vec<Finding> {
 }
 
 pub fn is_good(findings: &[Finding]) -> bool {
-    findings.iter().all(|finding| finding.severity < Severity::Error)
+    findings.iter().all(|finding| finding.severity < Severity::Error || !finding.is_open())
 }
 
 /// Lines of each serial port in the result of `test`.
@@ -112,11 +112,19 @@ pub fn test(args: &Args) -> Result<Value> {
 }
 
 // ---- pieces of results -----------------------------------------------------------------------------------------
-/// Findings as results. The short form leaves out small notes and what follows from another finding, which says how many
-/// those are.
+/// Findings as results, those that are so now. The short form leaves out small notes and what follows from another finding, which says
+/// how many those are.
 pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
+    chosen(findings, all, true)
+}
+/// The same for what was so until something was changed.
+pub fn over(findings: &[Finding], all: bool) -> Vec<Value> {
+    chosen(findings, all, false)
+}
+fn chosen(findings: &[Finding], all: bool, open: bool) -> Vec<Value> {
     let follows = |at: usize| findings.iter().filter(|f| f.cause == Some(at)).count();
-    let shown = findings.iter().enumerate().filter(|(_, f)| all || f.severity > Severity::Info && f.cause.is_none());
+    let shown = findings.iter().enumerate().filter(|(_, f)| f.is_open() == open);
+    let shown = shown.filter(|(_, f)| all || f.is_limit() || f.severity > Severity::Info && f.cause.is_none());
     let entry = |(at, f): (usize, &Finding)| {
         let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
         let mut entry = json!({
@@ -125,6 +133,9 @@ pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
         // what is there from the start needs no time
         if f.first_ns >= 1_000_000 {
             entry["since"] = json!(seconds(f.first_ns));
+        }
+        if let Some(until) = f.over_ns {
+            entry["until"] = json!(seconds(until));
         }
         if follows(at) > 0 {
             entry["explains"] = json!(follows(at));
@@ -215,8 +226,13 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     let spec = &world.loaded.spec;
     let plugs: Map<String, Value> =
         spec.parts.iter().filter(|part| part.external).map(|part| (part.reference.clone(), json!(part.model))).collect();
-    let programs: Map<String, Value> =
-        world.ways.iter().map(|program| (program.processor.clone(), json!(program.file))).collect();
+    let programs: Map<String, Value> = world
+        .ways
+        .iter()
+        .map(|program| &program.processor)
+        .chain(world.written.keys())
+        .map(|name| (name.clone(), program_of(world, name)))
+        .collect();
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
         "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
@@ -242,6 +258,12 @@ pub fn overview(world: &mut World, full: bool) -> Value {
     result
 }
 
+/// The file it came from, or that something else has written it.
+fn program_of(world: &World, processor: &str) -> Value {
+    let file = || world.ways.iter().find(|way| way.processor == processor).map(|way| json!(way.file));
+    world.written_by_another(processor).map_or_else(|| file().unwrap_or_default(), Value::from)
+}
+
 /// What a board still needs before it can show anything, and which command gives it that.
 fn next_steps(world: &mut World) -> Vec<String> {
     let mut steps = Vec::new();
@@ -257,7 +279,7 @@ fn next_steps(world: &mut World) -> Vec<String> {
     if !world.has_supply() {
         steps.push("nothing supplies the board: `plug` something in, `controls` lists what fits".into());
     }
-    let has_program = |name: &String| world.loaded.programs.iter().any(|program| program.processor == *name);
+    let has_program = |name: &String| world.has_program_in(name);
     let idle = world.loaded.spec.processors.iter().filter(|name| !has_program(name));
     let idle: Vec<&str> = idle.map(String::as_str).collect();
     if !idle.is_empty() {
@@ -274,7 +296,9 @@ pub fn state(world: &mut World, args: &Args) -> Result {
     let mut describe = world.board().describe();
     if args.flag("full") {
         describe["processors"] = world.status();
-        describe["findings"] = json!(listed(&world.findings(), true));
+        let findings = world.findings();
+        describe["findings"] = json!(listed(&findings, true));
+        describe["over"] = json!(over(&findings, true));
         return Ok(Answer::Now(describe));
     }
     Ok(Answer::Now(brief_state(world, &describe)))
@@ -315,8 +339,12 @@ pub fn findings(world: &mut World, args: &Args) -> Result {
         findings.retain(names);
     }
     let shown = listed(&findings, args.flag("all") || args.text("about").is_some());
-    let left_out = findings.len() - shown.len();
+    let ended = over(&findings, args.flag("all") || args.text("about").is_some());
+    let left_out = findings.len() - shown.len() - ended.len();
     let mut result = json!({ "time": seconds(world.now()), "findings": shown });
+    if !ended.is_empty() {
+        result["over"] = json!(ended);
+    }
     if left_out > 0 {
         result["left_out"] = json!(format!("{left_out} small notes and consequences; `all` shows them"));
     }

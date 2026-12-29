@@ -10,7 +10,7 @@ pub(crate) struct WeakGround {
     each: f64,
     at: Ns,
     count: u32,
-    told: bool,
+    pub(crate) told: bool,
 }
 
 /// How long the ground stays up: about an edge.

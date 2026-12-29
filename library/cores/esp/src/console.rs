@@ -62,6 +62,11 @@ impl Console {
             .iter()
             .map(|Line { text, times, .. }| if *times > 1 { format!("{text} ({times} times)") } else { text.clone() })
     }
+    /// Another program starts, or the same one from the beginning: a line that was not finished never will be.
+    pub fn forget(&mut self) {
+        self.open = [Vec::new(), Vec::new()];
+        self.reason = None;
+    }
     pub fn keep_all(&mut self) {
         self.record.get_or_insert_default();
     }

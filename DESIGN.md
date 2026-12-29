@@ -476,6 +476,14 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
   the weak ones inside a chip. The last is a finding when the rise time that follows from them and the capacitance of the wire is longer than UM10204 allows.
 - A light whose place keeps it dark for good, whatever the pins around it do, is said before anything runs (`kicad/src/checks/backwards.rs`). Other
   diodes sit backwards on purpose; one that keeps the voltage away from a dead supply is named in the evidence there.
+- **A finding has a state** (`board/src/over.rs`): it is so now, or it was until `over_ns`. Nothing ends by itself. After a change by hand (a plug, something set at a
+  plug, a supply that comes back, a program that a computer has written) it has to show itself again: voltages, currents and heat are asked at once and after the
+  change, a supply that is there again ends its finding at the next look, a chip that starts anew gets twice the time that the finding took before, and what comes
+  with traffic four times its longest pause. What does not come back was true until then. So a model reports every time, without a flag of its own for "said
+  already" (the engine counts), or clears that flag when its chip starts; `Fabric::settled` ends one at once. Processors call `Fabric::loads` while a computer writes
+  their program. Lists show what is so now, then `over`; `check`, counters and the app count only the first.
+- What boardsim cannot do is of the kind `library` with the severity `info` (`Finding::is_limit`): shown as "limit", never as a fault, and never counted.
+- The same at many pins of one part is one line with the pins in it (`control/src/alike.rs`). Give the label of a pin as one of the `refs`.
 - What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
   gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
   symbol (`PartSpec::gives`), and only if the part has an input that is alive.
@@ -815,7 +823,9 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
 is asked of the operating system, the only file that a version for the browser has to replace). `control::keeper` keeps a running board in it: the
 state after every command and once per second, memories every four seconds if a sum over their bytes has changed, all of it at the end, on a thread of its
-own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
+own. A program may come in several files (boot loader, partition table, application): `control/src/pieces.rs` finds the address of each, from what was said (`0x8000=FILE`), a
+list beside it (`flasher_args.json`, `manifest.json`), its name or what it holds, and makes one image of them; `program --plan` only says where each would go.
+A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
 the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
 built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
 
@@ -883,6 +893,11 @@ A running board is a session. `boardsim run` starts one; other `boardsim` calls 
 board as the page. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
 a board, see what is missing, add parts, program, run, measure and judge it without a person.
 
+**Serial ports of this computer** are shared as far as that is possible: `serial read` and `serial write` have a closed port only while they run, and the process that
+holds a port for the console lets go of it as soon as another program opens the device, says which one, and comes back two seconds after it has closed it (`control/src/line.rs`).
+**The name of a program** is that of its file until another program on the computer writes something else into the memory (`control/src/contents.rs` compares the
+sectors that changed with what the file had put there); then it is "written by another program at 12:03", also after a restart.
+
 ### Hands on the board
 
 Whatever a hand can do to the real board can be done to this one, on its picture, with the same effect on the circuit, the firmware and other programs.
@@ -904,6 +919,10 @@ Voltage of any net, current through any part and out of any supply, power and es
 logic captures of any net, bus traffic, serial consoles, screens, LEDs with brightness, sound, what USB hosts and phones see, buttons,
 plugs, sensors' surroundings, and the state of programs. Datasheet supply currents by mode belong to an entry's figures. What cannot be
 known (radio, noise, transients, signal integrity) is said once, plainly, and never guessed silently.
+
+**Displays** show what their registers say: the chip's remap commands are obeyed as the usual module has its glass (`Part::mount`). What hangs upside down on the board is turned for that
+(`control/src/mounted.rs`): seen from the body that the footprint draws beside the pins, or from the order of the pins on a header that is drawn on the back. Where the drawing does
+not say from which side a module comes, nothing is guessed, and somebody turns the picture: `set DS1 turned 180`, kept with the project.
 
 ### Other programs see a real board
 
@@ -940,6 +959,10 @@ desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, wi
 - Two themes, dark and light, as the system has it. All colours are in one table (`theme.rs`), and a test measures their contrast.
 - The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
   runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
+- It also shows a board that a terminal or an agent has switched on, live: `Desk::watch` follows the chosen board, whoever runs it (`wire::follow`: after
+  `{"command": "follow"}` a connection carries `Live` as parcels, as between page and worker). Everybody sees and does the same. Closing the window, or opening another
+  board in it, ends only boards of the app itself; "shared" stands beside the name of the others. The start page lists what runs, also what has no project, and
+  knows within half a second when a board has stopped.
 - Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
 - It draws only when something changes, never slows the board, starts in well under a second.
 
@@ -948,7 +971,7 @@ board as built (`Board`) and as it is (`Now`), `picture.rs` and `shape.rs` turn 
 screen, `stage.rs` is the board with the mouse on it, `hands.rs` and `signs.rs` what can be touched. Files are touched in `shelf.rs`, `link.rs` and
 `sound.rs` only. `cargo run -p gui --example picture -- BOARD out.png 1366x768 key:F8` draws any state of it without a window.
 
-What the copper does is there for whoever asks, and out of sight until then. A problem with a waveform shows it below its words (`plot.rs` draws all curves). "Is it the layout?" over the problems runs `compare` and
+What the copper does is there for whoever asks, and out of sight until then. A problem with a waveform shows it below its words (`plot.rs` draws all curves). "Is it the layout?" over the problems runs `compare` (two more boards beside the running one, `control/src/compared.rs`: the same programs, memories, presses, plugs and settings at the same times, until the problems of this board have come again, 15 minutes of board time at most; what did not come is named and nothing is concluded from it) and
 answers in one sentence. Signals has "Shape of an edge": what each pin and each neighbour of the net that was clicked gets. Radiation listens for half a second and shows the field with its uncertainty, the limits, and the strongest
 wires, which lead to their place on the board. Surroundings has static electricity and a transmitter. "Copper of the layout or ideal wires" is in the menu Board for this board and in the settings for all.
 

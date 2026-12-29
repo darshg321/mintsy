@@ -3,7 +3,7 @@
 //!
 //! The picture is drawn once per frame, and only if something changed. It is what somebody sees who holds the usual
 //! module the right way up: with segments and rows remapped (`A1`, `C8`), as every driver sets them.
-use board::{Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen, Severity};
+use board::{Edge, Figures, Kind, Level, Model, Mount, Ns, Part, PartSpec, PinId, Screen, Severity};
 use kit::bus::I2C;
 use kit::bus::shell::{self, Device, Io};
 use kit::bus::unknown;
@@ -521,6 +521,16 @@ impl Device for Ssd1306 {
     }
     fn screen(&mut self) -> Option<&Screen> {
         Some(&self.screen)
+    }
+    /// Of the two modules that everybody sells. The long one, 0.91 inch, has its pins at the left, with SDA above: so it lies on the
+    /// Bitaxe, whose photo shows it (upside down, for which its program turns the picture), and in the footprint of the Corne.
+    /// The other one, 0.96 inch, has them above, with GND or VCC at the left and SDA at the right.
+    fn mount(&self) -> Option<Mount> {
+        Some(if self.height == 32 {
+            Mount { pins: Edge::Left, from: "SDA", to: "GND" }
+        } else {
+            Mount { pins: Edge::Top, from: "GND", to: "SDA" }
+        })
     }
 }
 

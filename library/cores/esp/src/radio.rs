@@ -62,7 +62,7 @@ impl Soc {
     fn report_radio(&mut self) {
         if !std::mem::replace(&mut self.radio.reported, true) {
             let name = self.name.clone();
-            self.fabric.report(Severity::Warning, Kind::Library, &[&name], || {
+            self.fabric.report(Severity::Info, Kind::Library, &[&name], || {
                 format!(
                     "the firmware of {name} starts Wi-Fi or Bluetooth. BoardSim has no radio: it finds no network and nobody can \
                      connect to it"

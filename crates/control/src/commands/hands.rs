@@ -8,7 +8,7 @@ use board::{Ns, Setting, SettingKind};
 use kicad::Plug;
 use library::models;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T = Answer> = std::result::Result<T, String>;
 
@@ -69,12 +69,33 @@ pub fn controls(world: &mut World, _args: &Args) -> Result {
             }
         });
     }
-    let plugs: Vec<Value> = plugs_of(world).iter().map(|plug| shown(world, plug)).collect();
+    let own = own_plugs(world);
+    let plugs = plugs_of(world).into_iter().map(|plug| {
+        let mut entry = shown(world, &plug);
+        if own.contains(&plug) {
+            entry["removable"] = json!(true);
+        }
+        entry
+    });
+    let plugs: Vec<Value> = plugs.collect();
     Ok(Answer::Now(json!({ "controls": controls, "plugs": plugs })))
 }
 
 fn plugs_of(world: &World) -> Vec<String> {
     world.loaded.spec.parts.iter().filter(|part| part.external).map(|part| part.reference.clone()).collect()
+}
+/// Those that somebody has put on the board. The others belong to a connector, and can only be pulled out.
+fn own_plugs(world: &World) -> BTreeSet<String> {
+    let mut own: BTreeSet<String> =
+        kicad::Harness::load(&world.plan.path).map_or_default(|harness| harness.plugs.into_keys().collect());
+    for (plug, change) in &world.plan.changes.plugs {
+        if change.is_some() {
+            own.insert(plug.clone())
+        } else {
+            own.remove(plug)
+        };
+    }
+    own
 }
 fn shown(world: &mut World, plug: &str) -> Value {
     let at = world.loaded.sits_at.get(plug).cloned().unwrap_or_default();
@@ -234,6 +255,9 @@ pub fn plug(world: &mut World, args: &Args) -> Result {
     move_plug(world, args, true)
 }
 pub fn unplug(world: &mut World, args: &Args) -> Result {
+    if args.flag("remove") {
+        return remove(world, args.must("part"));
+    }
     move_plug(world, args, false)
 }
 
@@ -264,6 +288,24 @@ fn move_plug(world: &mut World, args: &Args, into: bool) -> Result {
         return Ok(Answer::Now(result.into()));
     }
     Ok(before.answer(world, result))
+}
+
+/// Takes something off the board that somebody has put there. What belongs to a connector comes with it, and can only be pulled out.
+fn remove(world: &mut World, given: &str) -> Result {
+    let plugs = meant(world, given);
+    let [plug] = &plugs[..] else {
+        return Err(format!("which one? `unplug` with `remove` takes the name of one plug: {}", list(&plugs_of(world))));
+    };
+    if !own_plugs(world).contains(plug) {
+        return Err(format!(
+            "{plug} comes with its connector and has nothing to be removed from: `unplug {plug}` pulls it out, and it stays out"
+        ));
+    }
+    let plug = plug.clone();
+    super::act::again(world, |plan| _ = plan.changes.plugs.insert(plug.clone(), None))?;
+    world.settings.retain(|(part, _), _| *part != plug);
+    world.plugged.remove(&plug);
+    Ok(Answer::Now(json!({ "removed": plug, "plugs": plugs_of(world) })))
 }
 
 /// Something that the board has never seen. Its wires are new, so everything is built again.
@@ -302,13 +344,14 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
         ));
     }
     let params = args.table("params").cloned().unwrap_or_default();
+    super::params::check(&world.loaded.library, &model, &params)?;
     let plug = Plug { model, value: args.text("called").unwrap_or_default().to_owned(), params, wires };
     super::act::again(world, |plan| _ = plan.changes.plugs.insert(name, Some(plug)))
 }
 
 pub fn plugs(world: &mut World, args: &Args) -> Result {
     if let Some(at) = args.text("at") {
-        return super::connect::at(world, at, args.text("model")).map(Answer::Now);
+        return super::connect::at(world, at, args.text("model"), args.flag("full")).map(Answer::Now);
     }
     if args.text("model").is_some() {
         return Err("`model` goes with `at`, the connector".into());

@@ -4,6 +4,7 @@ use crate::names::{self, Says};
 use crate::netlist::{Component, Pin};
 use crate::pairs;
 use crate::pinout::{self, Contradiction};
+use crate::shape;
 use crate::values::{self, Unit};
 use board::{Finding, Gives, PartSpec, PinSpec, Severity, Story};
 use library::models::{self, Model};
@@ -76,6 +77,13 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             Ok(rule) => rule,
             Err(problem) => return useless(component, entry, &format!("its entry in the library has a mistake. {problem}")),
         };
+        // a rule for connectors in general says less than the pins do
+        if library.head_of(way).rank > 0
+            && matches!(rule.model.as_str(), "Connector" | "Unmodelled" | "TestPoint")
+            && let Some(identified) = by_shape(component)
+        {
+            return identified;
+        }
         if component.pins.is_empty() {
             let kind = rule.kind;
             return without_part(component, Status::Mechanical, kind, "has no pads");
@@ -132,6 +140,9 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
     }
     if component.pins.is_empty() {
         return without_part(component, Status::Mechanical, Kind::Mechanical, "has no pads");
+    }
+    if let Some(identified) = by_shape(component) {
+        return identified;
     }
     let what = if component.value.is_empty() { &component.symbol } else { &component.value };
     let why = near_miss.unwrap_or_else(|| format!("no model for {what} ({})", component.symbol));
@@ -233,6 +244,29 @@ struct Fit<'a> {
 }
 
 /// Best first: real parts before whatever looks like one, and among those by the text that says it.
+/// A USB socket or a button that the library does not know by any name, by what is drawn.
+fn by_shape(component: &Component) -> Option<Identified> {
+    let made = |model: &str, kind, why: &str, params: Map<String, Value>, roles: shape::Roles| {
+        let name = |pin: &Pin| roles.get(&pin.number).cloned().unwrap_or_else(|| pin.number.clone());
+        let pins = component.pins.iter();
+        let pins = pins.map(|pin| PinSpec { number: pin.number.clone(), name: name(pin), net: pin.net.clone() }).collect();
+        finish(component, model, kind, Status::Assumed, why.to_owned(), params, pins)
+    };
+    if let Some(roles) = shape::usb(component) {
+        return Some(made(
+            "UsbConnector",
+            Kind::Connector,
+            "a USB socket by its pins; the library does not know its number",
+            Map::new(),
+            roles,
+        ));
+    }
+    let (roles, basis) = shape::is_button(component).then(|| shape::contacts(component)).flatten()?;
+    let why = format!("a push button by its name; the library does not know its number, and {}", basis.says());
+    let params = Map::from_iter([("closed".to_owned(), Value::Bool(false))]);
+    Some(made("Switch", Kind::Passive, &why, params, roles))
+}
+
 fn fitting<'a>(library: &'a Library, component: &Component, texts: &Texts) -> Vec<Fit<'a>> {
     let fit = |way: &'a Way| {
         let found = library.when(way).iter().filter_map(|condition| fits(condition, component, texts));
@@ -344,7 +378,10 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         Some(Some(ends)) => Some(ends),
         None => None,
     };
-    let named = |package| name_pins(rule, model, component, package, ends.as_ref().map(|(ends, _)| ends));
+    // which legs of a button are one piece of metal shows in the drawing; an entry for one part knows it from its data sheet
+    let legs = (model.name == "Switch" && rule.assumed.is_some()).then(|| shape::contacts(component)).flatten();
+    let sides = ends.as_ref().map(|(ends, _)| ends).or(legs.as_ref().map(|(legs, _)| legs));
+    let named = |package| name_pins(rule, model, component, package, sides);
     let by_footprint = package_of(rule, component);
     // everybody names footprints as he likes: then it is the package with the pins of the symbol
     let by_symbol = || rule.package.iter().map(|package| named(Some(package))).find(|named| named.fits(component));
@@ -469,6 +506,8 @@ fn name_pins(
     let mut is_guess = false;
     for pin in &component.pins {
         let by_name = || role_of(rule, model.roles, &pin.function);
+        // "2" at pad 2 is its number, and not the second contact
+        let is_only_number = pin.function == pin.number;
         // many symbols of diodes leave it to the number of the pad, "A" and "K", or to the drawing
         let is_number = pin.number.bytes().all(|byte| byte.is_ascii_digit());
         let by_number = || if turns && !is_number { role_of(rule, model.roles, &pin.number) } else { None };
@@ -487,6 +526,7 @@ fn name_pins(
         };
         if let (Some(symbol), Some(datasheet)) = (&by_symbol, &by_datasheet)
             && symbol != datasheet
+            && !is_only_number
             && !is_same(datasheet)
         {
             let drawn = if is_drawn { format!("{symbol} (as drawn)") } else { pin.function.clone() };
@@ -653,4 +693,49 @@ fn role_of(rule: &Rule, roles: &[&str], function: &str) -> Option<String> {
             rule.functions.iter().find(|(_, patterns)| known(patterns)).map(|(role, _)| role.clone())
         })
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENTRY: &str = "name = \"XT99\"\ndescription = \"\"\nstatus = \"assumed\"\nleaves_out = \"wear\"\nmodel = \"MODEL\"\nkind = \"passive\"\n\
+        [[package]]\nfootprint = [\"*XT99*\"]\n[package.pads]\nPADS\n[[match]]\nwhen = [{ id = [\"XT99*\"] }]\n";
+
+    /// A part that somebody has described, with the names of its pins in the symbol.
+    fn described(model: &str, pads: &str, pins: &[(&str, &str)]) -> Identified {
+        let folder = std::env::temp_dir().join(format!("boardsim-described-{}-{model}", std::process::id()));
+        std::fs::create_dir_all(folder.join("xt99")).unwrap();
+        std::fs::write(folder.join("xt99/part.toml"), ENTRY.replace("MODEL", model).replace("PADS", pads)).unwrap();
+        let library = Library::open(&[library::Shelf { folder: folder.clone(), user: true, index: false }]).unwrap();
+        let pin =
+            |(number, function): &(&str, &str)| Pin { number: (*number).into(), function: (*function).into(), ..Pin::default() };
+        let component = Component {
+            reference: "X1".into(),
+            value: "XT99".into(),
+            symbol: "own:XT99".into(),
+            footprint: "own:XT99".into(),
+            fitted: true,
+            pins: pins.iter().map(pin).collect(),
+            ..Component::default()
+        };
+        let identified = identify(&library, &component);
+        std::fs::remove_dir_all(folder).unwrap();
+        identified
+    }
+
+    /// The symbol of a button with four legs calls them by their numbers. That says nothing about which of them are one side of the
+    /// contact, so an entry that does has nothing to disagree with.
+    #[test]
+    fn a_number_at_a_pin_is_no_name() {
+        let legs = [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")];
+        let button = described("Switch", "1 = \"1\"\n2 = \"1\"\n3 = \"2\"\n4 = \"2\"", &legs);
+        assert_eq!(button.findings, []);
+        let sides: Vec<String> = button.part.unwrap().pins.into_iter().map(|pin| pin.name).collect();
+        assert_eq!(sides, ["1", "1", "2", "2"]);
+        // names that do say something are still compared
+        let turned = described("Diode", "1 = \"K\"\n2 = \"A\"", &[("1", "A"), ("2", "K")]);
+        assert_eq!(turned.findings.len(), 1, "{:?}", turned.findings);
+        assert!(turned.findings[0].message.contains("do not agree about its pins"));
+    }
 }
