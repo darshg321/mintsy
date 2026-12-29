@@ -8,6 +8,7 @@ leaves_out = "pulses: a clamp is only seen to limit steady voltages. Leakage, ca
 model = "DiodeArray"
 pads = { 1 = "K", 2 = "A" }
 # KiCad has a symbol for clamps with two ends A1 and A2: which is the cathode is said by the band on the case
+functions = { K = ["C", "CATHODE", "-", "A1"], A = ["ANODE", "+", "A2"] }
 
 [[datasheet]]
 title = "SMF Series"
@@ -31,7 +32,6 @@ margin = { value = 1.17, page = 2, source = "electrical characteristics: middle 
 
 [[match]]
 when = [{ id = ["SMF{standoff}A*"], pins = 2 }]
-functions = { K = ["C", "CATHODE", "-", "A1"], A = ["ANODE", "+", "A2"] }
 
 [match.rules]
 margin = { value = 1.17, page = 2, source = "electrical characteristics: middle of the breakdown range over the working voltage", quote = ["SMF12A SMF12CA BE IE 13.30 14.70 1 12", "SMF24A SMF24CA BZ IZ 26.70 29.50 1 24"], derived = "(13.30 + 14.70) / 2 / 12 = 1.167; (26.70 + 29.50) / 2 / 24 = 1.171" }

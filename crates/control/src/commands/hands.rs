@@ -29,6 +29,8 @@ enum Grip {
     Positions(usize),
     /// Anything between 0 and 1.
     Knob,
+    /// A knob without ends: clicks from where it was, to the left below 0.
+    Dial,
 }
 
 fn grip(world: &mut World, part: &str) -> Option<Grip> {
@@ -36,6 +38,7 @@ fn grip(world: &mut World, part: &str) -> Option<Grip> {
     let kind = |setting: &Setting| match (setting.key, setting.kind) {
         ("closed", SettingKind::Switch) if state["latching"] == true => Some(Grip::Toggle),
         ("closed", SettingKind::Switch) => Some(Grip::Button),
+        ("position", SettingKind::Number { min, .. }) if min < 0.0 => Some(Grip::Dial),
         ("position", SettingKind::Number { max, step, .. }) if step >= 1.0 => Some(Grip::Positions(max as usize)),
         ("position", SettingKind::Number { .. }) => Some(Grip::Knob),
         _ => None,
@@ -61,6 +64,9 @@ pub fn controls(world: &mut World, _args: &Args) -> Result {
                 json!({ "part": part, "is": "switch", "position": state["position"], "positions": (0..=last).collect::<Vec<_>>() })
             }
             Grip::Knob => json!({ "part": part, "is": "knob", "position": state["position"], "positions": "0 to 1" }),
+            Grip::Dial => {
+                json!({ "part": part, "is": "dial", "position": state["position"], "positions": "whole clicks, to the left below 0" })
+            }
         });
     }
     let plugs: Vec<Value> = plugs_of(world).iter().map(|plug| shown(world, plug)).collect();
@@ -195,6 +201,7 @@ pub fn switch(world: &mut World, args: &Args) -> Result {
         (Grip::Toggle | Grip::Button, Some(other)) => return Err(format!("{part} is open or closed, not {other}")),
         // from one end to the other, where a slide switch rests
         (Grip::Positions(last), None) => ("position", json!(if state["position"] == last { 1.min(last) } else { last })),
+        (Grip::Dial, None) => ("position", json!(state["position"].as_i64().unwrap_or(0) + 1)),
         (Grip::Knob, None) => return Err(format!("{part} turns from 0 to 1: say where to")),
         (_, Some(_)) => ("position", position.cloned().unwrap_or_default()),
     };

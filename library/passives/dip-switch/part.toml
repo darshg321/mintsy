@@ -1,0 +1,159 @@
+# KiCad counts the pads around the case: a switch with n poles has pads 1 and 2n on the first.
+name = "DIP switches"
+description = "Rows of small switches in one case; each is a part of its own, SW1/1, SW1/2 and so on"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "wear, voltage and current ratings"
+model = "Module"
+kind = "passive"
+by_pad = true
+
+[[inside]]
+ref = "1"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A1", 2 = "B1" }
+
+[[inside]]
+ref = "2"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A2", 2 = "B2" }
+
+[[inside]]
+ref = "3"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A3", 2 = "B3" }
+
+[[inside]]
+ref = "4"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A4", 2 = "B4" }
+
+[[inside]]
+ref = "5"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A5", 2 = "B5" }
+
+[[inside]]
+ref = "6"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A6", 2 = "B6" }
+
+[[inside]]
+ref = "7"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A7", 2 = "B7" }
+
+[[inside]]
+ref = "8"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A8", 2 = "B8" }
+
+[[inside]]
+ref = "9"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A9", 2 = "B9" }
+
+[[inside]]
+ref = "10"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A10", 2 = "B10" }
+
+[[inside]]
+ref = "11"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A11", 2 = "B11" }
+
+[[inside]]
+ref = "12"
+value = ""
+symbol = "Switch:SW_DIP_x01"
+wires = { 1 = "A12", 2 = "B12" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x02"], pins = 4 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "B2", 4 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x03"], pins = 6 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "B3", 5 = "B2", 6 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x04"], pins = 8 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "B4", 6 = "B3", 7 = "B2", 8 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x05"], pins = 10 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "B5", 7 = "B4", 8 = "B3", 9 = "B2", 10 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x06"], pins = 12 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "B6", 8 = "B5", 9 = "B4", 10 = "B3", 11 = "B2", 12 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x07"], pins = 14 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "A7", 8 = "B7", 9 = "B6", 10 = "B5", 11 = "B4", 12 = "B3", 13 = "B2", 14 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x08"], pins = 16 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "A7", 8 = "A8", 9 = "B8", 10 = "B7", 11 = "B6", 12 = "B5", 13 = "B4", 14 = "B3", 15 = "B2", 16 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x09"], pins = 18 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "A7", 8 = "A8", 9 = "A9", 10 = "B9", 11 = "B8", 12 = "B7", 13 = "B6", 14 = "B5", 15 = "B4", 16 = "B3", 17 = "B2", 18 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x10"], pins = 20 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "A7", 8 = "A8", 9 = "A9", 10 = "A10", 11 = "B10", 12 = "B9", 13 = "B8", 14 = "B7", 15 = "B6", 16 = "B5", 17 = "B4", 18 = "B3", 19 = "B2", 20 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x11"], pins = 22 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "A7", 8 = "A8", 9 = "A9", 10 = "A10", 11 = "A11", 12 = "B11", 13 = "B10", 14 = "B9", 15 = "B8", 16 = "B7", 17 = "B6", 18 = "B5", 19 = "B4", 20 = "B3", 21 = "B2", 22 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_DIP_x12"], pins = 24 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "A3", 4 = "A4", 5 = "A5", 6 = "A6", 7 = "A7", 8 = "A8", 9 = "A9", 10 = "A10", 11 = "A11", 12 = "A12", 13 = "B12", 14 = "B11", 15 = "B10", 16 = "B9", 17 = "B8", 18 = "B7", 19 = "B6", 20 = "B5", 21 = "B4", 22 = "B3", 23 = "B2", 24 = "B1" }

@@ -258,7 +258,7 @@ static COMMANDS: &[Command] = &[
     command("hold", "Press a push button and keep it down until `release`, for example to press another one meanwhile", &[PART, REACT, LEAST], Does::Board(hands::hold)),
     command("release", "Let a held button go", &[PART, REACT, LEAST], Does::Board(hands::release)),
     command("switch", "Move a switch, jumper or knob, which stays there", &[
-        PART, may("position", Kind::Any, "on or off, a number from `controls`, or 0 to 1 for a knob; the other position otherwise"), REACT,
+        PART, may("position", Kind::Any, "on or off, a number from `controls`, 0 to 1 for a knob, or clicks for a dial; the other position or one click more otherwise"), REACT,
     ], Does::Board(hands::switch)),
     command("plug", "Put a cable, supply, battery, card or module into its connector while the board runs; with `model`, something new", &[
         need("part", Kind::Text, "the connector or the plug, from `controls`; for something new a name of its own, like CARD1"),

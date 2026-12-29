@@ -323,3 +323,131 @@ fn marks_of_diodes_against_their_names() {
     assert!(wrong.is_empty(), "{wrong:?}");
     assert!(all.is_empty() || same > 100, "{same} agree");
 }
+
+/// Symbols that stand for no product, only for a sort of part. A board that uses one has it simulated, and where the names of its pins say what they
+/// are, the pads are those.
+#[test]
+fn symbols_without_a_product_are_known() {
+    // not simulated: what measures or makes voltages by itself, transformers, what is there for high voltages, and codes
+    const NOT_YET: &[&str] = &[
+        "Ammeter",
+        "Voltmeter",
+        "Ohmmeter",
+        "Oscilloscope",
+        "FrequencyCounter",
+        "Galvanometer",
+        "Battery",
+        "Solar",
+        "Thermocouple",
+        "Transformer",
+        "GDT",
+        "SparkGap",
+        "Memristor",
+        "Circulator",
+        "CircuitBreaker",
+        "DelayLine",
+        "HallGenerator",
+        "Peltier",
+        "Lamp",
+        "Microphone",
+        "DIAC",
+        "D_Bridge",
+        "D_Laser",
+        "D_Photo",
+        "D_SiPM",
+        "D_Shockley",
+        "D_Current-regulator",
+        "D_Capacitance",
+        "D_Radiation",
+        "D_Temperature",
+        "D_Tunnel",
+        "D_Unitunnel",
+        "D_TVS",
+        "D_Zener",
+        "Varistor",
+        "Filter_EMI_C",
+        "Filter_EMI_LCL",
+        "Filter_EMI_LLL",
+        "L_Pack",
+        "NetTie_3",
+        "NetTie_4",
+        "Opamp",
+        "Thermistor",
+        "R_Potentiometer_Dual",
+        "R_Shunt",
+        "VoltageDivider",
+        "C_Feedthrough",
+        "C_Trim_Differential",
+        "C_Polarized",
+        "Heater",
+        "LED_Pad",
+        "LED_Series_Pad",
+        "SW_Coded",
+        "SW_DP",
+        "SW_E3",
+        "SW_MMI",
+        "SW_MEC_5G",
+        "SW_NKK",
+        "SW_Push_DPDT",
+        "SW_Push_Dual",
+        "SW_Push_Lamp",
+        "SW_Push_Open_Dual",
+        "SW_Reed_SPDT",
+        "SW_Rotary_2x6",
+        "SW_Rotary_3x4",
+        "SW_Rotary_4x3",
+        "SW_SPST_L",
+        "SW_Slide_DPDT",
+        "Q_Dual_NMOS_PMOS",
+        "Q_Dual_NPN_C2",
+        "Q_Dual_PNP_C2",
+        "Q_Dual_NPN_NPN_BRT",
+        "Q_Dual_NPN_PNP_BRT",
+        "Q_Dual_PNP_NPN_BRT",
+        "Q_Dual_PNP_PNP_BRT",
+        "Q_NPN_Darlington",
+        "Q_PNP_Darlington",
+        "Q_NPN_BRT",
+        "Q_PNP_BRT",
+        "Q_NPN_CurrentMirror",
+        "Q_PNP_CurrentMirror",
+        "Q_NIGBT",
+        "Q_NJFET",
+        "Q_PJFET",
+        "Q_NUJT",
+        "Q_PUJT",
+        "Q_Photo",
+        "Q_SCR",
+        "Q_Triac",
+    ];
+    let (mut unknown, mut count) = (Vec::new(), 0);
+    for symbol in symbols() {
+        let (library, name) = symbol.symbol.split_once(':').unwrap();
+        let is_sort =
+            matches!(library, "Device" | "Switch" | "Jumper") || library.starts_with("Transistor_") && name.starts_with("Q_");
+        // resistors are known by their value alone
+        if !is_sort
+            || name == "R"
+            || name.starts_with("R_") && !name.contains("Potentiometer")
+            || NOT_YET.iter().any(|open| name.starts_with(open))
+        {
+            continue;
+        }
+        let letters = symbol.fields.get("Reference").cloned().unwrap_or_default();
+        let found = identify::identify(self::library(), &Component { reference: format!("{letters}1"), ..symbol.clone() });
+        count += 1;
+        if found.coverage.status == Status::Unmodelled {
+            unknown.push(format!("{} ({})", symbol.symbol, found.coverage.why));
+            continue;
+        }
+        // S, G and D of twins, whose symbols do not say which of the two they mean
+        let Some(part) = found.part.filter(|_| name.contains("MOS_") || name.contains("NPN_") || name.contains("PNP_")) else {
+            continue;
+        };
+        for (drawn, pin) in symbol.pins.iter().zip(&part.pins) {
+            assert_eq!(drawn.function.get(..1), pin.name.get(..1), "{}, pad {}", symbol.symbol, pin.number);
+        }
+    }
+    println!("{count} symbols");
+    assert!(unknown.is_empty(), "{unknown:#?}");
+}

@@ -679,7 +679,10 @@ fn role_of(rule: &Rule, roles: &[&str], function: &str) -> Option<String> {
     }
     let names: Vec<&str> =
         std::iter::once(whole.as_str()).chain(whole.split(['/', '(', ')', ' ']).filter(|name| !name.is_empty())).collect();
-    let exact = names.iter().find(|name| roles.contains(name)).map(|name| (*name).to_owned());
+    // an entry that gives the name of one role to another means it: the two ends of a clamp for both directions are A1 and A2 in the symbol
+    let given = |name: &str| rule.functions.iter().find(|(role, names)| *role != name && names.iter().any(|own| own == name));
+    let exact = names.iter().find(|name| roles.contains(name));
+    let exact = exact.map(|name| given(name).map_or_else(|| (*name).to_owned(), |(role, _)| role.clone()));
     exact.or_else(|| {
         names.iter().find_map(|name| {
             let known = |patterns: &Vec<String>| patterns.iter().any(|p| pattern::matches(p, name).is_some());

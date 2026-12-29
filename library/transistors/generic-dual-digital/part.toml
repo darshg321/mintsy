@@ -1,0 +1,14 @@
+name = "Two transistors with resistors in one case"
+description = "Pairs of digital transistors: better nothing than a transistor without its resistors, whose values the symbol does not say"
+status = "assumed"
+generic = true
+rank = 57
+leaves_out = "everything"
+model = "Unmodelled"
+note = "two transistors with resistors in them, whose values are not known"
+
+[[match]]
+when = [
+  { symbol = ["*:Q_Dual_*_BRT_*"] },
+  { symbol = ["Transistor_BJT:*"], description = ["*Resistor*"], named = ["E1", "B1", "C1", "E2", "B2", "C2"] },
+]

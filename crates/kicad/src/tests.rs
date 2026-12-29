@@ -3,6 +3,7 @@ use crate::harness::Plug;
 use crate::netlist::{Component, Pin};
 use board::PinSpec;
 
+mod generic;
 mod polarity;
 
 type Pads<'a> = &'a [(&'a str, &'a str, &'a str)];
@@ -394,7 +395,9 @@ fn a_module_brings_its_parts() {
 #[test]
 fn the_parts_of_all_modules_are_known() {
     let library = Library::built_in().unwrap();
-    let modules: Vec<_> = library.heads().filter(|head| head.model == "Module").map(|head| head.id.clone()).collect();
+    // those for any pair of transistors or row of switches are in `generic`
+    let modules = library.heads().filter(|head| head.model == "Module" && !head.generic);
+    let modules: Vec<_> = modules.map(|head| head.id.clone()).collect();
     assert!(modules.len() >= 4, "{modules:?}");
     for id in modules {
         let entry = library.entry(&id).unwrap_or_else(|| panic!("{id} has a mistake"));

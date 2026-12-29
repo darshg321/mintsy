@@ -235,7 +235,7 @@ fn brief_sheets(head: &Head, draft: &Draft) -> Value {
     let roots = roots(head);
     let one = |sheet: &library::Datasheet| {
         let file = sheet.path_in(&roots);
-        json!({ "title": sheet.title, "url": sheet.url, "file": host::fs::is_file(&file).then_some(file) })
+        json!({ "title": sheet.title, "url": if sheet.url == "?" { sheet.url.clone() } else { sheet.link() }, "gone": sheet.remark(), "file": host::fs::is_file(&file).then_some(file) })
     };
     draft.entry.datasheet.iter().map(one).collect()
 }

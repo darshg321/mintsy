@@ -46,3 +46,124 @@ params = { position = 1 }
 when = [{ symbol = ["*:SolderJumper_3_Open*", "*:Jumper_3_Open*"], pins = 3 }]
 note = "open until its position is set"
 params = { position = 0 }
+
+# In these symbols the middle contact is on another pad: A is the first throw, B the common one, C the second.
+[[match]]
+when = [{ symbol = ["*:SW_SPDT_312", "*:SW_Wuerth_450301014042"], pins = 3 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "T2", 3 = "T1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_SPDT_321", "*:SW_Nidec_CAS-120A1"], pins = 3 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T2", 2 = "COM", 3 = "T1" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Push_SPDT", "*:SW_SPDT_XKB_DMx-xxxx-1", "*:SW_SPDT_MSM"], pins = 3 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "COM", 3 = "T2" }
+
+[[match]]
+when = [{ symbol = ["*:SW_SP3T"], pins = 4 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "COM", 4 = "T3" }
+
+[[match]]
+when = [{ symbol = ["*:SW_SP3T_NR01103"], pins = 7 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", C = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_SP4T_NR01104"], pins = 7 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", C = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_SP5T_NR01105"], pins = 7 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", C = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x3_MP"], pins = 5 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x4_MP"], pins = 6 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x5_MP"], pins = 7 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", 6 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x6_MP"], pins = 8 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", 6 = "T6", 7 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x7_MP"], pins = 9 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", 6 = "T6", 7 = "T7", 8 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x8_MP"], pins = 10 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", 6 = "T6", 7 = "T7", 8 = "T8", 9 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x9_MP"], pins = 11 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", 6 = "T6", 7 = "T7", 8 = "T8", 9 = "T9", 10 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Rotary_1x12"], pins = 13 }]
+note = "connects its common pad to the first of the others until its position is set"
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "T1", 2 = "T2", 3 = "T3", 4 = "T4", 5 = "T5", 6 = "T6", 7 = "T7", 8 = "T8", 9 = "T9", 10 = "T10", 11 = "T11", 12 = "T12", 13 = "COM" }

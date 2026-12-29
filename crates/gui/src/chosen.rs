@@ -555,12 +555,18 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
     {
         shown.push(format!("Not simulated: {leaves}"));
     }
-    let sheets: Vec<(&str, &str)> = library["datasheets"]
+    // with the address, and what there is to say about it
+    let sheets: Vec<(&str, &str, String)> = library["datasheets"]
         .as_array()
         .into_iter()
         .flatten()
         .filter_map(|sheet| {
-            Some((sheet["title"].as_str().unwrap_or("Datasheet"), sheet["url"].as_str().filter(|url| url.starts_with("http"))?))
+            let url = sheet["url"].as_str().filter(|url| url.starts_with("http"))?;
+            Some((
+                sheet["title"].as_str().unwrap_or("Datasheet"),
+                url,
+                sheet["gone"].as_str().map_or_else(|| url.to_owned(), crate::glance::sentence),
+            ))
         })
         .collect();
     let figures = library["figures"].as_object();
@@ -580,8 +586,8 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
     {
         app.edit_entry(entry, library["library"].as_str(), Some(name));
     }
-    for (title, url) in &sheets {
-        if link(ui, title).on_hover_text(*url).clicked() {
+    for (title, url, about) in &sheets {
+        if link(ui, title).on_hover_text(about).clicked() {
             ui.open_url(egui::OpenUrl::new_tab(*url));
         }
     }
@@ -604,7 +610,7 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
             let cited = [source.to_owned(), page.map_or_else(String::new, |page| format!("page {page}"))];
             let cited = cited.iter().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(", ");
             match (page, sheets.first()) {
-                (Some(page), Some((_, url))) if !cited.is_empty() => {
+                (Some(page), Some((_, url, _))) if !cited.is_empty() => {
                     if crate::widgets::link_in(ui, &cited, theme::small()).clicked() {
                         ui.open_url(egui::OpenUrl::new_tab(format!("{url}#page={page}")));
                     }
