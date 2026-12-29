@@ -214,19 +214,22 @@ impl<M: Model> Waves<M> {
         // nothing but the state changes, as long as steps follow
         let inputs = &locals[2..];
         let ahead = Wave::first(self.steps);
-        let is_quiet = inputs.iter().all(|wave| ((*wave ^ Wave::splat(wave.bit(0))) & ahead).is_low());
-        let constant = inputs.iter().enumerate().fold(0, |key, (at, wave)| key | u64::from(wave.bit(0)) << at) << count;
-        // a state that follows itself, with nothing around it that moves, is the last one
-        let rests = count > 1 && is_quiet && u64::from(own.next[(starts | constant) as usize]) == starts;
-        // Those that take nothing in keep what they have, and if only one is left it depends on nothing but itself.
-        let states = (2 + own.outside.len() + own.domains.len()) as u32;
-        let moves = |member: &Member| {
-            member.enable >= states || !(locals[member.enable as usize] & locals[member.clock as usize] & ahead).is_low()
-        };
-        let moving = own.members.iter().enumerate().filter(|(_, member)| !rests && moves(member));
-        let moving = moving.fold(0_u16, |all, (at, _)| all | 1 << at);
-        if count == 1 || moving == 0 || moving.is_power_of_two() && own.gates.len() <= FEW_GATES {
-            let at = if count == 1 { 0 } else { moving.trailing_zeros() as usize };
+        let (mut is_quiet, mut constant, mut moving) = (false, 0, 1_u16);
+        if count > 1 {
+            is_quiet = inputs.iter().all(|wave| ((*wave ^ Wave::splat(wave.bit(0))) & ahead).is_low());
+            constant = inputs.iter().enumerate().fold(0, |key, (at, wave)| key | u64::from(wave.bit(0)) << at) << count;
+            // a state that follows itself, with nothing around it that moves, is the last one
+            let rests = is_quiet && u64::from(own.next[(starts | constant) as usize]) == starts;
+            // Those that take nothing in keep what they have, and if only one is left it depends on nothing but itself.
+            let states = (2 + own.outside.len() + own.domains.len()) as u32;
+            let moves = |member: &Member| {
+                member.enable >= states || !(locals[member.enable as usize] & locals[member.clock as usize] & ahead).is_low()
+            };
+            let all = own.members.iter().enumerate().filter(|(_, member)| !rests && moves(member));
+            moving = all.fold(0, |all, (at, _)| all | 1 << at);
+        }
+        if moving == 0 || moving.is_power_of_two() && (count == 1 || own.gates.len() <= FEW_GATES) {
+            let at = moving.trailing_zeros() as usize;
             own.members.iter().enumerate().for_each(|(other, member)| {
                 if other != at {
                     self.store(member.out, level(other));
