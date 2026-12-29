@@ -690,3 +690,48 @@ fn role_of(rule: &Rule, roles: &[&str], function: &str) -> Option<String> {
         })
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ENTRY: &str = "name = \"XT99\"\ndescription = \"\"\nstatus = \"assumed\"\nleaves_out = \"wear\"\nmodel = \"MODEL\"\nkind = \"passive\"\n\
+        [[package]]\nfootprint = [\"*XT99*\"]\n[package.pads]\nPADS\n[[match]]\nwhen = [{ id = [\"XT99*\"] }]\n";
+
+    /// A part that somebody has described, with the names of its pins in the symbol.
+    fn described(model: &str, pads: &str, pins: &[(&str, &str)]) -> Identified {
+        let folder = std::env::temp_dir().join(format!("boardsim-described-{}-{model}", std::process::id()));
+        std::fs::create_dir_all(folder.join("xt99")).unwrap();
+        std::fs::write(folder.join("xt99/part.toml"), ENTRY.replace("MODEL", model).replace("PADS", pads)).unwrap();
+        let library = Library::open(&[library::Shelf { folder: folder.clone(), user: true, index: false }]).unwrap();
+        let pin =
+            |(number, function): &(&str, &str)| Pin { number: (*number).into(), function: (*function).into(), ..Pin::default() };
+        let component = Component {
+            reference: "X1".into(),
+            value: "XT99".into(),
+            symbol: "own:XT99".into(),
+            footprint: "own:XT99".into(),
+            fitted: true,
+            pins: pins.iter().map(pin).collect(),
+            ..Component::default()
+        };
+        let identified = identify(&library, &component);
+        std::fs::remove_dir_all(folder).unwrap();
+        identified
+    }
+
+    /// The symbol of a button with four legs calls them by their numbers. That says nothing about which of them are one side of the
+    /// contact, so an entry that does has nothing to disagree with.
+    #[test]
+    fn a_number_at_a_pin_is_no_name() {
+        let legs = [("1", "1"), ("2", "2"), ("3", "3"), ("4", "4")];
+        let button = described("Switch", "1 = \"1\"\n2 = \"1\"\n3 = \"2\"\n4 = \"2\"", &legs);
+        assert_eq!(button.findings, []);
+        let sides: Vec<String> = button.part.unwrap().pins.into_iter().map(|pin| pin.name).collect();
+        assert_eq!(sides, ["1", "1", "2", "2"]);
+        // names that do say something are still compared
+        let turned = described("Diode", "1 = \"K\"\n2 = \"A\"", &[("1", "A"), ("2", "K")]);
+        assert_eq!(turned.findings.len(), 1, "{:?}", turned.findings);
+        assert!(turned.findings[0].message.contains("do not agree about its pins"));
+    }
+}
