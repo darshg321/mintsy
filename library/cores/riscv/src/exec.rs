@@ -34,9 +34,7 @@ impl Cpu {
             }
             if i64::from(run.cycles) > left || self.stepping {
                 match self.careful(runs, run, pc, left) {
-                    Careful::Cut(cut) => {
-                        run = cut;
-                    }
+                    Careful::Cut(cut) => run = cut,
                     Careful::Jump(target) => {
                         pc = target;
                         left -= i64::from(self.config.timing.trap);
