@@ -304,8 +304,8 @@ impl Rp2040 {
         };
         let target = until.min(turn).max(start + 1);
         // nothing happens at all
-        let sleeps = |core: &Box<Other>| off[core.index] || core.sleeps(soc, target);
-        if asleep == [true, true] && soc.earliest() > target && self.cores.iter().flatten().all(sleeps) {
+        let sleeps = |core: &Other| off[core.index] || core.sleeps(soc, target);
+        if asleep == [true, true] && soc.earliest() > target && self.cores.iter().flatten().all(|core| sleeps(core)) {
             self.cores.iter_mut().flatten().filter(|core| !off[core.index]).for_each(|core| core.cpu.sleep_until(target));
             (soc.now, self.turned) = (target, target);
             soc.line.follow(target);
