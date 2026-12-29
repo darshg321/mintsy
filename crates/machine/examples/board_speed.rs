@@ -52,6 +52,7 @@ fn main() -> Result<(), String> {
     if copper {
         circuit::lay(&loaded, machine.board());
     }
+    usb::load_programs(&mut machine);
     let ready = start.elapsed();
     let before = worked(start);
     let end = machine.run_for(ms * 1_000_000);

@@ -29,6 +29,7 @@ fn boards() {
             let start = Instant::now();
             let mut machine = Machine::new(&loaded.spec, linked::model, &loaded.programs).unwrap();
             circuit::lay(&loaded, machine.board());
+            usb::load_programs(&mut machine);
             let on = start.elapsed().as_secs_f64();
             machine.run_for(1_000_000_000).unwrap();
             let before = cpu_seconds();

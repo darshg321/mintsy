@@ -19,4 +19,5 @@ circuit.workspace = true
 kicad.workspace = true
 library.workspace = true
 linked.workspace = true
+usb.workspace = true
 parts.workspace = true
