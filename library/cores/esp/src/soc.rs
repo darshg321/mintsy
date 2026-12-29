@@ -588,6 +588,7 @@ impl Soc {
     }
 
     /// One 32-bit register, at an aligned address.
+    #[inline]
     pub fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
         let unit = self.unit(address);
         if !self.alive(unit, address) {
@@ -600,7 +601,7 @@ impl Soc {
     }
 
     /// The same, with an address that counts as in the ESP32-S3.
-    #[inline]
+    #[inline(always)]
     pub fn read_unit(&mut self, mem: &mut Memory, unit: Unit, address: u32) -> Result<u32, BusError> {
         let (offset, short) = (address & 0xFFC, address & 0x3FC);
         Ok(match unit {
