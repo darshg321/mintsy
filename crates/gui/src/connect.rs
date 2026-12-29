@@ -85,6 +85,8 @@ impl Connect {
 fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: &str) -> Option<String> {
     let field = ui.add(TextEdit::singleline(search).hint_text("Search").desired_width(f32::INFINITY));
     field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search what goes in"));
+    // before it gets the keyboard back
+    let goes = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     if ui.memory(|memory| memory.focused().is_none()) {
         field.request_focus();
     }
@@ -98,7 +100,6 @@ fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: 
         let says = dim(ui, "Nothing here is called that");
         ui.label(says);
     }
-    let goes = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
     let mut wanted = fits.iter().chain(&others).next().filter(|_| goes).map(|thing| text(thing, "model"));
     let mut list = |ui: &mut Ui, things: &[&Value]| {
         for thing in things {

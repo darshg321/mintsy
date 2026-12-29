@@ -202,6 +202,9 @@ fn a_sensor_is_found_by_its_name() {
     bench.write("xyz");
     bench.pass(20);
     assert!(bench.is_there("Nothing here is called that"));
+    (0..3).for_each(|_| bench.key(Modifiers::NONE, Key::Backspace));
+    bench.key(Modifiers::NONE, Key::Enter);
+    bench.wait_for("What goes in: SHT4");
 }
 
 /// The same project again, after a change in `KiCad`: the board is switched on as it is drawn now.

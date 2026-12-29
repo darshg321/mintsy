@@ -856,10 +856,15 @@ fn the_copper_of_a_layout_can_be_asked_and_left_out() {
     bench.click_on("Listen");
     bench.wait_for("Listen again");
     assert!(bench.is_there("nothing is radiated") || bench.is_there("The strongest wires"));
-    // one sentence: with the firmware, which is not in git, it comes from the layout, and without it nothing does
+    // one sentence: with the firmware, which is not in git, it comes from the layout, and without it the chip starts again and again on
+    // both, or nothing has happened yet
     bench.key(CTRL_SHIFT, Key::D);
     bench.click_on("Is it the layout?");
-    bench.wait_for("comes from the layout");
+    let start = Instant::now();
+    while !["from the layout", "Both do the same for"].iter().any(|says| bench.is_there(says)) {
+        assert!(start.elapsed() < PATIENCE, "waited in vain for an answer");
+        bench.pass(20);
+    }
     // a supply has no edges, and that is said
     bench.app_mut().show_edge("+3V3");
     bench.wait_for("Nothing is known about edges on +3V3");
