@@ -302,7 +302,7 @@ impl Soc {
                         }
                     }
                     self.gpio.list_inputs();
-                    if signal::function(pad, new) == signal::NONE {
+                    if (self.chip.function)(pad, new) == signal::NONE {
                         self.report_feature(Unit::IoMux, &format!("function {new} of GPIO{pad}"));
                     }
                 }

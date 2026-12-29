@@ -266,7 +266,7 @@ impl Gpio {
     }
 
     /// What the pad does to its wire, from everything that has a say in it.
-    fn state(&self, pad: usize) -> Pad {
+    pub fn state(&self, pad: usize) -> Pad {
         if self.vdd < 1.0 {
             return Pad::Floats;
         }
@@ -281,8 +281,8 @@ impl Gpio {
             (self.digital(pad), self.regs.open_drain(pad), self.regs.strength(pad), self.regs.pulls(pad))
         };
         if line.enabled {
-            // the drive strengths 1 and 2 are swapped on these two (TRM register 6.36)
-            let strength = if matches!(pad, 17 | 18) { [0, 2, 1, 3][strength] } else { strength };
+            let swapped = self.chip.swapped_strengths >> pad & 1 != 0;
+            let strength = if swapped { [0, 2, 1, 3][strength] } else { strength };
             match line.drive {
                 Drive::Low => return Pad::Drives(0.0, DRIVE_OHMS[strength]),
                 Drive::High if !open_drain => return Pad::Drives(self.vdd, DRIVE_OHMS[strength]),

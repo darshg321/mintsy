@@ -2,7 +2,7 @@
 //! those of the C3 TRM, written out by hand; the tables of the crate come from the headers of ESP-IDF.
 use crate::bench;
 use crate::clock::TICK_HZ;
-use crate::gpio::signal;
+use crate::gpio::{Pad, signal};
 use crate::memory::Memory;
 use crate::rig::{models, part, resistors};
 use crate::soc::Soc;
@@ -202,4 +202,36 @@ fn every_register_can_be_touched() {
             bench.run(1);
         }
     }
+}
+
+/// Datasheet table 2-1, note 4: 10 mA at GPIO2 to GPIO5, 20 mA at most others. The driver writes 1 for 20 mA at the first ones.
+#[test]
+fn some_pads_count_their_strength_differently() {
+    let mut bench = Bench::new(&[]);
+    let mut ohms = |pad: usize, strength: Option<u32>| {
+        let mux = 0x6000_9004 + 4 * pad as u32;
+        let (config, selected) = (bench.read(mux) & !(7 << 12) | 1 << 12, 1 << pad);
+        bench.write(mux, strength.map_or(config, |strength| config & !(3 << 10) | strength << 10));
+        bench.write(GPIO + 0x24, selected); // ENABLE_W1TS
+        match bench.0.gpio.state(pad) {
+            Pad::Drives(_, ohms) => ohms,
+            other => panic!("{other:?}"),
+        }
+    };
+    let [ten, twenty] = [66.0, 33.0];
+    assert_eq!([4, 5, 6, 17].map(|pad| ohms(pad, None)), [ten, ten, twenty, twenty]);
+    assert_eq!([4, 6, 17].map(|pad| ohms(pad, Some(1))), [twenty, ten, ten]);
+}
+
+/// SPI2 on its own pads by IO MUX (datasheet table 2-4) has a model, and JTAG has none.
+#[test]
+fn only_functions_without_a_model_are_reported() {
+    let mut bench = Bench::new(&[]);
+    for pad in [2, 4, 5, 6, 7, 10] {
+        bench.write(0x6000_9004 + 4 * pad, 1 << 12);
+        bench.write(0x6000_9004 + 4 * pad, 2 << 12 | 1 << 9);
+    }
+    assert_eq!(bench.0.fabric.findings().len(), 0, "{:?}", bench.0.fabric.findings());
+    bench.write(0x6000_9004 + 4 * 6, 0);
+    assert_eq!(bench.0.fabric.findings().len(), 1);
 }
