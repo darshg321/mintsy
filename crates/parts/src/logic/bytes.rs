@@ -9,7 +9,7 @@ use board::{Ctx, Level, PinId};
 const WIRES: usize = 2;
 const MOVING: usize = 8;
 /// Bytes that are kept, a power of two.
-const KEPT: usize = 256;
+const KEPT: usize = 4096;
 
 #[derive(Default)]
 pub(super) struct Bytes {
@@ -29,14 +29,14 @@ struct State {
     high: u64,
 }
 
-/// A chip at rest and the byte that comes: what the answer depends on.
+/// A chip at rest and the byte that comes: what the answer depends on. Nodes have small numbers here, so that thousands of these stay small.
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct Question {
     state: State,
-    clock: usize,
+    clock: u8,
     mode: u8,
     /// Node, byte and the level at rest after it.
-    data: [Option<(usize, u8, bool)>; WIRES],
+    data: [Option<(u8, u8, bool)>; WIRES],
 }
 
 #[derive(Clone, Copy)]
@@ -101,9 +101,9 @@ impl Logic {
         if self.nodes.len() > 64 || data.len() > WIRES {
             return None;
         }
-        let wire = |(pin, bits): &(PinId, u8)| Some((self.node_at(*pin)?, *bits, ctx.level(*pin) == Level::High));
+        let wire = |(pin, bits): &(PinId, u8)| Some((self.node_at(*pin)? as u8, *bits, ctx.level(*pin) == Level::High));
         let data = std::array::from_fn(|at| data.get(at).and_then(wire));
-        Some(Question { state: self.state(), clock, mode, data })
+        Some(Question { state: self.state(), clock: clock as u8, mode, data })
     }
     fn state(&self) -> State {
         let bit = |on: bool, at: usize| u64::from(on) << at;

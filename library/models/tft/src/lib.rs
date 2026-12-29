@@ -357,16 +357,15 @@ impl Tft {
         let (exchanged, columns_back, rows_back) = self.turned();
         let [wide, high] = if exchanged { [self.glass[1], self.glass[0]] } else { self.glass };
         let mut rgb = std::mem::take(&mut self.screen.rgb);
-        for y in 0..high {
-            for x in 0..wide {
+        for (y, line) in rgb.chunks_exact_mut(3 * wide).enumerate() {
+            for (x, place) in line.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let (column, row) = if exchanged { (y, x) } else { (x, y) };
                 let column = if columns_back { self.glass[0] - 1 - column } else { column };
                 let row = if rows_back { self.glass[1] - 1 - row } else { row };
                 let row = self.shown_row(row + self.offset[1]);
                 let [first, second, third] = self.pixels[row * self.memory[0] + column + self.offset[0]];
                 let [red, blue] = if swaps { [third, first] } else { [first, third] };
-                let pixel = [red, second, blue].map(|colour| shade[usize::from(colour)]);
-                rgb[(y * wide + x) * 3..][..3].copy_from_slice(&pixel);
+                *place = [red, second, blue].map(|colour| shade[usize::from(colour)]);
             }
         }
         (self.screen.width, self.screen.height) = (wide as u32, high as u32);
