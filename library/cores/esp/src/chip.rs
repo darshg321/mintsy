@@ -457,13 +457,13 @@ impl<K: Core> Esp<K> {
         let volts = self.supply();
         let name = self.soc.name.clone();
         if let Some(volts) = volts.filter(|v| *v > VDD_MAX) {
-            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name, "VDD"], || {
                 format!("{name} gets {volts:.2} V; more than {VDD_MAX} V destroys it")
             });
         }
         let powered = volts.filter(|v| (VDD_DEAD..=VDD_MAX).contains(v));
         if let Some(volts) = powered.filter(|v| *v < VDD_MIN - 0.005) {
-            self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name], || {
+            self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name, "VDD"], || {
                 format!(
                     "{name} gets only {volts:.2} V; it needs {VDD_MIN} V, and radio, flash and brown-out detector act up below"
                 )
