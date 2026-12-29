@@ -575,8 +575,11 @@ fn blame_the_library(all: &mut [Finding]) {
 /// On a board that never had a supply every chip is without one. That is one finding, and explains the others.
 fn blame_missing_supply(all: &mut Vec<Finding>, plugs: &[String]) {
     let cause = all.len();
-    let follows =
-        |f: &&mut Finding| f.cause.is_none() && matches!(f.kind, Kind::Power | Kind::Silent | Kind::Level | Kind::Program);
+    let follows = |f: &&mut Finding| {
+        f.cause.is_none()
+            && !board::needs::is_about(f)
+            && matches!(f.kind, Kind::Power | Kind::Silent | Kind::Level | Kind::Program)
+    };
     all.iter_mut().filter(follows).for_each(|finding| finding.cause = Some(cause));
     let message = match plugs {
         [] => "nothing powers this board: plug something in that supplies it".to_owned(),

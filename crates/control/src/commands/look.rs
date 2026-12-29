@@ -30,18 +30,39 @@ pub fn plan(args: &Args) -> Plan {
 }
 
 /// Time to come up without programs: supplies, oscillators, and whatever a chip notices about its surroundings.
-const LOOK_OVER: Ns = 1_500_000_000;
+pub const LOOK_OVER: Ns = 1_500_000_000;
 
-pub fn check(args: &Args) -> Result<Value> {
+/// The board switched on without its programs, for as long as it takes to see what is wrong with it.
+pub fn looked_over(plan: Plan) -> Result<World> {
     // nothing runs here that could send an edge, so the copper is not worth waiting for
-    let mut plan = Plan { blank: true, ..plan(args) };
+    let mut plan = Plan { blank: true, ..plan };
     plan.changes.physics = Some(Physics::Ideal);
     let mut world = World::new(plan)?;
     let end = world.now() + LOOK_OVER;
     while world.now() < end {
         world.advance(end - world.now());
     }
-    // the processors have no programs on purpose here
+    Ok(world)
+}
+
+pub fn check(args: &Args) -> Result<Value> {
+    let mut world = looked_over(plan(args))?;
+    let findings = of_the_board(&mut world);
+    let copper = &world.loaded.copper;
+    let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
+    let mut result = json!({
+        "board": world.loaded.spec.name, "good": is_good(&findings), "findings": listed(&findings, true),
+        "simulated": simulated(&world), "library_lacks": missing_in(&world.loaded),
+        "copper": if copper.compared { compared } else { json!("no board file") }, "notes": world.loaded.notes,
+    });
+    if args.flag("full") {
+        result["parts"] = json!(world.loaded.coverage);
+    }
+    Ok(result)
+}
+
+/// What the simulation finds in the board itself. A processor without its program is so on purpose where this is asked.
+pub fn of_the_board(world: &mut World) -> Vec<Finding> {
     let processors = world.loaded.spec.processors.clone();
     // an FPGA without its design looks for one again and again, on wires that others drive meanwhile
     let status = world.machine.status();
@@ -54,18 +75,7 @@ pub fn check(args: &Args) -> Result<Value> {
             _ => false,
         }
     };
-    let findings: Vec<Finding> = world.findings().into_iter().filter(|f| !on_purpose(f)).collect();
-    let copper = &world.loaded.copper;
-    let compared = json!({ "opens": copper.opens, "shorts": copper.shorts, "notes": copper.notes });
-    let mut result = json!({
-        "board": world.loaded.spec.name, "good": is_good(&findings), "findings": listed(&findings, true),
-        "simulated": simulated(&world), "library_lacks": missing_in(&world.loaded),
-        "copper": if copper.compared { compared } else { json!("no board file") }, "notes": world.loaded.notes,
-    });
-    if args.flag("full") {
-        result["parts"] = json!(world.loaded.coverage);
-    }
-    Ok(result)
+    world.findings().into_iter().filter(|f| !on_purpose(f)).collect()
 }
 
 pub fn is_good(findings: &[Finding]) -> bool {

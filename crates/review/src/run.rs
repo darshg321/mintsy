@@ -17,8 +17,24 @@ pub struct Run {
     pub unknown: Vec<String>,
     /// Clocks that ran, in hertz, by net.
     pub clocks: BTreeMap<String, f64>,
+    /// Whether anything supplied it. Without that a run says nothing about the board.
+    pub has_supply: bool,
+    /// What the simulation found that keeps the board from working.
+    pub faults: Vec<Fault>,
     /// What the copper did, if it was part of the circuit.
     pub seen: Option<Seen>,
+}
+
+/// An error of the board, in the words of the simulation.
+#[derive(Debug, Clone, Default, Serialize)]
+pub struct Fault {
+    pub says: String,
+    /// What was measured.
+    pub shows: Vec<String>,
+    /// "power", "level": the kinds of findings.
+    pub kind: &'static str,
+    pub parts: Vec<String>,
+    pub nets: Vec<String>,
 }
 
 /// What a run with real wires showed.

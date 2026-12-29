@@ -239,7 +239,7 @@ impl Core {
             .map(|(index, part)| part.or_else(|| self.cause_of(index)).or_else(|| self.maker_of(index)))
             .collect();
         for (finding, cause) in self.findings.iter_mut().zip(causes) {
-            finding.cause = cause;
+            finding.cause = cause.filter(|_| !crate::needs::is_about(finding));
         }
     }
     pub(crate) fn net_named(&self, name: &str) -> Option<u32> {
@@ -320,6 +320,7 @@ impl Core {
             let finding = &self.findings[*other];
             *other != index
                 && finding.kind == Kind::Power
+                && !crate::needs::is_about(finding)
                 && (lost && is_plug(finding) && finding.severity == Severity::Error
                     || self.nets_of(finding).iter().any(|net| feeds.contains(net) && hurts(finding, *net))
                         && (!is_power || rank(*other) < rank(index) || comes_first(finding)))

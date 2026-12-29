@@ -12,6 +12,8 @@ pub const PARAM: &str = "capacitors";
 /// In place of a pin: the output of a converter that has no pin there, behind the coil at `SW`.
 pub const BEHIND_COIL: &str = "coil";
 const SWITCHED: &str = "SW";
+/// How every finding about them ends, but for one word.
+const SHEET: &str = "its data sheet a";
 /// A resistor, closed jumper or shunt up to here is a piece of wire, in ohms.
 const WIRE: f64 = 0.1;
 /// Values are 10 to 20 % apart and have a tolerance of that size: 20 uF are 22 uF.
@@ -287,6 +289,11 @@ fn find(spec: &BoardSpec, wires: &Wires, ground: &dyn Fn(&str) -> bool, asked: &
     }
 }
 
+/// Whether a finding is about such a capacitor. It holds for the board as it is drawn: no bad supply explains it, and it explains none.
+pub fn is_about(finding: &crate::Finding) -> bool {
+    finding.kind == Kind::Power && finding.message.contains(SHEET)
+}
+
 impl Core {
     /// Parts without the capacitors that their data sheets ask for. The wiring stays as it is while the board runs, so once is enough.
     pub(crate) fn look_at_needs(&mut self) {
@@ -310,9 +317,9 @@ impl Core {
             let place = if asked.net.is_empty() { &pin } else { &asked.net };
             self.report(severity, Kind::Power, &[&asked.part, place], || {
                 let than = match says {
-                    "has no capacitor" => "though its data sheet asks for one",
-                    "has less capacitance" => "than its data sheet asks for",
-                    _ => "than its data sheet allows",
+                    "has no capacitor" => format!("though {SHEET}sks for one"),
+                    "has less capacitance" => format!("than {SHEET}sks for"),
+                    _ => format!("than {SHEET}llows"),
                 };
                 let limit = asked.need.uf_max.filter(|_| says == "has more capacitance");
                 Story::new(format!("{} {says} at {place} {than}", asked.part))

@@ -14,6 +14,48 @@ pub fn apply(numbers: &Numbers, open: &[Open], remarks: &mut Vec<Remark>) {
     field(seen, remarks);
 }
 
+/// A board that the simulation could not bring to work is none to order, whatever its copper is like. Said once: what a rule has found
+/// too stays with the rule, which knows more about it.
+pub fn faults(board: &Board, remarks: &mut Vec<Remark>) {
+    // the rule, and the words of the simulation about the same
+    const SAME: [(&str, &str); 2] = [("needed-capacitors", " data sheet "), ("capacitor-rating", " is rated for ")];
+    let part_of = |name: &String| name.split('.').next().unwrap_or(name).to_owned();
+    for fault in board.run.iter().flat_map(|run| &run.faults) {
+        let is_same = |old: &Remark| {
+            SAME.iter().any(|(rule, words)| old.rule == *rule && fault.says.contains(words))
+                && old.places.iter().flat_map(|place| &place.parts).any(|part| fault.parts.contains(&part_of(part)))
+        };
+        if remarks.iter().any(is_same) {
+            continue;
+        }
+        let area = match fault.kind {
+            "power" => Area::Supplies,
+            "limits" => Area::Voltage,
+            _ => Area::Signals,
+        };
+        let mut why = "The simulation of the board as it is drawn comes to this, whatever its layout is like".to_owned();
+        if !fault.shows.is_empty() {
+            let _ = write!(why, " ({})", fault.shows.join(", "));
+        }
+        why.push('.');
+        let place = |name: &String| {
+            let part = board.layout.parts.iter().find(|part| part.reference == *name)?;
+            Some(Place { parts: vec![name.clone()], nets: fault.nets.clone(), ..Place::at(part.at) })
+        };
+        let mut places: Vec<Place> = fault.parts.iter().filter_map(place).collect();
+        if places.is_empty() {
+            places.push(Place { parts: fault.parts.clone(), nets: fault.nets.clone(), ..Place::default() });
+        }
+        let remark = Remark::new("does-not-work", area, Verdict::Serious, fault.says.clone(), why);
+        remarks.push(
+            remark
+                .sure(Sure::Likely, Basis::Run)
+                .source("the simulation of the board, by the netlist and the figures of its parts")
+                .places(places),
+        );
+    }
+}
+
 fn pad_place(board: &Board, pin: &str) -> Place {
     let layout = &board.layout;
     let pad = layout.pads.iter().find(|pad| board.pad_name(pad) == pin);

@@ -38,7 +38,7 @@ pub use buses::PULL_UPS;
 pub use currents::{Counted, Open};
 pub use maker::Maker;
 pub use report::{html, markdown, text};
-pub use run::{Disturbed, Field, Run, Sag, Seen};
+pub use run::{Disturbed, Fault, Field, Run, Sag, Seen};
 
 use kicad::layout::Point;
 use serde::Serialize;
@@ -463,6 +463,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     }
     let open = if any(&[Area::Heat, Area::Supplies]) { numbers.open() } else { Vec::new() };
     evidence::apply(&numbers, &open, &mut remarks);
+    evidence::faults(board, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
@@ -615,6 +616,9 @@ fn not_judged(board: &Board, wish: &Wish) -> Vec<String> {
         open.push(
             "what the board is for: loads and cables that are not plugged in, the case around it, laws it has to meet".to_owned(),
         );
+    }
+    if board.run.as_ref().is_none_or(|run| !run.has_supply) {
+        open.push("whether the board starts: nothing supplied it when it was tried".to_owned());
     }
     if board.run.as_ref().is_none_or(|run| !run.with_programs) {
         open.push(
