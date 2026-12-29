@@ -241,11 +241,33 @@ fn an_i2s_amplifier_takes_channel_and_gain_from_its_straps() {
     // open, its own pull-down switches it off
     assert!(run(&["R1 Resistor 1=/SD 2=/X ohms:1"], 48_000, [left, right]).0.is_empty());
     // "LRCLK clocks at 11.025kHz, 12kHz, 22.05kHz and 24kHz are NOT supported"
-    let (sound, codes) = run(&[LEFT], 22_050, [left, right]);
-    assert!(sound.is_empty() && codes == ["silent"], "{codes:?}");
+    let (sound, found) = run(&[LEFT], 22_050, [left, right]);
+    assert!(sound.is_empty() && found == ["silent"], "{found:?}");
+    let mut rig = Rig::new(&[&[CHIP, SPEAKERS[0]], &[LEFT]]);
+    for (rate, slot) in [(22_050, 32), (48_000, 20)] {
+        (rig.rate, rig.slot) = (rate, slot);
+        rig.play(10, [left, right]);
+    }
+    assert_eq!(codes(&rig.fabric), ["silent"; 2], "a rate and a frame that it does not take");
 }
 
 /// Bits of a microphone at one clock edge, as +1 and -1.
+/// It loses its supply in the middle of a tone and gets it back: without sound it takes next to nothing, not what a sleeping chip would take
+/// at half a volt.
+#[test]
+fn an_i2s_amplifier_without_supply_takes_no_current() {
+    const CHIP: &str = "U1 I2sAmp VDD=/5V GND=GND BCLK=/BCK LRCLK=/WS DIN=/DATA SD_MODE=/3V3 GAIN_SLOT=/GAIN OUTP=/LP OUTN=/LM";
+    let mut rig = Rig::new(&[&[CHIP, SPEAKERS[0], "R1 Resistor 1=/5V 2=GND ohms:10000"]]);
+    let milliamps = |rig: &Rig| rig.fabric.describe()["parts"]["P2"]["state"]["amps"].as_f64().expect("a number") * 1e3;
+    let before = milliamps(&rig);
+    rig.play(25, [(-20.0, 1000.0), SILENT]); // half a stretch of sound is left over
+    rig.fabric.set("P2", "connected", &json!(false)).expect("a setting");
+    rig.finish();
+    rig.fabric.set("P2", "connected", &json!(true)).expect("a setting");
+    rig.finish();
+    assert!((milliamps(&rig) - before).abs() < 0.05, "{} mA, {before} mA before", milliamps(&rig));
+}
+
 fn listen(fabric: &mut Fabric, hz: u32, ms: u64, rising: bool) -> Vec<f64> {
     let (clock, data) = (Some(pin(fabric, "BCK")), Some(pin(fabric, "IN")));
     let mut stream = Vec::new();
@@ -332,6 +354,10 @@ fn i2s_microphones_send_24_bits_in_their_half_of_the_frame() {
         (rig.rate, rig.slot) = (rate, slot);
         rig.play(10, [SILENT; 2]);
         assert_eq!(codes(&rig.fabric), [code]);
+        // a firmware that changes its mind does another thing wrong
+        (rig.rate, rig.slot) = if slot == 16 { (20_000, 32) } else { (48_000, 16) };
+        rig.play(10, [SILENT; 2]);
+        assert_eq!(codes(&rig.fabric), [code; 2]);
     }
 }
 

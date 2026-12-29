@@ -6,45 +6,12 @@
 use crate::cpu::Cpu;
 use crate::csr::Moment;
 use crate::op::Kind;
-use crate::runs::{Detail, Run, Runs};
+use crate::runs::{Runs, find};
 use crate::trap::{Fault, cause};
 use crate::trigger::Access;
 use crate::{Bus, Cycles, Memory, Width};
 use corekit::Arrival;
-
-/// Why the hot loop ended.
-#[derive(Debug)]
-pub(crate) enum Flow {
-    /// `Cpu::limit` was reached.
-    Limit,
-    /// There is no code at `Cpu::pc`.
-    Fetch,
-    Breakpoint,
-}
-
-/// What to do with a run that cannot simply be executed to its end.
-enum Careful {
-    /// Execute this many operations.
-    Cut(usize),
-    /// An exception instead: go here.
-    Jump(u32),
-    Breakpoint,
-}
-
-/// Where a run ends if no branch leaves it.
-#[derive(Clone, Copy)]
-struct End {
-    next: u32,
-    cycles: i64,
-    count: u64,
-}
-
-impl End {
-    fn at(runs: &Runs, run: Run, pc: u32, count: usize) -> Self {
-        let before = runs.before(run, count);
-        Self { next: pc.wrapping_add(before.offset.into()), cycles: before.cycles.into(), count: count as u64 }
-    }
-}
+use corekit::runs::{Careful, Detail, Flow, Run};
 
 impl Cpu {
     /// Run until `limit`, or until something needs the outer loop.
@@ -60,21 +27,14 @@ impl Cpu {
             }
             let mut run = runs.table[Runs::slot(pc)];
             if run.pc != pc {
-                match runs.find(mem, &self.config, pc, self.room(pc)) {
+                match find(runs, mem, &self.config, pc, self.room(pc)) {
                     Some(found) => run = found,
                     None => break Flow::Fetch,
                 }
             }
-            let start = run.start as usize;
-            let Some(mut ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
-            let mut end = End { next: pc.wrapping_add(run.length.into()), cycles: run.cycles.into(), count: run.count.into() };
-            if end.cycles > left || self.stepping {
+            if i64::from(run.cycles) > left || self.stepping {
                 match self.careful(runs, run, pc, left) {
-                    Careful::Cut(at) => {
-                        let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
-                        ops = cut;
-                        end = End::at(runs, run, pc, at);
-                    }
+                    Careful::Cut(cut) => run = cut,
                     Careful::Jump(target) => {
                         pc = target;
                         left -= i64::from(self.config.timing.trap);
@@ -87,30 +47,30 @@ impl Cpu {
                 }
             }
 
+            let start = run.start as usize;
+            let Some(ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let mut ops = ops.iter();
             // `op` stays a reference: only the fields that an instruction uses are loaded then
-            let mut total = ops.len();
-            while let Some((op, rest)) = ops.split_first() {
-                ops = rest;
-
+            while let Some(op) = ops.next() {
                 macro_rules! d {
                     () => {
-                        self.x[usize::from(op.d % 64)]
+                        self.x[usize::from(op.d)]
                     };
                 }
                 macro_rules! s {
                     () => {
-                        self.x[usize::from(op.s % 64)]
+                        self.x[usize::from(op.s)]
                     };
                 }
                 macro_rules! t {
                     () => {
-                        self.x[usize::from(op.t % 64)]
+                        self.x[usize::from(op.t)]
                     };
                 }
                 // Number of instructions up to and including this one.
                 macro_rules! index {
                     () => {
-                        total - ops.len()
+                        usize::from(run.count) - ops.len()
                     };
                 }
                 // Position and time of this instruction.
@@ -129,8 +89,8 @@ impl Cpu {
                 macro_rules! jump {
                     ($target:expr) => {{
                         pc = $target;
-                        left -= end.cycles;
-                        count += end.count;
+                        left -= i64::from(run.cycles);
+                        count += u64::from(run.count);
                         continue 'runs;
                     }};
                 }
@@ -164,12 +124,10 @@ impl Cpu {
                         if self.bus_used {
                             self.after_bus(mem, bus, runs);
                             left = self.aim(self.target.wrapping_sub(left as u64));
-                            if end.cycles > left {
+                            if i64::from(run.cycles) > left {
                                 let index = index!();
-                                let at = Self::last_before(runs, run, index, total, left);
-                                ops = ops.get(..at - index).unwrap_or(ops);
-                                total = at;
-                                end = End::at(runs, run, pc, at);
+                                run = runs.cut(run, runs.last_before(run, index, left));
+                                ops = ops.as_slice().get(..usize::from(run.count) - index).unwrap_or_default().iter();
                             }
                         }
                     };
@@ -186,7 +144,8 @@ impl Cpu {
                                         let at = (pc, index!());
                                         if self.poll.hit(at) {
                                             let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
-                                            if let Some((cycles, instructions)) = self.poll(mem, bus, arrival, left - end.cycles)
+                                            if let Some((cycles, instructions)) =
+                                                self.poll(mem, bus, arrival, left - i64::from(run.cycles))
                                             {
                                                 left -= cycles;
                                                 count += instructions;
@@ -269,13 +228,13 @@ impl Cpu {
 
                     Kind::J => jump!(pc.wrapping_add(op.i)),
                     Kind::Jal => {
-                        d!() = end.next;
+                        d!() = run.next();
                         jump!(pc.wrapping_add(op.i))
                     }
                     Kind::Jr => jump!(s!().wrapping_add(op.i) & !1),
                     Kind::Jalr => {
                         let target = s!().wrapping_add(op.i) & !1;
-                        d!() = end.next;
+                        d!() = run.next();
                         jump!(target)
                     }
 
@@ -361,19 +320,14 @@ impl Cpu {
                     Kind::Unzip => d!() = unzip(s!()),
                 }
             }
-            pc = end.next;
-            left -= end.cycles;
-            count += end.count;
+            pc = run.next();
+            left -= i64::from(run.cycles);
+            count += u64::from(run.count);
         };
         self.pc = pc;
         self.cycles = self.target.wrapping_sub(left as u64);
         self.instructions += count;
         flow
-    }
-
-    /// The largest number of operations, at least `at_least`, that are over when `left` cycles have passed.
-    fn last_before(runs: &Runs, run: Run, at_least: usize, count: usize, left: i64) -> usize {
-        (at_least..count).find(|&index| i64::from(runs.before(run, index).cycles) >= left).unwrap_or(count)
     }
 
     /// Time runs out within this run, or somebody wants to stop at an instruction.
@@ -390,9 +344,9 @@ impl Cpu {
                 let now = self.target.wrapping_sub(left as u64);
                 return Careful::Jump(self.raise(Fault { cause: cause::BREAKPOINT, value: pc }, pc, now));
             }
-            return Careful::Cut(1);
+            return Careful::Cut(runs.cut(run, 1));
         }
-        Careful::Cut(Self::last_before(runs, run, 1, run.count.into(), left))
+        Careful::Cut(runs.cut(run, runs.last_before(run, 1, left)))
     }
 
     /// The loop being watched has come round, see `corekit::Poll::arrive`.
@@ -404,10 +358,14 @@ impl Cpu {
         // writing any other register spoils the round
         let others = [self.mstatus, self.mie, self.mscratch, self.mepc, self.mcause, self.mtval];
         state[32..38].copy_from_slice(&others);
-        if self.poll.takes_command()
-            && let Some(instructions) = self.commands(&state, mem, bus, arrival)
-        {
-            return Some((0, instructions));
+        if self.poll.takes_command() {
+            let since_ever = Arrival { count: self.instructions + arrival.count, ..arrival };
+            if let Some((cycles, instructions)) = self.poll.commands(self.core, &state, mem, bus, since_ever, self.until) {
+                // moves the time, but not what is left of it
+                self.target += cycles;
+                self.bus_used = true;
+                return Some((0, instructions));
+            }
         }
         let was_active = self.poll.active;
         let skipped = self.poll.arrive(&state, mem, arrival, room);
@@ -415,21 +373,6 @@ impl Cpu {
             self.stores.clear(); // so that it hears of every store
         }
         skipped
-    }
-
-    /// The loop gives a command in every round. Skips those that would be the same: moves `target`, and with it the time, and returns
-    /// the instructions.
-    fn commands<B: Bus>(&mut self, state: &[u32; 40], mem: &Memory, bus: &mut B, arrival: Arrival) -> Option<u64> {
-        let arrival = Arrival { count: self.instructions + arrival.count, ..arrival };
-        let round = self.poll.round(state, mem, arrival);
-        let limit = bus.again(self.core, arrival.time);
-        let ((cycles, instructions), limit) = (round?, limit?.min(self.until));
-        let rounds = limit.saturating_sub(arrival.time).checked_div(cycles).filter(|rounds| *rounds != 0)?;
-        bus.pass(self.core, rounds * cycles);
-        self.poll.passed(rounds * cycles, rounds * instructions);
-        self.target += rounds * cycles;
-        self.bus_used = true;
-        Some(rounds * instructions)
     }
 
     fn divide_time(&self, kind: Kind, dividend: u32, divisor: u32) -> i64 {

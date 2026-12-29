@@ -15,6 +15,8 @@ pub(crate) const SRAM_BASE: u32 = 0x2000_0000;
 
 /// How often the supply, the USB cable and the reset pin are looked at while the CPU runs.
 const HOUSEKEEPING: Ns = 500_000;
+/// A button, a supervisor or a programmer holds a chip in reset for less than this. Whatever does so for longer keeps it from working.
+const PATIENCE: Ns = 500_000_000;
 /// The supply current is averaged over this long: firmware with an operating system sleeps and wakes a thousand times a second.
 const METER_WINDOW: Ns = 10_000_000;
 /// How far the core may run on after a watchdog bit, once one is running. One that is started bites up to
@@ -83,6 +85,8 @@ pub struct Stm32<A: Arch = V7em> {
     metered: [u64; 2],
     /// When to look at supply, reset pin and cable again.
     check_at: Ns,
+    /// NRST has been low since then.
+    low_since: Option<Ns>,
     /// Vector table of an application whose bootloader is not in the file.
     table: Option<u32>,
     /// Name of the file, `None` for an empty chip.
@@ -170,6 +174,7 @@ impl<A: Arch> Stm32<A> {
             meter_at: 0,
             metered: [0; 2],
             check_at: 0,
+            low_since: None,
             table: firmware.and_then(|f| f.table),
             firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
@@ -260,7 +265,7 @@ impl<A: Arch> Stm32<A> {
             Stop::Lockup { pc, reason } => {
                 let reason = format!("the CPU locked up at 0x{pc:08X}: {reason}");
                 let name = soc.mcu_name.clone();
-                soc.fabric.report(Severity::Error, Kind::Program, &[&name], || format!("{name}: {reason}"));
+                soc.fabric.report(Severity::Error, Kind::Program, &[&name, "lock-up"], || format!("{name}: {reason}"));
                 self.lockup = Some(reason);
                 return Ok(());
             }
@@ -276,6 +281,7 @@ impl<A: Arch> Stm32<A> {
                 Held::Bootloader,
                 Severity::Info,
                 Kind::Library,
+                "bootloader",
                 "the firmware started ST's USB bootloader, which is not simulated",
             );
         }
@@ -299,7 +305,7 @@ impl<A: Arch> Stm32<A> {
             Boot::Sram => SRAM_BASE,
         });
         if self.boot == Boot::Flash && self.firmware.is_none() {
-            self.hold(Held::Empty, Severity::Warning, Kind::Program, "it has no firmware, so it does nothing");
+            self.hold(Held::Empty, Severity::Warning, Kind::Program, "program", "it has no firmware, so it does nothing");
         } else if self.boot == Boot::Flash {
             self.held = Held::Running;
             self.cpu.reset(&self.mem);
@@ -310,7 +316,7 @@ impl<A: Arch> Stm32<A> {
             } else {
                 "BOOT0 and PB2 (BOOT1) are high at reset, so the chip starts from its empty RAM instead of the firmware"
             };
-            self.hold(Held::NotFlash, Severity::Error, Kind::Program, what);
+            self.hold(Held::NotFlash, Severity::Error, Kind::Program, "BOOT0", what);
         }
     }
 
@@ -319,7 +325,7 @@ impl<A: Arch> Stm32<A> {
         let Some(table) = self.table.filter(|_| self.mem.read_u32(FLASH_BASE) == Ok(u32::MAX)) else { return };
         self.cpu.start_at(&self.mem, table);
         let name = self.soc.mcu_name.clone();
-        self.soc.fabric.report(Severity::Info, Kind::Program, &[&name], || {
+        self.soc.fabric.report(Severity::Info, Kind::Program, &[&name, "bootloader"], || {
             format!("the program of {name} belongs behind a bootloader, which the file lacks; it starts at 0x{table:08X} as if one had been there")
         });
     }
@@ -335,17 +341,17 @@ impl<A: Arch> Stm32<A> {
         if let Some(first) = self.restarts[0].filter(|first| now - first < RESTART_WINDOW) {
             let name = self.soc.mcu_name.clone();
             let why = if cause == ResetCause::Software { "it resets itself" } else { "its watchdog expires" };
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "restarts"], || {
                 let seconds = (now - first) as f64 / 1e9;
                 format!("the firmware of {name} restarted {RESTARTS} times in {seconds:.1} s because {why}: it never gets going")
             });
         }
     }
 
-    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, message: &str) {
+    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, about: &str, message: &str) {
         self.held = held;
         let name = self.soc.mcu_name.clone();
-        self.soc.fabric.report(severity, kind, &[&name], || format!("{name}: {message}"));
+        self.soc.fabric.report(severity, kind, &[&name, about], || format!("{name}: {message}"));
     }
 
     fn pin(&self, name: &str) -> Option<PinId> {
@@ -359,7 +365,7 @@ impl<A: Arch> Stm32<A> {
         let boot0 = self.level("BOOT0");
         if boot0 == Level::Floating {
             let name = self.soc.mcu_name.clone();
-            self.soc.fabric.report(Severity::Warning, Kind::Level, &[&name], || {
+            self.soc.fabric.report(Severity::Warning, Kind::Level, &[&name, "BOOT0"], || {
                 format!("BOOT0 of {name} floats, so whether its firmware starts is luck")
             });
         }
@@ -389,7 +395,7 @@ impl<A: Arch> Stm32<A> {
         let name = || self.soc.mcu_name.clone();
         if let Some(volts) = volts.filter(|v| *v > vdd_max) {
             let name = name();
-            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name, "VDD"], || {
                 format!("{name} gets {volts:.2} V on VDD; more than {vdd_max} V destroys it")
             });
         }
@@ -418,11 +424,18 @@ impl<A: Arch> Stm32<A> {
             Held::ResetPin if !reset_low => self.reset(ResetCause::Pin),
             Held::Starting(_) | Held::ResetPin | Held::NoCore => {}
             _ if reset_low => {
-                self.hold(Held::ResetPin, Severity::Error, Kind::Silent, "NRST is low, so the chip does not run");
+                self.held = Held::ResetPin;
                 let now = self.cycle();
                 self.soc.reset(&mut self.mem, now, ResetCause::Pin); // pads float while in reset
             }
             _ => {}
+        }
+        self.low_since = reset_low.then(|| self.low_since.unwrap_or(now));
+        if self.low_since.is_some_and(|since| now - since >= PATIENCE) {
+            let name = self.soc.mcu_name.clone();
+            self.soc.fabric.report(Severity::Error, Kind::Silent, &[&name, "NRST"], || {
+                format!("{name}: NRST is low, so the chip does not run")
+            });
         }
         self.check_cable();
     }
@@ -467,7 +480,7 @@ impl<A: Arch> Stm32<A> {
         let clock_ok = self.soc.usb_clock_ok();
         if wired && !clock_ok && !std::mem::replace(&mut self.usb_clock_reported, true) {
             let (name, hz) = (self.soc.mcu_name.clone(), self.soc.rcc.usb_hz());
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "USB clock"], || {
                 let clock = hz.map_or("is not running".to_owned(), |hz| format!("runs at {:.2} MHz", hz as f64 / 1e6));
                 format!("the USB clock of {name} {clock} instead of 48 MHz, so a computer will not recognise the board")
             });
@@ -489,7 +502,7 @@ impl<A: Arch> Stm32<A> {
         }
         if let Some(text) = self.soc.otg.take_fault() {
             let name = self.soc.mcu_name.clone();
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || format!("{name}: {text}"));
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "USB"], || format!("{name}: {text}"));
         }
     }
 
@@ -514,7 +527,7 @@ impl<A: Arch> Stm32<A> {
     }
 
     fn power_lost(&mut self) {
-        self.held = Held::NoPower;
+        (self.held, self.low_since) = (Held::NoPower, None);
         (self.meter.amps, self.meter_at) = (0.0, 0);
         for pin in self.supplies.clone() {
             self.soc.fabric.load(pin, 0.0);
@@ -568,6 +581,7 @@ impl<A: Arch> Processor for Stm32<A> {
             Held::Running => "running",
             Held::NoPower => "no power",
             Held::ResetPin => "held in reset",
+            Held::Starting(at) if at < self.now() => "held in reset",
             Held::Starting(_) => "starting",
             Held::NotFlash => "not booted from flash",
             Held::Bootloader => "in ST's bootloader",

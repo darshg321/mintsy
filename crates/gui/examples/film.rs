@@ -99,7 +99,7 @@ fn draw(ui: &mut egui::Ui, state: &mut State) {
         app.show(&mut whole);
     }
     let Some((at, is_down)) = state.pointer else { return };
-    let painter = ui.ctx().layer_painter(LayerId::new(egui::Order::Debug, egui::Id::new("pointer")));
+    let painter = ui.ctx().layer_painter(LayerId::new(egui::Order::Debug, egui::Id::unique("pointer")));
     let size = if is_down { 0.92 } else { 1.0 };
     let arrow = [(0.0, 0.0), (0.0, 17.0), (4.2, 13.2), (7.2, 19.8), (9.8, 18.6), (6.9, 12.2), (12.4, 12.0)];
     let corners: Vec<Pos2> = arrow.iter().map(|(x, y)| at + vec2(*x, *y) * size).collect();

@@ -85,14 +85,22 @@ impl Description {
     }
 }
 
+/// The descriptors in a configuration, one after the other. Each starts with its length and kind.
+pub(crate) fn descriptors(configuration: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = configuration;
+    std::iter::from_fn(move || {
+        let length = usize::from(*rest.first()?);
+        let item = rest.get(..length).filter(|_| length >= 2)?;
+        rest = &rest[length..];
+        Some(item)
+    })
+}
+
 /// What a configuration, as the device sends it, says about interfaces and endpoints.
 pub(crate) fn interfaces(configuration: &[u8]) -> Vec<Interface> {
     let mut found: Vec<Interface> = Vec::new();
-    let mut rest = configuration;
-    // every descriptor starts with its length and kind
-    while let [length, kind, ..] = *rest {
-        let Some(item) = rest.get(..usize::from(length)).filter(|_| length >= 2) else { break };
-        match (kind, item) {
+    for item in descriptors(configuration) {
+        match (item[1], item) {
             (INTERFACE, [_, _, number, alternate, _, class, subclass, protocol, ..]) => found.push(Interface {
                 number: *number,
                 alternate: *alternate,
@@ -107,7 +115,6 @@ pub(crate) fn interfaces(configuration: &[u8]) -> Vec<Interface> {
             }
             _ => {}
         }
-        rest = &rest[usize::from(length)..];
     }
     found
 }

@@ -4,11 +4,11 @@ use crate::config::{Config, Event};
 use crate::database::{Device, database};
 use crate::design::Design;
 use crate::figures::Figures;
-use crate::pins::{AUX, BANK_8, Drive, Pins, Port, SUPPLIES, VCC};
+use crate::pins::{AUX, BANK_8, Drive, Pins, Port, VCC};
 use crate::user::User;
 use board::{Fabric, Level, Ns, PartId, PartSpec, PinEvent, Processor};
+use fpga::pins::Inbox;
 use serde_json::{Value, json};
-use std::collections::VecDeque;
 
 /// How often supplies are looked at that did not cross a logic threshold.
 const HOUSEKEEPING: Ns = 500_000;
@@ -37,9 +37,7 @@ pub struct Ecp5 {
     /// Without its supplies since then.
     dark_since: Ns,
     pub(crate) figures: Figures,
-    events: Vec<PinEvent>,
-    /// Events whose time has not come, in the order of their time.
-    later: VecDeque<PinEvent>,
+    inbox: Inbox,
     pub(crate) failure: Option<String>,
 }
 
@@ -68,8 +66,7 @@ impl Ecp5 {
             powered: false,
             dark_since: 0,
             figures,
-            events: Vec::new(),
-            later: VecDeque::new(),
+            inbox: Inbox::default(),
             failure: None,
         };
         let ports = [Port::Clock, Port::Program, Port::Tck, Port::Tms, Port::Tdi].iter().filter_map(|port| chip.pins.port(*port));
@@ -94,7 +91,8 @@ impl Ecp5 {
         self.pins.measure(board);
         // "VCCIO8 does not have a Power-On-Reset ramp down detection" (table 3.4)
         let powered = if self.powered {
-            self.pins.supply(VCC) >= self.figures.power_off && self.pins.supply(AUX) >= self.figures.power_on[1] - 0.2
+            self.pins.supplies.volts(VCC) >= self.figures.power_off
+                && self.pins.supplies.volts(AUX) >= self.figures.power_on[1] - 0.2
         } else {
             self.weak_supply().is_none()
         };
@@ -121,8 +119,7 @@ impl Ecp5 {
     }
     /// The supply that keeps the chip in its power-on reset.
     pub(crate) fn weak_supply(&self) -> Option<usize> {
-        let watched = POWER_ON.iter().zip(&self.figures.power_on);
-        watched.map(|(supply, volts)| (*supply, *volts)).find(|(supply, volts)| self.pins.supply(*supply) < *volts).map(|w| w.0)
+        self.pins.supplies.first_below(POWER_ON.into_iter().zip(self.figures.power_on.iter().copied()))
     }
     /// PROGRAMN low, or no supply, holds the chip.
     fn look_at_reset(&mut self, cold: bool, board: &mut Fabric) {
@@ -192,18 +189,9 @@ impl Ecp5 {
     // ---- running -------------------------------------------------------------------------------------------------
     /// Takes in what the board did.
     fn hear(&mut self, board: &mut Fabric) {
-        while board.has_events(self.part) {
-            let mut events = std::mem::take(&mut self.events);
-            board.swap_events(self.part, &mut events);
-            for event in &events {
-                if event.at() > self.now {
-                    let place = self.later.partition_point(|other| other.at() <= event.at());
-                    self.later.insert(place, *event);
-                } else {
-                    self.take(event, board);
-                }
-            }
-            self.events = events;
+        while let Some(events) = self.inbox.read(board, self.part, self.now) {
+            events.iter().for_each(|event| self.take(event, board));
+            self.inbox.give_back(events);
         }
     }
     fn take(&mut self, event: &PinEvent, board: &mut Fabric) {
@@ -220,7 +208,7 @@ impl Ecp5 {
                     }
                 } else if let Some(port) = self.pins.port_at(pin) {
                     self.take_port(port, level, board);
-                } else if self.pins.is_supply(pin) {
+                } else if self.pins.supplies.is_one(pin) {
                     self.look_after_supplies(board);
                 }
             }
@@ -275,7 +263,7 @@ impl Ecp5 {
         self.hear(board);
         while self.now < until {
             let mut stop = until.min(self.check_at);
-            for due in [board.next_event(), self.later.front().map(PinEvent::at), self.config.due(), self.floats_at] {
+            for due in [board.next_event(), self.inbox.next(), self.config.due(), self.floats_at] {
                 stop = due.map_or(stop, |due| stop.min(due));
             }
             let reached = match &mut self.user {
@@ -285,7 +273,7 @@ impl Ecp5 {
             self.now = reached;
             board.advance_to(reached);
             self.show(board);
-            while let Some(event) = self.later.pop_front_if(|event| event.at() <= reached) {
+            while let Some(event) = self.inbox.due(reached) {
                 self.take(&event, board);
             }
             self.hear(board);
@@ -319,12 +307,9 @@ impl Processor for Ecp5 {
                 "pll_hz": user.design.clocks.pll_hz(), "oscillators_hz": user.design.clocks.oscillators_hz(),
             })
         });
-        let known = SUPPLIES.iter().enumerate().filter(|(index, _)| self.pins.has_supply(*index));
-        let supplies: Value =
-            known.map(|(index, name)| ((*name).to_string(), json!((self.pins.supply(index) * 1e3).round() / 1e3))).collect();
         json!({
             "name": self.device.name, "state": state, "time_ns": self.now, "done": self.config.is_done(),
-            "attempts": self.config.attempts, "design": design, "trouble": self.failure, "supplies": supplies,
+            "attempts": self.config.attempts, "design": design, "trouble": self.failure, "supplies": self.pins.supplies.status(),
         })
     }
 }

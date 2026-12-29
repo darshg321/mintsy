@@ -120,18 +120,31 @@ pub struct App {
 #[derive(Debug, Default)]
 pub struct Meter {
     asked: Option<Asked>,
-    when: Option<Instant>,
+    /// When it was asked last, and how the board was then.
+    last: Option<(Instant, Arc<Now>)>,
     pub reads: Option<Value>,
 }
 impl Meter {
-    /// Asks every so often, and never a second time before there was an answer.
-    pub fn look(&mut self, link: &Link, every: Duration, command: &'static str, given: impl FnOnce() -> Value) -> Option<&Value> {
+    /// Asks every so often, on a paused board also as soon as something about it has changed, and never a second time before there was
+    /// an answer.
+    pub fn look(
+        &mut self,
+        link: &Link,
+        now: &Arc<Now>,
+        every: Duration,
+        command: &'static str,
+        given: impl FnOnce() -> Value,
+    ) -> Option<&Value> {
         if let Some(answer) = self.asked.as_ref().and_then(Asked::take) {
             self.asked = None;
             self.reads = answer.ok().or_else(|| self.reads.take());
         }
-        if self.asked.is_none() && self.when.is_none_or(|when| when.elapsed() >= every) {
-            self.when = Some(Instant::now());
+        let is_old = |(when, seen): &(Instant, Arc<Now>)| {
+            let has_changed = !now.running && !Arc::ptr_eq(seen, now);
+            has_changed || when.elapsed() >= if now.running { every } else { every * 5 }
+        };
+        if self.asked.is_none() && self.last.as_ref().is_none_or(is_old) {
+            self.last = Some((Instant::now(), now.clone()));
             self.asked = Some(link.ask(command, given()));
         }
         self.reads.as_ref()
@@ -526,6 +539,7 @@ impl App {
             self.close_entry();
         }
         self.detail = chosen::Detail::default();
+        self.console.begin_again();
         // where nothing is typed the field shows what runs, which may be something else now
         self.programs.typed.retain(|_, typed| !typed.is_empty());
         self.supplied.forget();

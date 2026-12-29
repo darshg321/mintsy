@@ -44,6 +44,8 @@ pub struct Soc {
     pub(crate) skew: Cycles,
     /// `skew` has just grown under a running core. It has to stop there: what it was allowed to run counted without that.
     pub(crate) is_stalled: bool,
+    /// Nothing has happened by itself since the core began a round of a loop, see `Bus::came_round`.
+    pub(crate) is_quiet: bool,
     pub(crate) clock: Clock,
     pub(crate) events: Events,
     pub(crate) irq: [u32; cortexm::IRQ_WORDS],
@@ -78,7 +80,6 @@ pub struct Soc {
     reported: Vec<Unit>,
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<PinEvent>,
     ahead: Ahead,
     /// Something happened at a pin that is no GPIO: a supply, the reset or the boot pin.
     pub(crate) disturbed: bool,
@@ -98,6 +99,7 @@ impl Soc {
             now: 0,
             skew: 0,
             is_stalled: false,
+            is_quiet: false,
             clock: Clock::new(chip.family.hsi_hz()),
             events: Events::new(),
             irq: [0; _],
@@ -127,7 +129,6 @@ impl Soc {
             reported: Vec::new(),
             chip,
             board_event: None,
-            heard: Vec::new(),
             ahead: Ahead::default(),
             disturbed: false,
         }
@@ -184,6 +185,7 @@ impl Soc {
             Unit::Gpio(n) => self.gpio_reset_port(mem, usize::from(n)),
             Unit::Exti => self.exti_reset(),
             Unit::Syscfg => self.syscfg_reset(mem),
+            Unit::Afio => (0..=0x1C).step_by(4).for_each(|offset| self.afio_write(mem, offset, 0)),
             Unit::Wwdg => {
                 self.wwdg = Wwdg::new();
                 self.events.set(slot::WWDG, NEVER);
@@ -230,22 +232,10 @@ impl Soc {
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub(crate) fn pump(&mut self, mem: &mut Memory) {
         let now = self.ns();
-        loop {
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(mem, &event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(mem, event) }
-            }
-            self.heard = heard;
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(mem, &event);
         }
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             let at = next.map_or(NEVER, |ns| self.clock.cycles_at(ns));
@@ -254,6 +244,7 @@ impl Soc {
     }
 
     fn hear(&mut self, mem: &mut Memory, event: &PinEvent) {
+        self.is_quiet = false;
         match event {
             PinEvent::Level { pin, level, .. } => self.gpio_level(mem, *pin, *level),
             // timers, EXTI and polled inputs all work on edges
@@ -269,7 +260,7 @@ impl Soc {
     /// The core clock changed, so moments kept in nanoseconds fall on other cycles.
     pub(crate) fn clock_moved(&mut self) {
         self.board_event = None;
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         self.events.set(slot::BOARD, next.map_or(NEVER, |ns| self.clock.cycles_at(ns)));
         self.schedule_usb();
         self.rtc_clock_changed();
@@ -293,6 +284,7 @@ impl Soc {
     pub(crate) fn run_events(&mut self, mem: &mut Memory, now: Cycles) {
         while let Some((index, at)) = self.events.take_due(now) {
             self.now = self.now.max(at);
+            self.is_quiet = false;
             match index {
                 slot::BOARD => {
                     self.board_event = None;
@@ -590,6 +582,22 @@ impl Bus for Soc {
     #[inline]
     fn is_stalled(&self) -> bool {
         self.is_stalled
+    }
+    /// What only an event or the program changes. All others bring something up to the moment of the read, or do something.
+    fn steady(&self, address: u32, _now: Cycles) -> Cycles {
+        let offset = address & 0x3FC;
+        match self.chip.block(address).unit {
+            Unit::Gpio(_) | Unit::Afio | Unit::Exti | Unit::Syscfg => NEVER,
+            Unit::Usart(n) if offset != 0x04 => self.usart_steady(usize::from(n)),
+            Unit::Spi(n) if offset != 0x0C => self.spi_steady(usize::from(n)),
+            _ => 0,
+        }
+    }
+    fn begin_round(&mut self, _now: Cycles) {
+        self.is_quiet = true;
+    }
+    fn came_round(&mut self, stored: bool, _now: Cycles) -> Cycles {
+        if stored || !self.is_quiet { 0 } else { NEVER }
     }
 
     fn tick(&mut self, mem: &mut Memory, now: Cycles) {

@@ -4,6 +4,7 @@ use crate::controls::number;
 use crate::glance::{plain, volts};
 use crate::link::Asked;
 use crate::live::Board;
+use crate::read::{self, list, text};
 use crate::theme;
 use crate::widgets::{dim, net_link};
 use eframe::egui;
@@ -48,15 +49,8 @@ struct Reached {
     breaks: bool,
 }
 
-fn list(value: &Value) -> impl Iterator<Item = &Value> {
-    value.as_array().into_iter().flatten()
-}
 fn reached(answer: &Value) -> Vec<Reached> {
-    let one = |at: &Value| Reached {
-        pin: at["pin"].as_str().unwrap_or_default().to_owned(),
-        volts: at["volts"].as_f64().unwrap_or(0.0),
-        breaks: at["breaks"] == true,
-    };
+    let one = |at: &Value| Reached { pin: text(&at["pin"]), volts: read::number(&at["volts"]), breaks: at["breaks"] == true };
     let mut all: Vec<Reached> = list(&answer["reaches"]).map(one).collect();
     all.sort_by(|a, b| b.breaks.cmp(&a.breaks).then(b.volts.abs().total_cmp(&a.volts.abs())));
     all

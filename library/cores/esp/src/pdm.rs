@@ -1,4 +1,4 @@
-//! From the one-bit stream of a microphone to samples, as the PDM converter of I2S0 does (TRM 28.10.1.2). Owner: espio.
+//! From the one-bit stream of a microphone to samples, as the PDM converter of I2S0 does (TRM 28.10.1.2).
 use std::sync::LazyLock;
 
 /// Bytes the filter looks back: 190 bits, rounded up.

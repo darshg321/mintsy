@@ -4,7 +4,7 @@ use crate::blocks::Cell;
 use crate::chipdb::{self, Device, Pio};
 use crate::circuit::{Circuit, Oscillator};
 use crate::netlist::{Netlist, Special, Trouble};
-use fpga::circuit::{LOW, Signal};
+use fpga::circuit::{LOW, Numbers, Signal};
 use fpga::compile::compile;
 use fpga::fleet;
 use fpga::optimise::{INPUTS_MAX, optimise};
@@ -64,17 +64,6 @@ pub struct Design {
     pub troubles: Vec<Trouble>,
     /// Gates, flip-flops and blocks that are left to run.
     pub size: [usize; 3],
-}
-
-/// Hands out numbers for wires in the order in which they are asked for.
-#[derive(Default)]
-struct Numbers(Vec<Signal>);
-
-impl Numbers {
-    fn of(&mut self, signal: Signal) -> usize {
-        self.0.push(signal);
-        self.0.len() - 1
-    }
 }
 
 impl Design {
@@ -153,6 +142,9 @@ impl Design {
         Self { device, engine, pads, clocks, specials, probes, troubles: circuit.troubles, size }
     }
 
+    pub(crate) fn plls(&self) -> impl Iterator<Item = &Port> {
+        self.specials.iter().filter(|port| port.cell.kind == "PLL")
+    }
     pub fn pad(&self, pio: Pio) -> Option<&Pad> {
         self.pads.iter().find(|p| p.pio == pio)
     }

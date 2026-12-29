@@ -1,4 +1,4 @@
-//! UART0 to UART2 (TRM chapter 26), asynchronous mode. Owner: espio.
+//! UART0 to UART2 (TRM chapter 26), asynchronous mode.
 //!
 //! Whole characters travel over the board; one is delivered when its last stop bit ends, and that is the only event it
 //! costs. RS485, infrared, software flow control, pattern detection and DMA (UHCI) have no model.

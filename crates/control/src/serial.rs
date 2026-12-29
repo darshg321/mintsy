@@ -3,7 +3,6 @@
 use crate::line::{OTHERS, RealLine};
 use board::{Line, SerialPort};
 use host::time::{Duration, Instant};
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -38,9 +37,12 @@ pub struct Terminal {
 impl Terminal {
     /// Everything after the first `seen` bytes, as far as it is still there.
     pub fn after(&self, seen: u64) -> &[u8] {
-        let fresh = usize::try_from(self.received.saturating_sub(seen)).unwrap_or(usize::MAX).min(self.tail.len());
-        &self.tail[self.tail.len() - fresh..]
+        after(&self.tail, self.received, seen)
     }
+}
+fn after(tail: &[u8], received: u64, seen: u64) -> &[u8] {
+    let fresh = usize::try_from(received.saturating_sub(seen)).unwrap_or(usize::MAX).min(tail.len());
+    &tail[tail.len() - fresh..]
 }
 
 /// Where the bytes of a port come from.
@@ -61,9 +63,13 @@ const PAUSE: Duration = Duration::from_millis(500);
 const AFTER_OTHERS: Duration = Duration::from_secs(2);
 
 struct Port {
+    /// Its `tail` is as old as the last time that somebody looked.
     shown: Terminal,
     source: Source,
-    text: VecDeque<u8>,
+    /// The last bytes that came, up to twice as many as are kept, so that they are not moved for every new one.
+    text: Vec<u8>,
+    /// There is more in it than in `shown`.
+    is_old: bool,
     program: Option<(u64, Sender<Vec<u8>>)>,
     /// How far `serial read` has read.
     read: u64,
@@ -74,7 +80,14 @@ struct Port {
 impl Port {
     fn new(source: Source, name: String, path: Option<String>, own: bool) -> Self {
         let shown = Terminal { name, path, own, ..Terminal::default() };
-        Self { shown, source, text: VecDeque::new(), program: None, read: 0, borrowed: 0 }
+        Self { shown, source, text: Vec::new(), is_old: false, program: None, read: 0, borrowed: 0 }
+    }
+    fn tail(&self) -> &[u8] {
+        &self.text[self.text.len().saturating_sub(KEPT)..]
+    }
+    /// What nobody has read with `serial read`.
+    fn unread(&self) -> &[u8] {
+        after(self.tail(), self.shown.received, self.read)
     }
     /// At this speed somebody wants the port open.
     fn wanted(&self) -> Option<u32> {
@@ -197,16 +210,29 @@ impl Terminals {
             }
             own.shown.received += data.len() as u64;
             own.text.extend(data);
-            own.text.drain(..own.text.len().saturating_sub(KEPT));
-            own.shown.tail = own.text.make_contiguous()[..].into();
+            if own.text.len() > 2 * KEPT {
+                own.text.drain(..own.text.len() - KEPT);
+            }
+            own.is_old = true;
         }
     }
 
-    pub fn all(&self) -> Vec<Terminal> {
-        self.ports
-            .iter()
-            .map(|port| Terminal { taken: port.shown.taken || port.program.is_some(), ..port.shown.clone() })
-            .collect()
+    pub fn all(&mut self) -> Vec<Terminal> {
+        let look = |port: &mut Port| {
+            if std::mem::take(&mut port.is_old) {
+                port.shown.tail = port.tail().into();
+            }
+            Terminal { taken: port.shown.taken || port.program.is_some(), ..port.shown.clone() }
+        };
+        self.ports.iter_mut().map(look).collect()
+    }
+
+    pub const fn count(&self) -> usize {
+        self.ports.len()
+    }
+    /// How a port is, with an old `tail`: `all` has the text.
+    pub fn about(&self, port: usize) -> &Terminal {
+        &self.ports[port].shown
     }
 
     /// The port that somebody means: its number, a part of its name or its path, or the only one there is.
@@ -286,13 +312,13 @@ impl Terminals {
     /// What nobody has read yet with this method.
     pub fn read(&mut self, port: usize) -> Vec<u8> {
         let port = &mut self.ports[port];
-        let fresh = port.shown.after(port.read).to_vec();
+        let fresh = port.unread().to_vec();
         port.read = port.shown.received;
         fresh
     }
     /// The same without taking it.
     pub fn unread(&self, port: usize) -> &[u8] {
-        self.ports.get(port).map_or(&[], |port| port.shown.after(port.read))
+        self.ports.get(port).map_or(&[], Port::unread)
     }
 
     /// The newest program wins: a browser that lost its network would otherwise block the port.
@@ -314,7 +340,8 @@ impl Terminals {
     pub fn restart(&mut self) {
         for port in &mut self.ports {
             port.text.clear();
-            port.read = 0;
+            // commands that waited for something from it are over without an answer
+            (port.read, port.is_old, port.borrowed) = (0, false, 0);
             let shown = &port.shown;
             port.shown = Terminal {
                 name: shown.name.clone(),
@@ -358,6 +385,17 @@ pub mod tests {
         writer.args(["-c", "printf '%s\\n' '#!/bin/sh' \"$1\" > \"$0\" && chmod 700 \"$0\""]).arg(&path).arg(script);
         assert!(writer.status().unwrap().success());
         path
+    }
+
+    #[test]
+    fn a_command_that_ends_with_the_board_leaves_no_port_open() {
+        let mut terminals = Terminals::default();
+        let files = [("U1".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
+        terminals.collect(&mut Computer::new(&mut board::Fabric::default(), []), &files);
+        terminals.borrow(0);
+        assert_eq!(terminals.ports[0].wanted(), Some(USUAL_BAUD));
+        terminals.restart();
+        assert_eq!(terminals.ports[0].wanted(), None);
     }
 
     #[test]
@@ -418,6 +456,21 @@ pub mod tests {
             heard.extend(terminals.read(0));
             heard == greeting
         });
+        std::fs::remove_file(program).unwrap();
+    }
+
+    #[test]
+    fn of_much_text_the_end_is_kept() {
+        let program = holder("much", "printf +; yes 0123456789 | head -c 800000; echo end; exec cat");
+        let mut terminals = Terminals::with(program.clone());
+        let files = [("U6".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
+        terminals.collect(&mut Computer::new(&mut board::Fabric::default(), []), &files);
+        terminals.open(0, Some(9600));
+        wait(&mut terminals, &files, |terminals| terminals.about(0).received == 800_004);
+        let shown = terminals.all().remove(0);
+        assert_eq!((shown.tail.len(), shown.tail.ends_with(b"789\n012end\n")), (KEPT, true));
+        assert_eq!(*terminals.read(0), *shown.tail);
+        assert!(terminals.read(0).is_empty() && terminals.unread(0).is_empty());
         std::fs::remove_file(program).unwrap();
     }
 

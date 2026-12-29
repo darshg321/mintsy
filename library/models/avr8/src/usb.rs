@@ -3,12 +3,12 @@
 use crate::chip::Chip;
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
-use board::{Control, Kind, Ns, Severity, UsbFunction};
-use otg::wire::{Gadget, Token, Wire};
+use board::{Kind, Ns, Severity, UsbFunction};
+use otg::Port;
+use otg::wire::{FRAME_NS, Gadget, Token};
 use std::collections::VecDeque;
 
 const ENDPOINTS: usize = 7;
-const FRAME_NS: Ns = 1_000_000;
 /// "After a period of 3ms during which the USB line was inactive".
 const SUSPEND_NS: Ns = 3_000_000;
 
@@ -332,42 +332,6 @@ impl Device {
             self.registers[USBINT] |= 1;
         }
     }
-    /// Frames come every millisecond while the computer is there, and after 3 ms of silence the device is suspended.
-    fn follow_bus(&mut self, now: Ns, driven: bool) {
-        let up = self.pulled_up();
-        self.blinked |= self.was_up && !up;
-        self.was_up = up;
-        if !up {
-            (self.next_frame, self.silent) = (None, None);
-        } else if driven {
-            if self.next_frame.is_none() {
-                self.next_frame = Some(now + FRAME_NS);
-                // "as soon as there are non-idle patterns on the data lines", suspended or not
-                self.registers[UDINT] = self.registers[UDINT] & !SUSPI | WAKEUPI;
-            }
-            self.silent = None;
-        } else if self.next_frame.is_some() || self.silent.is_none() {
-            (self.next_frame, self.silent) = (None, Some(now + SUSPEND_NS));
-        }
-    }
-    fn tick(&mut self, now: Ns) {
-        while let Some(at) = self.next_frame.filter(|at| *at <= now) {
-            self.frame = (self.frame + 1) & 0x7FF;
-            self.next_frame = Some(at + FRAME_NS);
-            if self.is_clocked() {
-                self.registers[UDINT] |= SOFI;
-            }
-        }
-        if self.silent.is_some_and(|at| at <= now) {
-            self.silent = Some(Ns::MAX);
-            self.registers[UDINT] = self.registers[UDINT] & !WAKEUPI | SUSPI;
-        }
-    }
-    fn next_event(&self) -> Option<Ns> {
-        // a frame nobody waits for can be counted later
-        let frame = self.next_frame.filter(|_| self.registers[UDIEN] & SOFI != 0 && self.registers[UDINT] & SOFI == 0);
-        [frame, self.silent.filter(|at| *at != Ns::MAX)].into_iter().flatten().min()
-    }
     fn endpoint(&self, n: usize) -> Option<&Endpoint> {
         self.endpoints.get(n).filter(|endpoint| self.is_clocked() && endpoint.is_usable())
     }
@@ -461,13 +425,47 @@ impl Gadget for Device {
     fn expects_odd(&self, n: usize) -> bool {
         self.endpoints.get(n).is_some_and(|endpoint| endpoint.odd[1])
     }
+    /// Frames come every millisecond while the computer is there, and after 3 ms of silence the device is suspended.
+    fn follow_bus(&mut self, now: Ns, driven: bool) {
+        let up = self.pulled_up();
+        self.blinked |= self.was_up && !up;
+        self.was_up = up;
+        if !up {
+            (self.next_frame, self.silent) = (None, None);
+        } else if driven {
+            if self.next_frame.is_none() {
+                self.next_frame = Some(now + FRAME_NS);
+                // "as soon as there are non-idle patterns on the data lines", suspended or not
+                self.registers[UDINT] = self.registers[UDINT] & !SUSPI | WAKEUPI;
+            }
+            self.silent = None;
+        } else if self.next_frame.is_some() || self.silent.is_none() {
+            (self.next_frame, self.silent) = (None, Some(now + SUSPEND_NS));
+        }
+    }
+    fn tick(&mut self, now: Ns) {
+        while let Some(at) = self.next_frame.filter(|at| *at <= now) {
+            self.frame = (self.frame + 1) & 0x7FF;
+            self.next_frame = Some(at + FRAME_NS);
+            if self.is_clocked() {
+                self.registers[UDINT] |= SOFI;
+            }
+        }
+        if self.silent.is_some_and(|at| at <= now) {
+            self.silent = Some(Ns::MAX);
+            self.registers[UDINT] = self.registers[UDINT] & !WAKEUPI | SUSPI;
+        }
+    }
+    fn next_event(&self) -> Option<Ns> {
+        // a frame nobody waits for can be counted later
+        let frame = self.next_frame.filter(|_| self.registers[UDIEN] & SOFI != 0 && self.registers[UDINT] & SOFI == 0);
+        [frame, self.silent.filter(|at| *at != Ns::MAX)].into_iter().flatten().min()
+    }
 }
 
 /// The controller with its end of the cable.
 pub(crate) struct Usb {
-    device: Device,
-    wire: Wire,
-    now: Ns,
+    port: Port<Device>,
     /// Numbers of the interrupts, USB_GEN and USB_COM.
     pub interrupts: [u8; 2],
 }
@@ -478,100 +476,55 @@ impl Usb {
         let interrupts = [chip.interrupt(&["USB_GEN"])?, chip.interrupt(&["USB_COM"])?];
         let field = |register: &str, name: &str| chip.field(&[register], name).map_or(0, |(_, mask)| mask);
         let device = Device::new(field("UDCON", "RSTCPU"), field("USBCON", "OTGPADE"), false);
-        Some(Self { device, wire: Wire::new(), now: 0, interrupts })
+        Some(Self { port: Port::new(device), interrupts })
     }
     /// A reset of the chip. The cable stays.
     pub fn reset(&mut self) {
-        let Device { reset_cpu, pad, vbus, .. } = self.device;
-        self.device = Device::new(reset_cpu, pad, vbus);
-        self.wire.lose_device();
+        let Device { reset_cpu, pad, vbus, .. } = self.port.device;
+        self.port.device = Device::new(reset_cpu, pad, vbus);
+        self.port.lose_device();
     }
     pub fn read(&mut self, register: u8, now: Ns) -> u8 {
-        self.now = self.now.max(now);
-        self.device.tick(now);
-        self.device.read(usize::from(register))
+        let device = &mut self.port.at(now).device;
+        device.tick(now);
+        device.read(usize::from(register))
     }
     pub fn write(&mut self, register: u8, value: u8, now: Ns) {
-        self.now = self.now.max(now);
-        self.device.tick(now);
-        self.device.write(usize::from(register), value);
-        self.settle();
-    }
-    pub fn tick(&mut self, now: Ns) {
-        self.now = self.now.max(now);
-        self.device.tick(now);
-        self.wire.tick(now, &mut self.device);
-        self.settle();
-    }
-    pub fn next_event(&self) -> Option<Ns> {
-        [self.device.next_event(), self.wire.next_event()].into_iter().flatten().min()
-    }
-    pub fn lines(&mut self) -> [bool; 2] {
-        self.device.lines()
+        let port = self.port.at(now);
+        port.device.tick(now);
+        port.device.write(usize::from(register), value);
+        port.settle();
     }
     /// D+ and D- reach a computer, and the clock of the controller is the right one; the pin VBUS has its voltage.
     pub fn connect(&mut self, cable: bool, vbus: bool, now: Ns) {
-        self.now = self.now.max(now);
-        self.device.set_vbus(vbus);
-        self.wire.set_cable(cable);
-        self.settle();
+        let port = self.port.at(now);
+        port.device.set_vbus(vbus);
+        port.set_cable(cable);
+        port.settle();
     }
     /// The bus was reset while RSTCPU is set.
     pub fn take_cpu_reset(&mut self) -> bool {
-        std::mem::take(&mut self.device.resets_cpu)
+        std::mem::take(&mut self.port.device.resets_cpu)
     }
     /// The program wants to be on the bus: worth a look whether its clock is right.
     pub fn wants_bus(&self) -> bool {
-        self.device.registers[USBCON] & USBE != 0 && self.device.registers[UDCON] & DETACH == 0
+        self.port.device.registers[USBCON] & USBE != 0 && self.port.device.registers[UDCON] & DETACH == 0
     }
     pub fn is_configured(&self) -> bool {
-        self.wire.is_configured()
+        self.port.is_configured()
     }
     fn is_frozen(&self) -> bool {
-        self.device.registers[USBCON] & FRZCLK != 0
+        self.port.device.registers[USBCON] & FRZCLK != 0
     }
     /// The port for a computer that looks at it now.
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction {
-        self.now = self.now.max(now);
-        self
+        self.port.at(now)
     }
     #[cfg(test)]
     pub fn describe(&self) -> String {
-        let Device { registers, endpoints, vbus, .. } = &self.device;
-        format!(
-            "{registers:02X?} vbus {vbus} attached {} driven {} {:?}",
-            self.wire.is_attached(),
-            self.wire.is_driven(),
-            endpoints[0]
-        )
-    }
-    fn settle(&mut self) {
-        self.wire.follow(self.now, &mut self.device);
-        self.device.follow_bus(self.now, self.wire.is_driven());
-    }
-}
-
-impl UsbFunction for Usb {
-    fn attached(&self) -> bool {
-        self.wire.is_attached()
-    }
-    fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
-        let answer = self.wire.control(self.now, &mut self.device, setup, data);
-        self.settle();
-        answer
-    }
-    fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize {
-        let count = self.wire.bulk_out(self.now, &mut self.device, endpoint, data);
-        self.settle();
-        count
-    }
-    fn bulk_in(&mut self, endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
-        let packet = self.wire.bulk_in(self.now, &mut self.device, endpoint);
-        self.settle();
-        packet
-    }
-    fn is_halted(&self, endpoint: u8) -> bool {
-        self.wire.is_halted(&self.device, endpoint)
+        let Device { registers, endpoints, vbus, .. } = &self.port.device;
+        let (attached, driven) = (self.port.attached(), self.port.is_driven());
+        format!("{registers:02X?} vbus {vbus} attached {attached} driven {driven} {:?}", endpoints[0])
     }
 }
 
@@ -614,17 +567,17 @@ impl Soc {
     pub fn usb_event(&mut self) {
         let now = self.ns();
         if let Some(usb) = &mut self.usb {
-            usb.tick(now);
+            usb.port.tick(now);
         }
         self.usb_schedule();
     }
     /// Interrupts and the next event, after anything has happened to the port.
     pub fn usb_schedule(&mut self) {
         let Some(usb) = &mut self.usb else { return };
-        let (numbers, lines, next) = (usb.interrupts, usb.lines(), usb.next_event());
+        let (numbers, lines, next) = (usb.interrupts, usb.port.device.lines(), usb.port.next_event());
         self.events.set(slot::USB, next.map_or(NEVER, |at| self.clock.cycles_at(at)));
         numbers.iter().zip(lines).for_each(|(number, on)| self.set_line(*number, on));
-        self.stop |= self.usb.as_ref().is_some_and(|usb| usb.device.resets_cpu);
+        self.stop |= self.usb.as_ref().is_some_and(|usb| usb.port.device.resets_cpu);
     }
     pub fn usb_reset(&mut self) {
         if let Some(usb) = &mut self.usb {

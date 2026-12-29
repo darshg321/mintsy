@@ -1,4 +1,4 @@
-//! I2S0 and I2S1 as masters (TRM chapter 28): stereo frames out and in, and PDM microphones. Owner: espio.
+//! I2S0 and I2S1 as masters (TRM chapter 28): stereo frames out and in, and PDM microphones.
 //!
 //! Samples travel in runs: one event per DMA buffer, or every five milliseconds, whichever is shorter. The wires carry
 //! whole frames or the bits of a microphone. More than two channels per frame, slave mode, PDM output and A-law have no
@@ -464,7 +464,7 @@ impl Soc {
         self.i2s_give(mem, n, &bytes);
     }
 
-    pub(crate) fn i2s_read(&mut self, _mem: &mut Memory, n: usize, offset: u32) -> u32 {
+    pub(crate) fn i2s_read(&mut self, n: usize, offset: u32) -> u32 {
         let i = &self.i2s[n];
         match offset {
             0x0C => i.raw,

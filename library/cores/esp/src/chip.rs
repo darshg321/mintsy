@@ -88,8 +88,8 @@ impl Variant {
 pub struct Esp<K> {
     /// One or two.
     cpus: Vec<K>,
-    mem: Memory,
-    soc: Soc,
+    pub(crate) mem: Memory,
+    pub(crate) soc: Soc,
     variant: Variant,
     held: Held,
     /// Resets since power-on, by cause.
@@ -179,7 +179,7 @@ impl<K: Core> Esp<K> {
         Ok(chip)
     }
 
-    fn with<R>(&mut self, board: &mut Box<Fabric>, work: impl FnOnce(&mut Self) -> R) -> R {
+    pub(crate) fn with<R>(&mut self, board: &mut Box<Fabric>, work: impl FnOnce(&mut Self) -> R) -> R {
         board::lend(self, board, |chip| &mut chip.soc.fabric, work)
     }
 
@@ -327,7 +327,7 @@ impl<K: Core> Esp<K> {
         let why = self.cpus[core].last_failure().map_or_else(String::new, |failure| format!(" (after {failure})"));
         let reason = format!("core {core} locked up at 0x{pc:08X}: {reason}{why}");
         let name = self.soc.name.clone();
-        self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || format!("{name}: {reason}"));
+        self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "lock-up"], || format!("{name}: {reason}"));
         self.lockup = Some(reason);
     }
 
@@ -415,20 +415,33 @@ impl<K: Core> Esp<K> {
             let name = self.soc.name.clone();
             let printed =
                 self.soc.console.reason.clone().map_or_else(String::new, |line| format!(" Before that it printed: {line}"));
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "restarts"], || {
                 let (seconds, why) = ((now - first) as f64 / 1e9, cause.describe());
                 format!("{name} restarted {RESTARTS} times in {seconds:.1} s ({why}): its firmware never gets going.{printed}")
             });
         }
     }
 
-    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, message: &str) {
+    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, about: &str, message: &str) {
         if self.held == held {
             return;
         }
         self.held = held;
         let name = self.soc.name.clone();
-        self.soc.fabric.report(severity, kind, &[&name], || format!("{name}: {message}"));
+        self.soc.fabric.report(severity, kind, &[&name, about], || format!("{name}: {message}"));
+    }
+
+    /// It has no supply, or its enable pin does not let it run.
+    fn is_off(&self) -> bool {
+        matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined)
+    }
+    /// Nothing in the chip goes on from here, and its pads let go.
+    fn switch_off(&mut self) {
+        if !self.is_off() {
+            self.lockup = None;
+            self.soc.console.forget();
+            self.soc.switch_off(&mut self.mem);
+        }
     }
 
     /// Volts between the worst supply pin and the worst ground pin. `None` when one of them hangs in the air.
@@ -444,13 +457,13 @@ impl<K: Core> Esp<K> {
         let volts = self.supply();
         let name = self.soc.name.clone();
         if let Some(volts) = volts.filter(|v| *v > VDD_MAX) {
-            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name, "VDD"], || {
                 format!("{name} gets {volts:.2} V; more than {VDD_MAX} V destroys it")
             });
         }
         let powered = volts.filter(|v| (VDD_DEAD..=VDD_MAX).contains(v));
         if let Some(volts) = powered.filter(|v| *v < VDD_MIN - 0.005) {
-            self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name], || {
+            self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name, "VDD"], || {
                 format!(
                     "{name} gets only {volts:.2} V; it needs {VDD_MIN} V, and radio, flash and brown-out detector act up below"
                 )
@@ -468,45 +481,44 @@ impl<K: Core> Esp<K> {
         }
         let Some(vdd) = powered else {
             if self.held != Held::NoPower {
-                self.soc.console.forget();
+                self.switch_off();
                 self.held = Held::NoPower;
                 self.resets.clear();
                 self.restarts = [None; RESTARTS];
-                self.lockup = None;
-                self.soc.sleep = None;
             }
             return;
         };
-        self.soc.rtc_brown_out(vdd);
+        if self.held == Held::Running {
+            self.soc.rtc_brown_out(vdd);
+        }
         let enable = self.enable.and_then(|pin| self.soc.fabric.volts(pin));
         match enable {
             None => {
+                self.switch_off();
                 let text =
                     "EN is not connected to anything, so the chip does not start; it needs a pull-up of 10 kOhm and 1 uF to GND";
-                self.hold(Held::Undefined, Severity::Error, Kind::Level, text);
+                self.hold(Held::Undefined, Severity::Error, Kind::Level, "EN", text);
             }
             // below the lower threshold it is off; between the two it stays as it is, and cannot start there
-            Some(volts)
-                if volts < vdd * ENABLE_LOW
-                    || volts < vdd * ENABLE_HIGH && matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) =>
-            {
+            Some(volts) if volts < vdd * ENABLE_LOW || volts < vdd * ENABLE_HIGH && self.is_off() => {
                 let now = self.now();
                 if self.held != Held::Disabled {
+                    self.switch_off();
                     (self.held, self.disabled_since) = (Held::Disabled, now);
                 } else if now - self.disabled_since < PATIENCE {
                     // on its way
                 } else if volts < vdd * ENABLE_LOW {
-                    self.soc.fabric.report(Severity::Warning, Kind::Silent, &[&name], || {
+                    self.soc.fabric.report(Severity::Warning, Kind::Silent, &[&name, "EN"], || {
                         format!("{name}: EN is low, so the chip is switched off")
                     });
                 } else {
-                    self.soc.fabric.report(Severity::Error, Kind::Level, &[&name], || {
+                    self.soc.fabric.report(Severity::Error, Kind::Level, &[&name, "EN"], || {
                         format!("{name}: EN has {volts:.2} V, which is neither on nor off; the chip does not start")
                     });
                 }
             }
             Some(volts) if volts >= vdd * ENABLE_HIGH => {
-                if matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) {
+                if self.is_off() {
                     self.held = Held::Starting(self.now() + self.start_delay());
                 }
             }
@@ -516,9 +528,9 @@ impl<K: Core> Esp<K> {
             && at <= self.now()
         {
             if let Some(fault) = self.crystal_fault() {
-                self.hold(Held::NoCrystal, Severity::Error, Kind::Silent, &fault);
+                self.hold(Held::NoCrystal, Severity::Error, Kind::Silent, "crystal", &fault);
             } else if self.firmware.is_none() && self.variant.flash_mb != 0 {
-                self.hold(Held::Empty, Severity::Warning, Kind::Program, "it has no firmware, so it does nothing");
+                self.hold(Held::Empty, Severity::Warning, Kind::Program, "program", "it has no firmware, so it does nothing");
             } else {
                 self.held = Held::Running;
                 self.reset(ResetCause::Chip, [true; 2]);

@@ -146,16 +146,20 @@ impl Mesh {
             let inside = cells.into_iter().flatten().filter(|(column, row)| *column < window.columns && *row < window.rows);
             inside.map(|(column, row)| window.owners[row * window.columns + column]).filter(|owner| *owner != NOTHING)
         };
-        for (corner, node) in nodes.iter_mut().enumerate() {
+        let corners_of = |cell: usize| {
+            let corner = cell / window.columns * wide + cell % window.columns;
+            [corner, corner + 1, corner + wide, corner + wide + 1]
+        };
+        let claimed: Vec<(usize, u32)> = window.owners.iter().copied().enumerate().filter(|(_, owner)| *owner < FREE).collect();
+        for corner in claimed.iter().flat_map(|(cell, _)| corners_of(*cell)) {
             let copper = around(corner).count();
             let owner = around(corner)
                 .filter(|owner| *owner < FREE)
                 .max_by_key(|owner| (around(corner).filter(|o| o == owner).count(), u32::MAX - owner));
-            *node = owner.filter(|owner| 2 * around(corner).filter(|o| o == owner).count() >= copper).map(End::Joint);
+            nodes[corner] = owner.filter(|owner| 2 * around(corner).filter(|o| o == owner).count() >= copper).map(End::Joint);
         }
-        for (cell, owner) in window.owners.iter().enumerate().filter(|(_, owner)| **owner < FREE) {
-            let corner = cell / window.columns * wide + cell % window.columns;
-            let corners = [corner, corner + 1, corner + wide, corner + wide + 1];
+        for (cell, owner) in &claimed {
+            let corners = corners_of(*cell);
             // a contact of a single cell
             if !corners.iter().any(|at| nodes[*at] == Some(End::Joint(*owner))) {
                 for at in corners {

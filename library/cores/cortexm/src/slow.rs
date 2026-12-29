@@ -8,7 +8,7 @@ use crate::softfloat::{AHP, DN, FZ};
 use crate::{Arch, Bus, BusError, Cycles, Width};
 
 /// The private peripheral bus, 0xE000_0000 to 0xE00F_FFFF.
-const fn is_private(address: u32) -> bool {
+pub(crate) const fn is_private(address: u32) -> bool {
     address >> 20 == 0xE00
 }
 
@@ -287,12 +287,12 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
-        if A::V6M {
-            if let Some(held) = Self::held(bus, now) {
-                return Err(held);
-            }
-            self.idle.spoil(); // only single accesses are looked at
+        if A::V6M
+            && let Some(held) = Self::held(bus, now)
+        {
+            return Err(held);
         }
+        self.idle.spoil(); // only single accesses are looked at
         for (index, word) in (0..).zip(words) {
             let address = address.wrapping_add(index * 4);
             *word = self.read_slow(mem, bus, address, Width::Word, now + u64::from(index))?;
@@ -317,12 +317,12 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
-        if A::V6M {
-            if let Some(held) = Self::held(bus, now) {
-                return Err(held);
-            }
-            self.idle.spoil(); // only single accesses are looked at
+        if A::V6M
+            && let Some(held) = Self::held(bus, now)
+        {
+            return Err(held);
         }
+        self.idle.spoil(); // only single accesses are looked at
         for (index, &word) in (0..).zip(words) {
             let address = address.wrapping_add(index * 4);
             self.write_slow(mem, bus, address, Width::Word, word, now + u64::from(index))?;

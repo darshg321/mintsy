@@ -5,11 +5,16 @@
 //! state is looked up in a table, which is filled as far as it is needed, 256 entries at a time by the gates themselves.
 use super::blocks::{numbers, waves_of};
 use super::wave::{POSITIONS, Wave};
-use super::{Gate, Node, STEPS, Unit, Waves, look_up};
+use super::{Gate, Node, Unit, Waves, look_up};
 use crate::model::Model;
+use std::ops::Range;
 
 /// Address bits of the largest table.
 const KEY_BITS: usize = 14;
+/// In a loop with more gates it is less work to look its states up than to compute the gates for both levels of a flip-flop.
+const FEW_GATES: usize = 32;
+/// An entry of the table that has not been worked out yet.
+const UNKNOWN: u16 = u16::MAX;
 
 /// A gate whose inputs are numbers of `Loop::locals`.
 #[derive(Debug, Clone, Copy)]
@@ -37,9 +42,8 @@ pub(super) struct Loop {
     domains: Vec<u32>,
     members: Vec<Member>,
     gates: Vec<Local>,
-    /// Next state for a key made of the state, the signals from outside and the clocks; which 256 entries are there.
+    /// Next state for a key made of the state, the signals from outside and the clocks, or `UNKNOWN`.
     next: Vec<u16>,
-    is_known: Vec<bool>,
 }
 
 impl Loop {
@@ -117,9 +121,9 @@ impl Loop {
             }
             _ => None,
         });
-        let gates = locals.collect();
+        let gates: Vec<Local> = locals.collect();
         let size = if own.len() > 1 { 1 << bits.max(8) } else { 0 };
-        Some(Self { outside, domains, members, gates, next: vec![0; size], is_known: vec![false; size >> 8] })
+        Some(Self { outside, domains, members, gates, next: vec![UNKNOWN; size] })
     }
 
     /// The outputs of its flip-flops.
@@ -154,6 +158,22 @@ impl Loop {
         (data & !reset | Wave::splat(member.reset_to) & reset) & takes | own & !takes
     }
 
+    /// Goes from state to state at these steps. `inputs`: the part of the key that is not the state. Returns the step and the key where the table does not know how to go on.
+    fn walk(&self, states: &mut [u64; POSITIONS], inputs: &[u64; POSITIONS], steps: Range<usize>) -> Option<(usize, usize)> {
+        let next = &self.next[..];
+        let mut state = states[steps.start];
+        // the ranges are cut out first: with `skip` and `take` behind it this loop is several times slower
+        for (step, (now, inputs)) in states[steps.clone()].iter_mut().zip(&inputs[steps.clone()]).enumerate() {
+            *now = state;
+            let key = (state | inputs) as usize;
+            if next[key] == UNKNOWN {
+                return Some((steps.start + step, key));
+            }
+            state = u64::from(next[key]);
+        }
+        states[steps.end..].fill(state);
+        None
+    }
     /// Computes the 256 entries of the table around a key.
     fn learn(&mut self, chunk: usize, tables: &[[u64; 16]], locals: &mut Vec<Wave>) {
         // position k stands for the key 256 * chunk + k
@@ -174,7 +194,6 @@ impl Loop {
         for (slot, number) in self.next[chunk << 8..].iter_mut().zip(next) {
             *slot = number as u16;
         }
-        self.is_known[chunk] = true;
     }
 }
 
@@ -188,38 +207,53 @@ impl<M: Model> Waves<M> {
         locals.extend([Wave::LOW, Wave::HIGH]);
         locals.extend(own.outside.iter().map(|signal| self.wave[*signal as usize]));
         locals.extend(own.domains.iter().map(|domain| self.domains[*domain as usize].steps));
-        let start = |place: u32| self.units[(place >> 6) as usize].q >> (place & 63) & 1;
-        if let [member] = own.members[..] {
-            let [low, high] = [Wave::LOW, Wave::HIGH].map(|state| {
-                own.compute(&mut locals, &self.tables, std::iter::once(state));
-                Loop::follow(&member, &locals, state)
+        let count = own.members.len();
+        let start = |member: &Member| self.units[(member.place >> 6) as usize].q >> (member.place & 63) & 1;
+        let starts = own.members.iter().enumerate().fold(0, |starts, (at, member)| starts | start(member) << at);
+        let level = |at: usize| Wave::splat(starts >> at & 1 == 1);
+        // nothing but the state changes, as long as steps follow
+        let inputs = &locals[2..];
+        let ahead = Wave::first(self.steps);
+        let (mut is_quiet, mut constant, mut moving) = (false, 0, 1_u16);
+        if count > 1 {
+            is_quiet = inputs.iter().all(|wave| ((*wave ^ Wave::splat(wave.bit(0))) & ahead).is_low());
+            constant = inputs.iter().enumerate().fold(0, |key, (at, wave)| key | u64::from(wave.bit(0)) << at) << count;
+            // a state that follows itself, with nothing around it that moves, is the last one
+            let rests = is_quiet && u64::from(own.next[(starts | constant) as usize]) == starts;
+            // Those that take nothing in keep what they have, and if only one is left it depends on nothing but itself.
+            let states = (2 + own.outside.len() + own.domains.len()) as u32;
+            let moves = |member: &Member| {
+                member.enable >= states || !(locals[member.enable as usize] & locals[member.clock as usize] & ahead).is_low()
+            };
+            let all = own.members.iter().enumerate().filter(|(_, member)| !rests && moves(member));
+            moving = all.fold(0, |all, (at, _)| all | 1 << at);
+        }
+        if moving == 0 || moving.is_power_of_two() && (count == 1 || own.gates.len() <= FEW_GATES) {
+            let at = moving.trailing_zeros() as usize;
+            own.members.iter().enumerate().for_each(|(other, member)| {
+                if other != at {
+                    self.store(member.out, level(other));
+                }
             });
-            let wave = Wave::recur(start(member.place) == 1, low, high);
-            self.store(member.out, wave);
+            if let Some(member) = own.members.get(at) {
+                let [low, high] = [Wave::LOW, Wave::HIGH].map(|state| {
+                    let states = (0..count).map(|other| if other == at { state } else { level(other) });
+                    own.compute(&mut locals, &self.tables, states);
+                    Loop::follow(member, &locals, state)
+                });
+                self.store(member.out, Wave::recur(starts >> at & 1 == 1, low, high));
+            }
         } else {
-            let count = own.members.len();
-            // without the constants
-            let inputs = &locals[2..];
-            // the last position is that after the last step, which decides nothing any more
-            let ahead = Wave::first(STEPS);
-            let quiet = inputs.iter().all(|wave| ((*wave ^ Wave::splat(wave.bit(0))) & ahead).is_low());
-            let constant = inputs.iter().enumerate().fold(0, |key, (at, wave)| key | u64::from(wave.bit(0)) << at);
-            let varying = if quiet { None } else { Some(numbers(inputs.iter().copied(), POSITIONS)) };
-            let mut state = own.members.iter().enumerate().fold(0, |state, (at, member)| state | start(member.place) << at);
-            let mut states = [0; POSITIONS];
-            for position in 0..POSITIONS {
-                states[position] = state;
-                let key = (state | varying.as_ref().map_or(constant, |inputs| inputs[position]) << count) as usize;
-                if !own.is_known[key >> 8] {
-                    own.learn(key >> 8, &self.tables, &mut locals);
-                }
-                let next = u64::from(own.next[key]);
-                if quiet && next == state {
-                    // it has come to rest
-                    states[position..].fill(state);
-                    break;
-                }
-                state = next;
+            let inputs = if is_quiet {
+                [constant; POSITIONS]
+            } else {
+                numbers(inputs.iter().copied(), self.steps).map(|inputs| inputs << count)
+            };
+            let mut states = [starts; POSITIONS];
+            let mut done = 0;
+            while let Some((step, key)) = own.walk(&mut states, &inputs, done..self.steps) {
+                own.learn(key >> 8, &self.tables, &mut locals);
+                done = step;
             }
             waves_of(&states, count, POSITIONS, |at, wave| self.store(own.members[at].out, wave));
         }
@@ -234,13 +268,6 @@ impl<M: Model> Waves<M> {
 impl Default for Loop {
     /// Holds the place of one that is being solved.
     fn default() -> Self {
-        Self {
-            outside: Vec::new(),
-            domains: Vec::new(),
-            members: Vec::new(),
-            gates: Vec::new(),
-            next: Vec::new(),
-            is_known: Vec::new(),
-        }
+        Self { outside: Vec::new(), domains: Vec::new(), members: Vec::new(), gates: Vec::new(), next: Vec::new() }
     }
 }

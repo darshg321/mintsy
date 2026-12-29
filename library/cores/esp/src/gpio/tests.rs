@@ -296,3 +296,26 @@ fn instructions_move_and_read_pads_directly() {
     assert_eq!(edges[1] - edges[0], 1_000_000_000 / rig.soc.clocks.cpu_hz());
     assert_eq!((rig.soc.gpio_in(1, 0), rig.soc.gpio_in(0, 0)), (1 << 2, 0));
 }
+
+/// `gpio_hold_en` and a dedicated output outlive a reset of the core only as far as their registers do.
+#[test]
+fn a_reset_of_the_chip_lets_go_of_everything() {
+    use crate::reset::ResetCause;
+    use corekit::Bus as _;
+    let mut rig = Rig::new(&[]);
+    let up = |rig: &mut Rig| {
+        rig.write(OUT_W1TS, 1 << 5);
+        rig.write(ENABLE_W1TS, 1 << 5 | 1 << 6);
+        rig.write(RTC - 0x400 + 0xD8, 1 << 5); // RTC_CNTL_PAD_HOLD
+        rig.route_out(6, signal::DEDICATED[0][2]);
+        rig.run(1000);
+        [rig.volts(5) > 3.0, rig.volts(6) > 3.0]
+    };
+    rig.soc.gpio_out(0, 1 << 2, 0);
+    assert_eq!(up(&mut rig), [true, true]);
+    rig.soc.reset(&mut rig.mem, ResetCause::Software, [true; 2]);
+    assert!(rig.volts(5) > 3.0, "the RTC part keeps its registers, and with them the hold");
+    assert_eq!(up(&mut rig), [true, false], "nothing has been written to GPIO_OUT since");
+    rig.soc.reset(&mut rig.mem, ResetCause::Chip, [true; 2]);
+    assert!(rig.volts(5).is_nan());
+}

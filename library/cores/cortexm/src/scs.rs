@@ -134,8 +134,10 @@ impl Scs {
         irq | self.system_pending != 0
     }
 
+    /// None, one or several.
     pub fn active_count(&self) -> u32 {
-        self.system_active.count_ones() + self.active.iter().map(|word| word.count_ones()).sum::<u32>()
+        let of = |word: u32| u32::from(word != 0) + u32::from(word & word.wrapping_sub(1) != 0);
+        self.active.iter().fold(of(self.system_active), |all, word| all + of(*word))
     }
 
     /// A line that is still high pends its interrupt again as soon as it is not being handled.

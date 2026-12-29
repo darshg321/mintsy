@@ -71,6 +71,11 @@ impl Cpu {
 `run` calls `bus.tick` at `bus.deadline()`, takes interrupts, and jumps time forward on WFI/WFE.
 Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and never reach `Bus`.
 
+Programs wait most of the time. A loop that comes back to the same registers and memory without having changed anything is watched
+(`cortexm/src/idle.rs`), and its further rounds are added up without being executed, up to the next event. The bus takes part: it says which registers
+only an event changes (`Bus::steady`) and whether anything happened during the round (`Bus::came_round`); `Memory` counts what others than the CPU
+write. When in doubt the round is executed. The result is the same to the cycle, which the tests compare.
+
 ## stm32
 
 ```rust
@@ -125,7 +130,8 @@ same to the nanosecond, which `chip_tests.rs` and `pio_tests.rs` compare with a 
 ### Crate `otg` (USB owner)
 
 The USB controller of Synopsys that the STM32F405 (`OTG_FS`) and the ESP32-S3 (USB OTG) share: registers (`device.rs`) and bus (`wire.rs`);
-`otg::Chip` says how it was built into each. There is no computer in it: `Otg` is a `UsbFunction`, and whoever is the
+`otg::Chip` says how it was built into each. There is no computer in it: the chip shows its port (`Port`, which the controllers of other makers
+use too) as a `UsbFunction`, and whoever is the
 computer (`usb::Computer`, `exec`, the kernel) enumerates what the firmware describes. The wire does what none of them can say:
 it resets the bus, asks for the size of endpoint 0, resets again and sets the address, as Linux and Windows do, when the first question
 comes. A packet moves when the computer looks and the endpoint is ready, as long as the bus had time for it (19 full packets a frame).
@@ -461,6 +467,9 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
 
 - `refs` are parts, nets or pin labels. One finding is kept per kind and refs; repeats are counted, and a worse one replaces the
   sentence. So use the same refs for the same trouble, and do not put numbers into them.
+- Two troubles of the same kind at the same place hide each other, unless each has a word of its own: a further ref that is no part, net or
+  pin, like `&[&name, &net, "voltage"]`. It goes into the key and into `Finding::about`, and is not part of the sentence. Whoever compares
+  findings asks `Finding::is_same`, never the parts and nets alone.
 - One plain sentence for someone holding the board: that something is wrong and with what. What was measured goes into the
   evidence, not the exact mistake or its repair. A plain `String` is a story without evidence.
 - A supply that leaves parts without power is reported by the board itself (`inspect.rs`), once per net, and every finding about
@@ -500,10 +509,10 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
-| `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
+| `fpga` | in `library/cores`: what all FPGAs have in common: supplies, early events and findings of the chip (`pins`, `reports`), and running the circuit: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
 | `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
-| `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core` |
+| `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core`; and for the chips of all families the calendar of events (`Events`) and the reading of ELF, Intel HEX and UF2 (`program`) |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `riscv` | in `library/cores`: RISC-V core, RV32 with the extensions and habits that a `Config` names; machine and user mode, PMP, triggers |
 | `esp` | in `library/cores`: the ESP32-S3 generation around any core: boot ROM, flash cache, peripherals, pins, `Processor`. A `Chip` describes one of them |
@@ -521,6 +530,7 @@ fabric.part("U2") -> Option<PartId>;  fabric.pin_of(part, "PA5") -> Option<PinId
 fabric.limit_volts(pin, min, max)              // ratings, for every pin, before the chip first runs
 fabric.advance_to(now)                         // the chip's time, before it does anything to the board
 fabric.drive(pin, volts, ohms); release(pin); send_serial(pin, byte); send_wave(pin, wave); spi_transfer(..); i2c_start(..)
+fabric.together(|fabric| ..)                   // several pins at the same moment, like the bits of a colour: solved once, no voltages in between
 fabric.next_event()                            // run no further without calling advance_to
 fabric.swap_events(part, &mut buffer)          // PinEvent::{Level, Serial, Clock}, each with the time `at` it happened
 ```
@@ -567,7 +577,7 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
 - Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
   same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
   master hands over many at once, more. **Keep such events and take them in the order of `at`**, not of their arrival.
-  `board::Ahead` is a queue for them.
+  `board::Ahead` hands them out in that order.
   `Fabric::spi_by_edges` tells a master that its bytes should come one by one, and `i2c_rate` takes the speed of an I2C bus.
 - A chip that answers has to know its next byte before the present one is complete: `SpiTarget::next_out` must return what
   the next `exchange` will, and change nothing. `crates/parts/tests/chips_by_edges.rs` runs the tests of all SPI and I2C chips a
@@ -588,8 +598,13 @@ of 256 bits, one for each step. What is slow about that is not the logic but loo
 track of what has to be computed again when little moves, and `waves::dense`, which computes everything without asking, when much does.
 `waves::plan` lays the second one out: gates are taken apart into those of three inputs, of which each kind has a loop of its own (`kernels`);
 flip-flops that depend on themselves are solved for the whole block; larger loops are cut at a few wires, assumed, and computed again until
-the assumption holds. Only what cannot be cut open, such as a processor, is tried step by step; `Runner` has the event evaluator (`engine`) for
-that and for inputs that never rest. A circuit with several clocks comes apart where one part only looks at another at its own clock
+the assumption holds. Every change of a cut wire that was not foreseen costs a round, so where a loop is cut decides about its speed: at the
+gate that sets a counter back (which reaches all its bits through the reset of a unit) one round is the rule, at a bit of the counter it takes one
+for each step. A flip-flop that is cut still keeps what it has by itself, and registers that hold a copy of others are cut as well. Small loops have
+a table of their states (`loops`), which is left alone while nothing moves or only one flip-flop does. Only what cannot be cut open, such as a
+processor, is tried step by step. An input that moves in the middle of a block changes the rest of it: what hangs on that input is computed again,
+the rest stays (`Waves::turn`), and other parts of the circuit are only disturbed if something that they take has changed. If that is more
+work than it saves, the rest of the block is forgotten; `Runner` has the event evaluator (`engine`) for inputs that never rest then. A circuit with several clocks comes apart where one part only looks at another at its own clock
 (`split`, `fleet`): the parts run ahead separately, so a slow one is not computed in the steps of a fast one. All ways give the same to the bit:
 `tests/equal.rs` compares them with a plain evaluator on random circuits (`EQUAL_ROUNDS=20000` for a long run), and the chips' tests with
 the original Verilog.
@@ -1032,7 +1047,7 @@ a folder for any web server, also below another address. Everything is computed 
   it can be given commands before (`first`), so that it arrives in that state, and it brings its copper with it. `boards/demo` and `boards/pico` are ours, drawn for this: one with its own firmware, one with MicroPython on a
   Raspberry Pi Pico. A board or program of somebody else needs his licence, and `notice` goes along with it.
 
-Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `page.mjs` (the page in a browser without a window).
+Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `worker.mjs` (how the worker shares its time, with a stand-in for the program), `page.mjs` (the page in a browser without a window).
 
 ## Review: what the layout does
 

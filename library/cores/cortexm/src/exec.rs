@@ -6,7 +6,7 @@
 
 use crate::alu::{asr, lsl, lsr, ror, shift_carry, signed_saturate, unsigned_saturate};
 use crate::cpu::{Cpu, Fault, Sleep};
-use crate::op::{FLAG0, FLAG1, Kind, Op, OpCell};
+use crate::op::{FLAG0, FLAG1, Kind, OpCell};
 use crate::scs::CCR_DIV_0_TRP;
 use crate::softfloat::Env;
 use crate::{Arch, Bus, Memory, Width, timing};
@@ -46,7 +46,7 @@ impl<A: Arch> Cpu<A> {
             let Some((code, base)) = mem.code(local.pc) else { break Flow::Outside };
             let code: &[OpCell] = &code;
             if self.it != 0 {
-                let (after, flow) = self.run_it_block(mem, bus, local, code, base);
+                let (after, flow) = self.run_it_block::<B, WATCH>(mem, bus, local, code, base);
                 local = after;
                 if flow != Flow::Next {
                     break flow;
@@ -61,12 +61,11 @@ impl<A: Arch> Cpu<A> {
                 }
                 let index = local.pc.wrapping_sub(base) >> 1;
                 let Some(op) = code.get(index as usize) else { continue 'region };
-                let op = op.get();
                 local.left -= 1;
-                match self.execute::<B, WATCH>(mem, bus, &mut local, op, op.kind) {
+                match self.execute::<B, WATCH>(mem, bus, &mut local, op, op.kind.get()) {
                     Flow::Next => {}
                     Flow::ItBlock => {
-                        let (after, flow) = self.run_it_block(mem, bus, local, code, base);
+                        let (after, flow) = self.run_it_block::<B, WATCH>(mem, bus, local, code, base);
                         local = after;
                         if flow != Flow::Next {
                             break 'region flow;
@@ -94,7 +93,7 @@ impl<A: Arch> Cpu<A> {
     /// Run what is left of the current IT block. `self.it` is up to date whenever this returns, so the block can
     /// be interrupted and resumed anywhere.
     #[inline(never)]
-    fn run_it_block<B: Bus>(
+    fn run_it_block<B: Bus, const WATCH: bool>(
         &mut self,
         mem: &mut Memory,
         bus: &mut B,
@@ -112,7 +111,7 @@ impl<A: Arch> Cpu<A> {
             local.left -= 1;
             if self.condition(state >> 4) {
                 let kind = if op.len() == 2 { op.kind.without_flags() } else { op.kind };
-                let flow = self.execute::<B, false>(mem, bus, &mut local, op, kind);
+                let flow = self.execute::<B, WATCH>(mem, bus, &mut local, &OpCell::new(op), kind);
                 if flow == Flow::Fault {
                     return (local, flow); // ITSTATE still belongs to the faulting instruction
                 }
@@ -133,9 +132,10 @@ impl<A: Arch> Cpu<A> {
     #[cold]
     #[inline(never)]
     fn execute_wrapped<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, mut local: Local, raw: u32) -> (Local, Flow) {
+        self.idle.spoil();
         let op = crate::decode::decode_raw(raw);
         let kind = if self.it != 0 && op.len() == 2 { op.kind.without_flags() } else { op.kind };
-        let flow = self.execute::<B, false>(mem, bus, &mut local, op, kind);
+        let flow = self.execute::<B, false>(mem, bus, &mut local, &OpCell::new(op), kind);
         self.r[13] &= !3;
         (local, flow)
     }
@@ -146,7 +146,7 @@ impl<A: Arch> Cpu<A> {
         mem: &mut Memory,
         bus: &mut B,
         local: &mut Local,
-        op: Op,
+        op: &OpCell,
         kind: Kind,
     ) -> Flow {
         use Kind::*;
@@ -169,17 +169,17 @@ impl<A: Arch> Cpu<A> {
         }
         macro_rules! d {
             () => {
-                self.r[usize::from(op.a & 15)]
+                self.r[usize::from(op.a.get() & 15)]
             };
         }
         macro_rules! n {
             () => {
-                self.r[usize::from(op.b & 15)]
+                self.r[usize::from(op.b.get() & 15)]
             };
         }
         macro_rules! m {
             () => {
-                self.r[usize::from(op.c & 15)]
+                self.r[usize::from(op.c.get() & 15)]
             };
         }
         macro_rules! fault {
@@ -209,7 +209,7 @@ impl<A: Arch> Cpu<A> {
         macro_rules! branch_if {
             ($condition:expr) => {
                 if $condition {
-                    branch!(pc.wrapping_add(op.imm))
+                    branch!(pc.wrapping_add(op.imm.get()))
                 }
             };
         }
@@ -237,6 +237,9 @@ impl<A: Arch> Cpu<A> {
                     },
                     None => match self.read_slow(mem, bus, address, Width::$width, self.now(*local)) {
                         Ok(value) => {
+                            if WATCH {
+                                self.watch_slow_load(mem, bus, address, self.now(*local));
+                            }
                             relimit!();
                             value
                         }
@@ -263,6 +266,9 @@ impl<A: Arch> Cpu<A> {
                     }
                     relimit!();
                 } else {
+                    if WATCH {
+                        self.watch_slow_store(mem, address, Width::$width);
+                    }
                     if let Err(fault) = self.write_slow(mem, bus, address, Width::$width, value, self.now(*local)) {
                         fault!(fault);
                     }
@@ -273,12 +279,12 @@ impl<A: Arch> Cpu<A> {
         // The four addressing modes. `$extend` is the type to sign or zero extend from.
         macro_rules! at_offset {
             () => {
-                n!().wrapping_add(op.imm)
+                n!().wrapping_add(op.imm.get())
             };
         }
         macro_rules! at_register {
             () => {
-                n!().wrapping_add(m!() << (op.imm & 3))
+                n!().wrapping_add(m!() << (op.imm.get() & 3))
             };
         }
         macro_rules! load_pre {
@@ -293,24 +299,32 @@ impl<A: Arch> Cpu<A> {
             ($fast:ident, $width:ident, $extend:ty) => {{
                 let address = n!();
                 let value = load!($fast, $width, address);
-                n!() = address.wrapping_add(op.imm);
+                n!() = address.wrapping_add(op.imm.get());
                 d!() = value as $extend as u32;
+            }};
+        }
+        // The registers come from the instruction before the store, which may overwrite that very instruction.
+        macro_rules! store_and_move {
+            ($fast:ident, $width:ident, $int:ty, $address:expr) => {{
+                let (address, moved, base) = ($address, at_offset!(), usize::from(op.b.get() & 15));
+                store!($fast, $width, $int, address);
+                self.r[base] = moved;
             }};
         }
         macro_rules! literal {
             () => {
-                (pc & !3).wrapping_add(op.imm)
+                (pc & !3).wrapping_add(op.imm.get())
             };
         }
         // Second operand with its shift, without and with carry out.
         macro_rules! shifted {
             () => {
-                shift_carry(m!(), op.imm, self.c).0
+                shift_carry(m!(), op.imm.get(), self.c).0
             };
         }
         macro_rules! shifted_carry {
             () => {
-                shift_carry(m!(), op.imm, self.c)
+                shift_carry(m!(), op.imm.get(), self.c)
             };
         }
         // Logical operations take the carry of the immediate (when it was rotated) or of the shifter.
@@ -318,8 +332,8 @@ impl<A: Arch> Cpu<A> {
             ($result:expr) => {{
                 let result: u32 = $result;
                 self.set_nz(result);
-                if op.c & FLAG0 != 0 {
-                    self.c = op.imm >> 31 != 0;
+                if op.c.get() & FLAG0 != 0 {
+                    self.c = op.imm.get() >> 31 != 0;
                 }
                 result
             }};
@@ -359,17 +373,17 @@ impl<A: Arch> Cpu<A> {
         }
         macro_rules! sd {
             () => {
-                self.s[usize::from(op.a & 31)]
+                self.s[usize::from(op.a.get() & 31)]
             };
         }
         macro_rules! sn {
             () => {
-                self.s[usize::from(op.b & 31)]
+                self.s[usize::from(op.b.get() & 31)]
             };
         }
         macro_rules! sm {
             () => {
-                self.s[usize::from(op.c & 31)]
+                self.s[usize::from(op.c.get() & 31)]
             };
         }
         // `$addend` and `$product` say what happens to their signs.
@@ -418,115 +432,115 @@ impl<A: Arch> Cpu<A> {
             NoCoprocessor => fault!(Fault::NoCoprocessor),
             WriteSp => {
                 let start = Local { pc, ..*local };
-                let (after, flow) = self.execute_wrapped(mem, bus, start, op.imm);
+                let (after, flow) = self.execute_wrapped(mem, bus, start, op.imm.get());
                 *local = after;
                 return flow;
             }
-            Nop if A::V6M => spend!(op.imm.into()),
+            Nop if A::V6M => spend!(op.imm.get().into()),
             Nop => {}
             It => {
-                self.it = op.imm as u8;
+                self.it = op.imm.get() as u8;
                 return Flow::ItBlock;
             }
 
-            AndI => d!() = n!() & op.imm,
+            AndI => d!() = n!() & op.imm.get(),
             AndR => d!() = n!() & m!(),
             AndX => d!() = n!() & shifted!(),
-            AndsI => d!() = logic_i!(n!() & op.imm),
+            AndsI => d!() = logic_i!(n!() & op.imm.get()),
             AndsR => d!() = logic_r!(n!() & m!()),
             AndsX => d!() = logic_x!(operand, n!() & operand),
-            BicI => d!() = n!() & !op.imm,
+            BicI => d!() = n!() & !op.imm.get(),
             BicR => d!() = n!() & !m!(),
             BicX => d!() = n!() & !shifted!(),
-            BicsI => d!() = logic_i!(n!() & !op.imm),
+            BicsI => d!() = logic_i!(n!() & !op.imm.get()),
             BicsR => d!() = logic_r!(n!() & !m!()),
             BicsX => d!() = logic_x!(operand, n!() & !operand),
-            OrrI => d!() = n!() | op.imm,
+            OrrI => d!() = n!() | op.imm.get(),
             OrrR => d!() = n!() | m!(),
             OrrX => d!() = n!() | shifted!(),
-            OrrsI => d!() = logic_i!(n!() | op.imm),
+            OrrsI => d!() = logic_i!(n!() | op.imm.get()),
             OrrsR => d!() = logic_r!(n!() | m!()),
             OrrsX => d!() = logic_x!(operand, n!() | operand),
-            OrnI => d!() = n!() | !op.imm,
+            OrnI => d!() = n!() | !op.imm.get(),
             OrnR => d!() = n!() | !m!(),
             OrnX => d!() = n!() | !shifted!(),
-            OrnsI => d!() = logic_i!(n!() | !op.imm),
+            OrnsI => d!() = logic_i!(n!() | !op.imm.get()),
             OrnsR => d!() = logic_r!(n!() | !m!()),
             OrnsX => d!() = logic_x!(operand, n!() | !operand),
-            EorI => d!() = n!() ^ op.imm,
+            EorI => d!() = n!() ^ op.imm.get(),
             EorR => d!() = n!() ^ m!(),
             EorX => d!() = n!() ^ shifted!(),
-            EorsI => d!() = logic_i!(n!() ^ op.imm),
+            EorsI => d!() = logic_i!(n!() ^ op.imm.get()),
             EorsR => d!() = logic_r!(n!() ^ m!()),
             EorsX => d!() = logic_x!(operand, n!() ^ operand),
-            MvnI => d!() = !op.imm,
+            MvnI => d!() = !op.imm.get(),
             MvnR => d!() = !m!(),
             MvnX => d!() = !shifted!(),
-            MvnsI => d!() = logic_i!(!op.imm),
+            MvnsI => d!() = logic_i!(!op.imm.get()),
             MvnsR => d!() = logic_r!(!m!()),
             MvnsX => d!() = logic_x!(operand, !operand),
-            MovI => d!() = op.imm,
+            MovI => d!() = op.imm.get(),
             MovR => d!() = m!(),
-            MovsI => d!() = logic_i!(op.imm),
+            MovsI => d!() = logic_i!(op.imm.get()),
             MovsR => d!() = logic_r!(m!()),
-            TstI => _ = logic_i!(n!() & op.imm),
+            TstI => _ = logic_i!(n!() & op.imm.get()),
             TstR => _ = logic_r!(n!() & m!()),
             TstX => _ = logic_x!(operand, n!() & operand),
-            TeqI => _ = logic_i!(n!() ^ op.imm),
+            TeqI => _ = logic_i!(n!() ^ op.imm.get()),
             TeqR => _ = logic_r!(n!() ^ m!()),
             TeqX => _ = logic_x!(operand, n!() ^ operand),
 
-            AddI => d!() = n!().wrapping_add(op.imm),
+            AddI => d!() = n!().wrapping_add(op.imm.get()),
             AddR => d!() = n!().wrapping_add(m!()),
             AddX => d!() = n!().wrapping_add(shifted!()),
-            AddsI => d!() = self.add_flags(n!(), op.imm),
+            AddsI => d!() = self.add_flags(n!(), op.imm.get()),
             AddsR => d!() = self.add_flags(n!(), m!()),
             AddsX => d!() = self.add_flags(n!(), shifted!()),
-            SubI => d!() = n!().wrapping_sub(op.imm),
+            SubI => d!() = n!().wrapping_sub(op.imm.get()),
             SubR => d!() = n!().wrapping_sub(m!()),
             SubX => d!() = n!().wrapping_sub(shifted!()),
-            SubsI => d!() = self.sub_flags(n!(), op.imm),
+            SubsI => d!() = self.sub_flags(n!(), op.imm.get()),
             SubsR => d!() = self.sub_flags(n!(), m!()),
             SubsX => d!() = self.sub_flags(n!(), shifted!()),
-            RsbI => d!() = op.imm.wrapping_sub(n!()),
+            RsbI => d!() = op.imm.get().wrapping_sub(n!()),
             RsbR => d!() = m!().wrapping_sub(n!()),
             RsbX => d!() = shifted!().wrapping_sub(n!()),
-            RsbsI => d!() = self.sub_flags(op.imm, n!()),
+            RsbsI => d!() = self.sub_flags(op.imm.get(), n!()),
             RsbsR => d!() = self.sub_flags(m!(), n!()),
             RsbsX => d!() = self.sub_flags(shifted!(), n!()),
-            AdcI => d!() = self.adc(n!(), op.imm),
+            AdcI => d!() = self.adc(n!(), op.imm.get()),
             AdcR => d!() = self.adc(n!(), m!()),
             AdcX => d!() = self.adc(n!(), shifted!()),
-            AdcsI => d!() = self.adc_flags(n!(), op.imm),
+            AdcsI => d!() = self.adc_flags(n!(), op.imm.get()),
             AdcsR => d!() = self.adc_flags(n!(), m!()),
             AdcsX => d!() = self.adc_flags(n!(), shifted!()),
-            SbcI => d!() = self.adc(n!(), !op.imm),
+            SbcI => d!() = self.adc(n!(), !op.imm.get()),
             SbcR => d!() = self.adc(n!(), !m!()),
             SbcX => d!() = self.adc(n!(), !shifted!()),
-            SbcsI => d!() = self.adc_flags(n!(), !op.imm),
+            SbcsI => d!() = self.adc_flags(n!(), !op.imm.get()),
             SbcsR => d!() = self.adc_flags(n!(), !m!()),
             SbcsX => d!() = self.adc_flags(n!(), !shifted!()),
-            CmpI => _ = self.sub_flags(n!(), op.imm),
+            CmpI => _ = self.sub_flags(n!(), op.imm.get()),
             CmpR => _ = self.sub_flags(n!(), m!()),
             CmpX => _ = self.sub_flags(n!(), shifted!()),
-            CmnI => _ = self.add_flags(n!(), op.imm),
+            CmnI => _ = self.add_flags(n!(), op.imm.get()),
             CmnR => _ = self.add_flags(n!(), m!()),
             CmnX => _ = self.add_flags(n!(), shifted!()),
             Adr => d!() = literal!(),
             ReadPc => {
-                let old = if op.b & FLAG0 != 0 { d!() } else { 0 };
-                d!() = pc.wrapping_add(op.imm).wrapping_add(old);
+                let old = if op.b.get() & FLAG0 != 0 { d!() } else { 0 };
+                d!() = pc.wrapping_add(op.imm.get()).wrapping_add(old);
             }
-            Movt => d!() = d!() & 0xFFFF | op.imm,
+            Movt => d!() = d!() & 0xFFFF | op.imm.get(),
 
-            LslI => d!() = m!() << (op.imm & 31),
-            LslsI => shift_flags!(lsl(m!(), op.imm)),
-            LsrI => d!() = lsr(m!(), op.imm).0,
-            LsrsI => shift_flags!(lsr(m!(), op.imm)),
-            AsrI => d!() = asr(m!(), op.imm).0,
-            AsrsI => shift_flags!(asr(m!(), op.imm)),
-            RorI => d!() = m!().rotate_right(op.imm),
-            RorsI => shift_flags!(ror(m!(), op.imm)),
+            LslI => d!() = m!() << (op.imm.get() & 31),
+            LslsI => shift_flags!(lsl(m!(), op.imm.get())),
+            LsrI => d!() = lsr(m!(), op.imm.get()).0,
+            LsrsI => shift_flags!(lsr(m!(), op.imm.get())),
+            AsrI => d!() = asr(m!(), op.imm.get()).0,
+            AsrsI => shift_flags!(asr(m!(), op.imm.get())),
+            RorI => d!() = m!().rotate_right(op.imm.get()),
+            RorsI => shift_flags!(ror(m!(), op.imm.get())),
             Rrx => d!() = (m!() >> 1) | (u32::from(self.c) << 31),
             Rrxs => shift_flags!(((m!() >> 1) | (u32::from(self.c) << 31), m!() & 1 != 0)),
             LslR => d!() = self.shift_register(n!(), m!(), lsl).0,
@@ -540,10 +554,10 @@ impl<A: Arch> Cpu<A> {
 
             Mul => d!() = n!().wrapping_mul(m!()),
             Muls => d!() = logic_r!(n!().wrapping_mul(m!())),
-            Mla => d!() = n!().wrapping_mul(m!()).wrapping_add(self.r[(op.imm & 15) as usize]),
-            Mls => d!() = self.r[(op.imm & 15) as usize].wrapping_sub(n!().wrapping_mul(m!())),
+            Mla => d!() = n!().wrapping_mul(m!()).wrapping_add(self.r[(op.imm.get() & 15) as usize]),
+            Mls => d!() = self.r[(op.imm.get() & 15) as usize].wrapping_sub(n!().wrapping_mul(m!())),
             Umull | Smull | Umlal | Smlal => {
-                let high = (op.imm & 15) as usize;
+                let high = (op.imm.get() & 15) as usize;
                 let mut result = if matches!(kind, Umull | Umlal) {
                     u64::from(n!()) * u64::from(m!())
                 } else {
@@ -572,44 +586,44 @@ impl<A: Arch> Cpu<A> {
                 d!() = if divisor == 0 { 0 } else { dividend.wrapping_div(divisor) as u32 };
             }
 
-            Sxtb => d!() = m!().rotate_right(op.imm) as i8 as u32,
-            Sxth => d!() = m!().rotate_right(op.imm) as i16 as u32,
-            Uxtb => d!() = m!().rotate_right(op.imm) & 0xFF,
-            Uxth => d!() = m!().rotate_right(op.imm) & 0xFFFF,
-            Sxtab => d!() = n!().wrapping_add(m!().rotate_right(op.imm) as i8 as u32),
-            Sxtah => d!() = n!().wrapping_add(m!().rotate_right(op.imm) as i16 as u32),
-            Uxtab => d!() = n!().wrapping_add(m!().rotate_right(op.imm) & 0xFF),
-            Uxtah => d!() = n!().wrapping_add(m!().rotate_right(op.imm) & 0xFFFF),
-            Ubfx => d!() = (n!() >> (op.imm & 31)) & (u32::MAX >> (31 - (op.c & 31))),
+            Sxtb => d!() = m!().rotate_right(op.imm.get()) as i8 as u32,
+            Sxth => d!() = m!().rotate_right(op.imm.get()) as i16 as u32,
+            Uxtb => d!() = m!().rotate_right(op.imm.get()) & 0xFF,
+            Uxth => d!() = m!().rotate_right(op.imm.get()) & 0xFFFF,
+            Sxtab => d!() = n!().wrapping_add(m!().rotate_right(op.imm.get()) as i8 as u32),
+            Sxtah => d!() = n!().wrapping_add(m!().rotate_right(op.imm.get()) as i16 as u32),
+            Uxtab => d!() = n!().wrapping_add(m!().rotate_right(op.imm.get()) & 0xFF),
+            Uxtah => d!() = n!().wrapping_add(m!().rotate_right(op.imm.get()) & 0xFFFF),
+            Ubfx => d!() = (n!() >> (op.imm.get() & 31)) & (u32::MAX >> (31 - (op.c.get() & 31))),
             Sbfx => {
-                let unused = 31 - u32::from(op.c & 31);
-                d!() = ((n!() >> (op.imm & 31) << unused) as i32 >> unused) as u32;
+                let unused = 31 - u32::from(op.c.get() & 31);
+                d!() = ((n!() >> (op.imm.get() & 31) << unused) as i32 >> unused) as u32;
             }
             Bfi => {
-                let field = if op.c & FLAG0 != 0 { 0 } else { n!() << (op.c & 31) };
-                d!() = d!() & !op.imm | field & op.imm;
+                let field = if op.c.get() & FLAG0 != 0 { 0 } else { n!() << (op.c.get() & 31) };
+                d!() = d!() & !op.imm.get() | field & op.imm.get();
             }
             Clz => d!() = m!().leading_zeros(),
             Rbit => d!() = m!().reverse_bits(),
             Rev => d!() = m!().swap_bytes(),
             Rev16 => d!() = m!().swap_bytes().rotate_right(16),
             Revsh => d!() = (m!() as u16).swap_bytes() as i16 as u32,
-            Pkhbt => d!() = n!() & 0xFFFF | (m!() << (op.imm & 31)) & 0xFFFF_0000,
-            Pkhtb => d!() = n!() & 0xFFFF_0000 | asr(m!(), op.imm.max(1)).0 & 0xFFFF,
+            Pkhbt => d!() = n!() & 0xFFFF | (m!() << (op.imm.get() & 31)) & 0xFFFF_0000,
+            Pkhtb => d!() = n!() & 0xFFFF_0000 | asr(m!(), op.imm.get().max(1)).0 & 0xFFFF,
             Ssat | Usat => {
-                let shift = op.imm & 0xFF;
-                let value = if op.imm >> 8 == 0 { n!() << (shift & 31) } else { asr(n!(), shift).0 };
+                let shift = op.imm.get() & 0xFF;
+                let value = if op.imm.get() >> 8 == 0 { n!() << (shift & 31) } else { asr(n!(), shift).0 };
                 let value = i64::from(value as i32);
                 let (result, saturated) = if kind == Ssat {
-                    let (result, saturated) = signed_saturate(value, op.c.into());
+                    let (result, saturated) = signed_saturate(value, op.c.get().into());
                     (result as u32, saturated)
                 } else {
-                    unsigned_saturate(value, op.c.into())
+                    unsigned_saturate(value, op.c.get().into())
                 };
                 d!() = result;
                 self.q |= saturated;
             }
-            Dsp => self.dsp(op.imm),
+            Dsp => self.dsp(op.imm.get()),
 
             LdrI => d!() = load!(load32, Word, at_offset!()),
             LdrR => d!() = load!(load32, Word, at_register!()),
@@ -642,35 +656,17 @@ impl<A: Arch> Cpu<A> {
             StrbR => store!(store8, Byte, u8, at_register!()),
             StrhI => store!(store16, Half, u16, at_offset!()),
             StrhR => store!(store16, Half, u16, at_register!()),
-            StrPre => {
-                store!(store32, Word, u32, at_offset!());
-                n!() = at_offset!();
-            }
-            StrPost => {
-                store!(store32, Word, u32, n!());
-                n!() = at_offset!();
-            }
-            StrbPre => {
-                store!(store8, Byte, u8, at_offset!());
-                n!() = at_offset!();
-            }
-            StrbPost => {
-                store!(store8, Byte, u8, n!());
-                n!() = at_offset!();
-            }
-            StrhPre => {
-                store!(store16, Half, u16, at_offset!());
-                n!() = at_offset!();
-            }
-            StrhPost => {
-                store!(store16, Half, u16, n!());
-                n!() = at_offset!();
-            }
+            StrPre => store_and_move!(store32, Word, u32, at_offset!()),
+            StrPost => store_and_move!(store32, Word, u32, n!()),
+            StrbPre => store_and_move!(store8, Byte, u8, at_offset!()),
+            StrbPost => store_and_move!(store8, Byte, u8, n!()),
+            StrhPre => store_and_move!(store16, Half, u16, at_offset!()),
+            StrhPost => store_and_move!(store16, Half, u16, n!()),
             LdrPcI => {
                 let base = n!();
-                let moved = base.wrapping_add(op.imm);
-                let target = load!(load32, Word, if op.c & FLAG1 != 0 { base } else { moved });
-                if op.c != 0 {
+                let moved = base.wrapping_add(op.imm.get());
+                let target = load!(load32, Word, if op.c.get() & FLAG1 != 0 { base } else { moved });
+                if op.c.get() != 0 {
                     n!() = moved;
                 }
                 branch_exchange!(target);
@@ -683,8 +679,8 @@ impl<A: Arch> Cpu<A> {
                     fp!();
                 }
                 // A reference to a copy: passing `op` itself makes the compiler assemble it on every dispatch.
-                let copy = op;
-                if WATCH && !matches!(kind, Pop | PopPc | Ldm) {
+                let copy = op.get();
+                if WATCH {
                     self.watch_multiple(mem, &copy);
                 }
                 match self.multiple(mem, bus, kind, &copy, pc, self.now(*local)) {
@@ -700,11 +696,11 @@ impl<A: Arch> Cpu<A> {
                 }
             }
             Ldrex => {
-                let address = n!().wrapping_add(op.imm);
-                if address & (u32::from(op.c) - 1) != 0 {
+                let address = n!().wrapping_add(op.imm.get());
+                if address & (u32::from(op.c.get()) - 1) != 0 {
                     fault!(Fault::Unaligned(address));
                 }
-                d!() = match op.c {
+                d!() = match op.c.get() {
                     1 => load!(load8, Byte, address),
                     2 => load!(load16, Half, address),
                     _ => load!(load32, Word, address),
@@ -712,25 +708,25 @@ impl<A: Arch> Cpu<A> {
                 self.exclusive = true;
             }
             Strex => {
-                let address = n!().wrapping_add(op.imm & 0xFFFF);
-                if address & (u32::from(op.c) - 1) != 0 {
+                let address = n!().wrapping_add(op.imm.get() & 0xFFFF);
+                if address & (u32::from(op.c.get()) - 1) != 0 {
                     fault!(Fault::Unaligned(address));
                 }
-                let mut failed = 1;
+                let (mut failed, result) = (1, (op.imm.get() >> 16) & 15);
                 if self.exclusive {
                     self.exclusive = false;
                     failed = 0;
-                    match op.c {
+                    match op.c.get() {
                         1 => store!(store8, Byte, u8, address),
                         2 => store!(store16, Half, u16, address),
                         _ => store!(store32, Word, u32, address),
                     }
                 }
-                self.r[((op.imm >> 16) & 15) as usize] = failed;
+                self.r[result as usize] = failed;
             }
             Clrex => self.exclusive = false,
 
-            B => branch!(pc.wrapping_add(op.imm)),
+            B => branch!(pc.wrapping_add(op.imm.get())),
             Beq => branch_if!(self.z == 0),
             Bne => branch_if!(self.z != 0),
             Bcs => branch_if!(self.c),
@@ -747,7 +743,7 @@ impl<A: Arch> Cpu<A> {
             Ble => branch_if!(self.z == 0 || self.less_than()),
             Bl => {
                 self.r[14] = pc.wrapping_add(4) | 1;
-                branch!(pc.wrapping_add(op.imm));
+                branch!(pc.wrapping_add(op.imm.get()));
                 if A::V6M {
                     spend!(1);
                 }
@@ -761,7 +757,7 @@ impl<A: Arch> Cpu<A> {
             Cbz => branch_if!(n!() == 0),
             Cbnz => branch_if!(n!() != 0),
             Tbb | Tbh => {
-                let base = if op.b & 15 == 15 { pc.wrapping_add(4) } else { n!() };
+                let base = if op.b.get() & 15 == 15 { pc.wrapping_add(4) } else { n!() };
                 let entry = if kind == Tbb {
                     load!(load8, Byte, base.wrapping_add(m!()))
                 } else {
@@ -770,14 +766,14 @@ impl<A: Arch> Cpu<A> {
                 branch!(pc.wrapping_add(4 + entry * 2));
             }
             MovPc => {
-                let target = if op.c & 15 == 15 { pc.wrapping_add(4) } else { m!() };
+                let target = if op.c.get() & 15 == 15 { pc.wrapping_add(4) } else { m!() };
                 if target >> 28 == 15 {
                     fault!(Fault::ExecuteNever); // unlike BX, this cannot return from an exception
                 }
                 branch!(target & !1);
             }
             AddPc => {
-                let offset = if op.c & 15 == 15 { pc.wrapping_add(4) } else { m!() };
+                let offset = if op.c.get() & 15 == 15 { pc.wrapping_add(4) } else { m!() };
                 branch!(pc.wrapping_add(4).wrapping_add(offset) & !1);
             }
 
@@ -812,18 +808,18 @@ impl<A: Arch> Cpu<A> {
             }
             Cps => {
                 if !self.unprivileged || self.exception != 0 {
-                    let mask = op.b & FLAG0 != 0;
-                    if op.b & FLAG1 != 0 {
+                    let mask = op.b.get() & FLAG0 != 0;
+                    if op.b.get() & FLAG1 != 0 {
                         self.primask = mask;
                     }
-                    if op.c & FLAG0 != 0 {
+                    if op.c.get() & FLAG0 != 0 {
                         self.set_faultmask(mask);
                     }
                     recheck!();
                 }
             }
             Mrs => {
-                d!() = self.read_special(op.imm);
+                d!() = self.read_special(op.imm.get());
                 if A::V6M {
                     spend!(2);
                 }
@@ -832,7 +828,7 @@ impl<A: Arch> Cpu<A> {
                 if A::V6M {
                     spend!(2);
                 }
-                self.write_special(op.imm, n!());
+                self.write_special(op.imm.get(), n!());
                 recheck!();
             }
 
@@ -854,7 +850,13 @@ impl<A: Arch> Cpu<A> {
                 if address % 4 != 0 {
                     fault!(Fault::Unaligned(address));
                 }
+                if WATCH {
+                    self.watch_store(mem, address);
+                }
                 if !mem.store32(address, sd!()) {
+                    if WATCH {
+                        self.watch_slow_store(mem, address, Width::Word);
+                    }
                     if let Err(fault) = self.write_slow(mem, bus, address, Width::Word, sd!(), self.now(*local)) {
                         fault!(fault);
                     }
@@ -875,7 +877,7 @@ impl<A: Arch> Cpu<A> {
             }
             VmovI => {
                 fp!();
-                sd!() = op.imm;
+                sd!() = op.imm.get();
             }
             Vabs => {
                 fp!();
@@ -921,8 +923,8 @@ impl<A: Arch> Cpu<A> {
             Vfnms => fused!(negate, keep),
             Vcmp => {
                 fp!();
-                let other = if op.b & FLAG1 != 0 { 0 } else { sm!() };
-                self.fp_compare(sd!(), other, op.b & FLAG0 != 0);
+                let other = if op.b.get() & FLAG1 != 0 { 0 } else { sm!() };
+                self.fp_compare(sd!(), other, op.b.get() & FLAG0 != 0);
             }
             VmrsApsr => {
                 fp!();
@@ -964,7 +966,7 @@ impl<A: Arch> Cpu<A> {
             }
             VfpOther => {
                 fp!();
-                self.fp_other(op.imm);
+                self.fp_other(op.imm.get());
             }
         }
         Flow::Next

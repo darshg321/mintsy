@@ -401,6 +401,17 @@ fn another_computer_can_use_the_board_but_not_this_computer() {
     }
     let (status, says) = ask("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001, "file": saved }));
     assert!(status == 400 && says.contains("writes to the disk"), "{says}");
+    // a card writes its contents where it is told, starts with what it is told, and a keyboard types into the computer that it is plugged into
+    let card = |image: &str| json!({ "part": "CARD1", "model": "MicroSd", "at": "J1", "params": { "image": image } });
+    for (name, given, why) in [
+        ("set", json!({ "part": "U1", "key": "save", "value": saved }), "writes to the disk"),
+        ("plug", card("/etc/hostname"), "names a file"),
+        ("plug", card(".."), "names a file"),
+        ("usb connect", json!({}), "only on the computer"),
+    ] {
+        let (status, says) = ask(name.replace(' ', "_").as_str(), &given);
+        assert!(status == 400 && says.contains(why), "{name}: {status} {says}");
+    }
     assert!(!made.exists() && !saved.exists());
     assert_eq!(bench.ask("POST /drop?name=1&path=board.toml", &phone, "x").0, 403);
     // everything that a hand and a meter do goes on working, and the page does not offer the rest
@@ -467,8 +478,9 @@ fn the_page_runs() {
     let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
     let bench = Bench::new("runs");
     let page = || format!("http://{}", bench.page).into();
-    let runs: [(&str, Vec<std::ffi::OsString>); 3] = [
+    let runs: [(&str, Vec<std::ffi::OsString>); 4] = [
         ("test/model.mjs", vec![web.join("model.js").into()]),
+        ("../../online/tests/worker.mjs", Vec::new()),
         ("test/run.mjs", vec![page(), "phone".into()]),
         ("test/run.mjs", vec![page()]), // switches the board off at the end
     ];

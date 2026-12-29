@@ -90,14 +90,15 @@ impl<'a> Both<'a> {
                 }
             });
         }
-        let slow = network.weighted(|edge| network.conductance(edge)).factor(start);
+        let slow = network.weighted(|edge| network.conductance(edge));
         let mut index = henry.iter();
         // `weighted` asks for the edges in their order
         let mut fast = network.weighted(|_: &Edge| 0.0);
         for link in &mut fast.links {
             link.2 = index.next().map_or(0.0, |henry| 1.0 / henry);
         }
-        let fast = fast.factor(start);
+        let factors = host::thread::each(&[slow, fast], |links| links.factor(start));
+        let [slow, fast] = factors.try_into().ok()?;
         Some(Self { network, slow, fast, henry, height })
     }
 
@@ -136,11 +137,8 @@ impl<'a> Both<'a> {
 
     /// Voltages at some nodes, against the first one, for an ampere from the first one into each of them.
     fn matrix(factor: &Factor, nodes: &[usize]) -> Vec<Vec<f64>> {
-        let columns: Vec<Vec<f64>> = nodes.iter().map(|node| factor.solve(&[(*node, 1.0)])).collect();
-        let first = nodes[0];
-        let at = |row: usize, column: usize| {
-            columns[column][nodes[row]] - columns[0][nodes[row]] - columns[column][first] + columns[0][first]
-        };
+        let volts = factor.between(nodes);
+        let at = |row: usize, column: usize| volts[row][column] - volts[row][0] - volts[0][column] + volts[0][0];
         (0..nodes.len()).map(|row| (0..nodes.len()).map(|column| at(row, column)).collect()).collect()
     }
 }

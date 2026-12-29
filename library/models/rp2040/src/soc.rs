@@ -21,6 +21,7 @@ use crate::uart::Uart;
 use crate::usb::Usb;
 use crate::xip::Xip;
 use board::{Fabric, Kind, PartId, PinEvent, PinId, Severity};
+use corekit::Events;
 use cortexm::{Bus, BusError, Cpu, Cycles, Memory, Stop, V6m, Width};
 
 /// Who has events. The order decides among those of the same cycle.
@@ -72,8 +73,7 @@ pub(crate) struct Soc {
     pub now: Cycles,
     /// Which core runs, and until when its next SysTick may wait.
     pub core: usize,
-    due: [Cycles; slot::COUNT],
-    earliest: Cycles,
+    calendar: Events<{ slot::COUNT }>,
     /// The earliest event that may change an interrupt line.
     loud: Cycles,
     /// PIO blocks whose events cannot raise an interrupt.
@@ -84,7 +84,6 @@ pub(crate) struct Soc {
     pub events: [Option<Cycles>; 2],
     /// Pin events of the board that lie ahead.
     ahead: board::Ahead,
-    heard: Vec<PinEvent>,
     board_event: Option<board::Ns>,
     complaints: Vec<String>,
     /// The watchdog bites, or the program asked for it.
@@ -118,6 +117,8 @@ pub(crate) struct Soc {
     other: Option<Box<Other>>,
     /// Until then the other core has nothing to do on the bus. Never, if there is none.
     clear: Cycles,
+    /// It sleeps, as in most programs, and its SysTick wakes it at this time. Until `rouse` its own time stands still.
+    doze: Option<Cycles>,
     /// While it runs ahead: the time of the core whose turn it is. See `Bus::held_from`.
     held_from: Cycles,
     /// Loops of the two cores, and how often outputs have changed, see `rounds.rs`.
@@ -147,15 +148,13 @@ impl Soc {
             line,
             now: 0,
             core: 0,
-            due: [NEVER; slot::COUNT],
-            earliest: NEVER,
+            calendar: Events::new(),
             loud: NEVER,
             lines: [0; 2],
             lines_old: false,
             waited: 1,
             events: [None; 2],
             ahead: board::Ahead::default(),
-            heard: Vec::new(),
             board_event: None,
             complaints: Vec::new(),
             wants_reset: false,
@@ -183,60 +182,54 @@ impl Soc {
             nor: None,
             other: None,
             clear: NEVER,
+            doze: None,
             held_from: NEVER,
             rounds: Default::default(),
             moves: 0,
         }
     }
 
-    /// Something the user should know, once per text.
-    pub fn complain(&mut self, text: &str) {
-        self.say(Severity::Warning, text);
+    /// Something the user should know, once per text. Of all that is said with the same word in `about` only the first is seen.
+    pub fn complain(&mut self, about: &str, text: &str) {
+        self.say(Severity::Warning, about, text);
     }
     /// The same, for what keeps the board from working.
-    pub fn fail(&mut self, text: &str) {
-        self.say(Severity::Error, text);
+    pub fn fail(&mut self, about: &str, text: &str) {
+        self.say(Severity::Error, about, text);
     }
-    fn say(&mut self, severity: Severity, text: &str) {
+    fn say(&mut self, severity: Severity, about: &str, text: &str) {
         if self.complaints.iter().any(|known| known == text) || self.complaints.len() > 40 {
             return;
         }
         self.complaints.push(text.to_owned());
         let name = self.name.clone();
-        self.fabric.report(severity, Kind::Program, &[&name], || format!("{name}: {text}"));
+        self.fabric.report(severity, Kind::Program, &[&name, about], || format!("{name}: {text}"));
     }
 
     // ---- time ----------------------------------------------------------------------------------------------------------------------
 
     #[inline]
     pub fn due(&self, slot: usize) -> Cycles {
-        self.due[slot]
+        self.calendar.at(slot)
     }
     /// When something may call an interrupt next.
     pub fn loud(&self) -> Cycles {
         self.loud
     }
     pub fn due_without(&self, slot: usize) -> Cycles {
-        self.due.iter().enumerate().filter(|(index, _)| *index != slot).map(|(_, at)| *at).fold(NEVER, Cycles::min)
+        self.calendar.earliest(|other| other != slot)
     }
     /// When something happens next.
     #[inline]
     pub fn earliest(&self) -> Cycles {
-        self.earliest
+        self.calendar.next()
     }
     pub fn set_due(&mut self, slot: usize, at: Cycles) {
-        let old = std::mem::replace(&mut self.due[slot], at);
-        if old == at {
-            return;
-        }
-        if at <= self.earliest {
-            self.earliest = at;
-        } else if old == self.earliest {
-            self.earliest = self.due.iter().copied().fold(NEVER, Cycles::min);
-        }
-        if self.is_quiet(slot) {
+        let old = self.calendar.at(slot);
+        self.calendar.set(slot, at);
+        if old == at || self.is_quiet(slot) {
         } else if at <= self.loud {
-            self.loud = at;
+            self.set_loud(at);
         } else if old == self.loud {
             self.find_loud();
         }
@@ -251,8 +244,13 @@ impl Soc {
         }
     }
     fn find_loud(&mut self) {
-        let loud = self.due.iter().enumerate().filter(|(slot, _)| !self.is_quiet(*slot)).map(|(_, at)| *at);
-        self.loud = loud.fold(NEVER, Cycles::min);
+        self.set_loud(self.calendar.earliest(|slot| !self.is_quiet(slot)));
+    }
+    fn set_loud(&mut self, at: Cycles) {
+        self.loud = at;
+        if let Some(alarm) = self.doze {
+            self.clear = alarm.min(at);
+        }
     }
 
     /// Everything that is due up to `now`, in order.
@@ -261,7 +259,7 @@ impl Soc {
         if self.clear < now {
             self.catch_up(mem, now);
         }
-        if self.earliest <= now {
+        if self.calendar.next() <= now {
             self.run_events(mem, now);
         }
         self.now = self.now.max(now);
@@ -281,9 +279,23 @@ impl Soc {
             other.cpu.stall(until);
         }
         (self.core, self.waited) = (me, waited);
+        let alarm = other.cpu.next_alarm();
+        let dozes = other.stop.is_none() && other.sleeps(self, until);
         self.seat(Some(other));
-        if let Some(at) = held {
+        if dozes {
+            self.doze = Some(alarm);
+            self.set_loud(self.loud);
+        } else if let Some(at) = held {
             self.clear = at;
+        }
+    }
+    /// Something wakes the other core, now: the time that it has slept is made up for.
+    fn rouse(&mut self) {
+        if self.doze.take().is_some()
+            && let Some(other) = &mut self.other
+        {
+            other.cpu.sleep_until(self.now);
+            self.clear = other.cpu.cycles();
         }
     }
     /// The core that has to wait while the other one runs.
@@ -292,16 +304,17 @@ impl Soc {
         self.other = other;
     }
     pub fn unseat(&mut self) -> Option<Box<Other>> {
+        self.rouse();
         self.clear = NEVER;
         self.other.take()
     }
     #[inline(never)]
     fn run_events(&mut self, mem: &mut Memory, now: Cycles) {
-        while self.earliest <= now {
-            let at = self.earliest;
-            let slot = self.due.iter().position(|due| *due == at).unwrap_or(0);
+        while let Some((slot, at)) = self.calendar.take_due(now) {
             self.now = self.now.max(at);
-            self.set_due(slot, NEVER);
+            if at == self.loud {
+                self.find_loud();
+            }
             match slot {
                 slot::BOARD => {
                     self.board_event = None;
@@ -338,23 +351,10 @@ impl Soc {
     /// What the board did to our pins.
     pub fn pump(&mut self) {
         let now = self.line.ns(self.now);
-        loop {
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(&event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard);
-            heard.clear();
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(event) }
-            }
-            self.heard = heard;
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(&event);
         }
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             self.set_due(slot::BOARD, next.map_or(NEVER, |at| self.line.cycle(at)));
@@ -392,11 +392,16 @@ impl Soc {
             self.work_out_lines();
         }
     }
+    /// The interrupts of a core.
+    #[inline]
+    pub fn lines_of(&self, core: usize) -> [u32; 4] {
+        [self.lines[core], 0, 0, 0]
+    }
     fn work_out_lines(&mut self) {
         self.lines_old = false;
         let bit = |on: bool, line: u32| u32::from(on) << line;
         let mut shared = (0..4).fold(0, |all, alarm| all | bit(self.timer.irq(alarm), alarm as u32));
-        shared |= bit(self.pwm.irq(), 4) | bit(self.usb.device.irq(), 5);
+        shared |= bit(self.pwm.irq(), 4) | bit(self.usb.port.device.irq(), 5);
         shared |=
             bit(self.pio[0].irq(0), 7) | bit(self.pio[0].irq(1), 8) | bit(self.pio[1].irq(0), 9) | bit(self.pio[1].irq(1), 10);
         shared |= bit(self.dma.irq(0), 11) | bit(self.dma.irq(1), 12);
@@ -405,12 +410,16 @@ impl Soc {
             shared |= bit(self.i2c[index].irq(), 23 + index as u32);
         }
         shared |= bit(self.clocks.irq(), 17) | bit(self.adc.irq(), 22) | bit(self.rtc.irq(), 25);
+        let before = self.lines;
         self.lines = std::array::from_fn(|core| {
             shared
                 | bit(self.gpio.irq(core, false), 13)
                 | bit(self.gpio.irq(core, true), 14)
                 | bit(self.sio.irq(core), 15 + core as u32)
         });
+        if self.lines[self.core ^ 1] != before[self.core ^ 1] {
+            self.rouse();
+        }
         self.find_loud();
     }
 
@@ -448,11 +457,11 @@ impl Soc {
         for slot in 0..slot::COUNT {
             let counts_cycles =
                 matches!(slot, slot::PIO..=slot::DMA_BOUND | slot::PWM..slot::ADC | slot::I2C | 22 | slot::SSI | slot::STREAM);
-            if self.due[slot] != NEVER && !counts_cycles {
-                self.due[slot] = self.line.cycle(old.ns(self.due[slot]));
+            let at = self.due(slot);
+            if at != NEVER && !counts_cycles {
+                self.calendar.set(slot, self.line.cycle(old.ns(at)));
             }
         }
-        self.earliest = self.due.iter().copied().fold(NEVER, Cycles::min);
         self.pwm_rates();
         self.find_loud();
     }
@@ -516,8 +525,7 @@ impl Soc {
     /// Everything as after power-up. The time goes on.
     pub fn power_up(&mut self, mem: &mut Memory) {
         let crystal = self.clocks.crystal;
-        self.due = [NEVER; slot::COUNT];
-        (self.earliest, self.board_event) = (NEVER, None);
+        (self.calendar, self.board_event) = (Events::new(), None);
         self.clocks = Clocks::new();
         self.clocks.crystal = crystal;
         let (scratch, reason) = (self.watchdog.scratch, self.watchdog.reason);
@@ -691,14 +699,14 @@ impl Soc {
                 let change = self.clocks.write_xosc(offset, value, now);
                 self.clocks_changed(change);
                 if self.clocks.misses_crystal() {
-                    self.fail("no crystal answers at XIN and XOUT, and its program waits for it");
+                    self.fail("crystal", "no crystal answers at XIN and XOUT, and its program waits for it");
                 }
             }
             10 | 11 => {
                 let (change, vco) = self.clocks.write_pll(block as usize - 10, offset, value, now);
                 if let Some(vco) = vco {
                     let mhz = vco / 1e6;
-                    self.complain(&format!("a PLL is set to {mhz:.0} MHz inside, but it only works from 750 to 1600 MHz"));
+                    self.complain("PLL", &format!("a PLL is set to {mhz:.0} MHz inside, but it only works from 750 to 1600 MHz"));
                 }
                 self.clocks_changed(change);
             }
@@ -719,7 +727,7 @@ impl Soc {
         Some(())
     }
     fn held_in_reset(&mut self, what: &str) {
-        self.complain(&format!("its program uses {what} while it is held in reset, which has no effect"));
+        self.complain(what, &format!("its program uses {what} while it is held in reset, which has no effect"));
     }
 
     // ---- the DMA as a bus master ---------------------------------------------------------------------------------------------------
@@ -817,6 +825,10 @@ fn store(mem: &mut Memory, address: u32, width: Width, value: u32) -> Result<Cyc
 }
 
 impl Other {
+    /// Nothing but an event of the calendar wakes the core before `until`.
+    pub fn sleeps(&self, soc: &Soc, until: Cycles) -> bool {
+        self.cpu.sleeps_on(soc.lines_of(self.index)) && self.cpu.next_alarm() >= until && soc.events[self.index].is_none()
+    }
     /// Runs the core, which is `soc.core`, and keeps the reason if it did not get there. Returns when it needs the bus, if it has to wait
     /// for that.
     pub fn go(&mut self, mem: &mut Memory, soc: &mut Soc, until: Cycles) -> Option<Cycles> {
@@ -825,6 +837,11 @@ impl Other {
                 self.cpu.stall(at);
             }
             self.cpu.send_event();
+        }
+        let end = until.min(soc.held_from);
+        if soc.loud >= end && self.sleeps(soc, end) {
+            self.cpu.sleep_until(end);
+            return None;
         }
         match self.cpu.run(mem, soc, until) {
             Stop::Deadline => {}
@@ -880,7 +897,7 @@ impl Bus for Soc {
     }
     #[inline]
     fn irq_lines(&self) -> [u32; 4] {
-        [self.lines[self.core], 0, 0, 0]
+        self.lines_of(self.core)
     }
     #[inline]
     fn extra_cycles(&self) -> Cycles {
@@ -900,6 +917,7 @@ impl Bus for Soc {
         self.round_repeats(cycles);
     }
     fn send_event(&mut self) {
+        self.rouse();
         self.events[self.core ^ 1] = Some(self.now);
     }
     fn steady(&self, address: u32, _now: Cycles) -> Cycles {

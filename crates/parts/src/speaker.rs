@@ -1,5 +1,6 @@
 //! `Speaker`: a coil between two wires that keeps what it plays until somebody listens.
 use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity, Sound};
+use kit::contact;
 use kit::electrical::{flag, rounded};
 use serde_json::{Value, json};
 
@@ -43,11 +44,7 @@ impl Speaker {
         }
     }
     fn apply(&self, ctx: &mut Ctx) {
-        match self.coil {
-            Some(coil) if self.connected => ctx.close_branch(coil, self.ohms, 0.0),
-            Some(coil) => ctx.open_branch(coil),
-            None => {}
-        }
+        contact::set(ctx, self.coil, self.connected, self.ohms, 0.0);
     }
     /// Adds a sound from one of the two wires. An amplifier sends the same stretch on both, with opposite signs.
     fn add(&mut self, sound: &Sound, gain: f32) {
@@ -117,7 +114,8 @@ impl Part for Speaker {
         // only once the second wire has been counted, and only for whole stretches
         if self.watts > 0.0 && pin != plus && watts > self.watts * 1.5 {
             let (name, limit) = (ctx.reference(), self.watts);
-            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
+            // direct current through the coil is another thing
+            ctx.report(Severity::Warning, Kind::Limits, &[&name, "its sound"], || {
                 format!("{name} gets {watts:.1} W of sound but is rated for {limit:.1} W: it rattles and may burn out")
             });
         }

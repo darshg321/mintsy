@@ -98,7 +98,7 @@ impl Icm42688p {
         if timing & 0x10 != 0 && events & DATA_READY != 0 && used && !self.async_reset_reported {
             self.async_reset_reported = true;
             let name = &self.reference;
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its interrupts"], || {
                 format!("{name}: its interrupt pins may misbehave with the settings it got (INT_ASYNC_RESET is 1)")
             });
         }

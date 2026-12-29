@@ -67,6 +67,10 @@ fn an_empty_flash_leaves_it_unconfigured() {
     rig.run(20_000_000);
     rig.finding(Kind::Program);
     assert!(!rig.is_done());
+    // the image of another chip is another mistake, and must not hide behind the first one
+    rig.load(&common::image_of_384(1, 0x20));
+    let programs = rig.findings().iter().filter(|kind| **kind == Kind::Program.name()).count();
+    assert_eq!(programs, 2, "{:?}", rig.board.findings());
 }
 
 #[test]

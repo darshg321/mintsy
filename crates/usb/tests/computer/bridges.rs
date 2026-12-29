@@ -101,6 +101,34 @@ fn converters_with_their_drivers() {
     }
 }
 
+/// A chip that lost its supply has forgotten what the program before had set: with RTS or DTR still low, a board would stay in reset.
+#[test]
+fn a_converter_without_supply_forgets_its_lines() {
+    let mut fabric = chip("cp2102", CP2102);
+    let mut computer = Computer::new(&mut fabric, ["U7"]);
+    let run = |fabric: &mut Fabric, computer: &mut Computer, ms: u64| {
+        for _ in 0..ms * 8 {
+            Board::run_for(fabric, usb::FRAME).expect("runs");
+            computer.poll(fabric);
+        }
+    };
+    run(&mut fabric, &mut computer, 300);
+    computer.port(0).expect("port").send(b"x");
+    run(&mut fabric, &mut computer, 20);
+    let lines = |fabric: &Fabric| {
+        let port = state(fabric, "U7")["ports"]["a"].clone();
+        [port["rts"].clone(), port["dtr"].clone()]
+    };
+    assert_eq!(lines(&fabric), [json!(true), json!(true)]);
+    drive(&mut fabric, "VBUS5", 0.0);
+    run(&mut fabric, &mut computer, 20);
+    assert!(!computer.ports()[0].ready);
+    drive(&mut fabric, "VBUS5", 5.0);
+    run(&mut fabric, &mut computer, 300);
+    assert!(computer.ports()[0].ready && !computer.ports()[0].open);
+    assert_eq!(lines(&fabric), [json!(false), json!(false)]);
+}
+
 /// The same board for the test and for what is tested.
 struct Shared(std::rc::Rc<std::cell::RefCell<Fabric>>);
 impl Board for Shared {

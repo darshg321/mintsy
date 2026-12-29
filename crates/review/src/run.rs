@@ -35,6 +35,15 @@ pub struct Fault {
     pub kind: &'static str,
     pub parts: Vec<String>,
     pub nets: Vec<String>,
+    /// What tells it apart from others about the same parts and nets.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
+}
+impl Fault {
+    /// It is about the same trouble, though perhaps told in other words.
+    pub fn is_same(&self, other: &Self) -> bool {
+        (self.kind, &self.parts, &self.nets, &self.about) == (other.kind, &other.parts, &other.nets, &other.about)
+    }
 }
 
 /// What a run with real wires showed.

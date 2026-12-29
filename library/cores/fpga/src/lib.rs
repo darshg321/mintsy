@@ -12,6 +12,8 @@ pub mod engine;
 pub mod fleet;
 pub mod model;
 pub mod optimise;
+pub mod pins;
+pub mod reports;
 pub mod runner;
 mod split;
 pub mod streams;

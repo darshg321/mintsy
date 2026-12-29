@@ -1,10 +1,9 @@
 //! Load switches with a current limit, and voltage supervisors.
 use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use kit::electrical::PATIENCE;
 use serde_json::{Value, json};
 
 const MS: f64 = 1e6;
-/// Time an enable pin may float before it is reported: firmware has to set up its pins first.
-const PATIENCE: Ns = 1_000_000_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Mode {

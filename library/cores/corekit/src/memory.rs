@@ -10,7 +10,7 @@
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::BusError;
+use crate::{BusError, Width};
 
 const PAGE_BITS: u32 = 12;
 /// Mappings are made of pages of this many bytes.
@@ -139,8 +139,9 @@ macro_rules! fast_access {
             if self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 1 != 0) {
                 return false;
             }
-            let Some(bytes) = self.data.get_mut(at..at + $bytes) else { return false };
-            bytes.copy_from_slice(&value.to_le_bytes());
+            // as an array, whose length the compiler knows: it calls a function to copy a slice, even for one byte
+            let Some(bytes) = self.data.get_mut(at..at + $bytes).and_then(<[u8]>::as_mut_array) else { return false };
+            *bytes = value.to_le_bytes();
             true
         }
 
@@ -291,7 +292,9 @@ impl Memory {
 
     /// Bring `pages` up to date with `mapped` and `hidden`.
     fn refresh(&mut self, pages: Range<usize>) {
-        let holds_code = |pages: &[u32]| pages.iter().any(|entry| entry & EXECUTE != 0);
+        // many entries at a time: ESP-IDF switches windows of thousands of them off and on around every access to the flash
+        let holds_code =
+            |pages: &[u32]| pages.chunks(64).any(|some| some.iter().fold(0, |all, entry| all | entry) & EXECUTE != 0);
         let mut moves_code = holds_code(&self.pages[pages.clone()]);
         self.pages[pages.clone()].copy_from_slice(&self.mapped[pages.clone()]);
         for hidden in &self.hidden {
@@ -350,6 +353,26 @@ impl Memory {
     fast_access!(load16, store16, get16, put16, read_u16, write_u16, u16, 2);
     fast_access!(load32, store32, get32, put32, read_u32, write_u32, u32, 4);
 
+    /// `read_u8`, `read_u16` or `read_u32`.
+    #[inline]
+    pub fn load(&self, address: u32, width: Width) -> Result<u32, BusError> {
+        match width {
+            Width::Byte => self.read_u8(address).map(u32::from),
+            Width::Half => self.read_u16(address).map(u32::from),
+            Width::Word => self.read_u32(address),
+        }
+    }
+
+    /// `write_u8`, `write_u16` or `write_u32` of the low bits.
+    #[inline]
+    pub fn store(&mut self, address: u32, width: Width, value: u32) -> Result<(), BusError> {
+        match width {
+            Width::Byte => self.write_u8(address, value as u8),
+            Width::Half => self.write_u16(address, value as u16),
+            Width::Word => self.write_u32(address, value),
+        }
+    }
+
     /// Core: sixteen bytes at a multiple of that, for the vector extension. As `load32` and `store32`.
     #[inline(always)]
     pub fn load128(&self, address: u32) -> Option<u128> {
@@ -365,8 +388,8 @@ impl Memory {
         if entry & WRITE == 0 || self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 15 != 0) {
             return false;
         }
-        let Some(bytes) = self.data.get_mut(at..at + 16) else { return false };
-        bytes.copy_from_slice(&value.to_le_bytes());
+        let Some(bytes) = self.data.get_mut(at..at + 16).and_then(<[u8]>::as_mut_array) else { return false };
+        *bytes = value.to_le_bytes();
         true
     }
 

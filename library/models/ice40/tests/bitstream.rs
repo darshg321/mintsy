@@ -1,35 +1,16 @@
 //! The parser and the order of the configuration bits against `iceunpack`, on the example bitstreams of a real board.
 //! `ICE40_BITSTREAMS` names a folder with `.bin` files; without it and `iceunpack` the comparison is skipped.
 #![allow(clippy::unwrap_used)]
+mod common;
+use common::image_of_384;
 use ice40::bitstream::{Bitstream, Fault, Jump, Loader, Speed, Step, vector};
 use ice40::{chipdb, cram};
 use std::path::Path;
 use std::process::Command;
 
-/// A small but complete image for an LP384: 182 x 80 bits in four banks.
-fn image(speed: u8, flags: u8) -> Vec<u8> {
-    let mut body = vec![0x51, speed, 0x01, 0x05];
-    let from = body.len();
-    body.extend([0x92, 0, flags, 0x62, 0, 181, 0x72, 0, 80, 0x82, 0, 0]);
-    for bank in 0..4 {
-        body.extend([0x11, bank, 0x01, 0x01]);
-        body.extend((0..182 * 80 / 8).map(|i| (i % 251) as u8 ^ bank));
-        body.extend([0, 0]);
-    }
-    body.push(0x22);
-    // bit by bit, unlike the table-free loop in the crate
-    let mut crc: u32 = 0xFFFF;
-    for bit in body[from..].iter().flat_map(|b| (0..8).rev().map(move |i| u32::from(b >> i & 1))) {
-        crc = crc << 1 ^ if (crc >> 15 & 1) == bit { 0 } else { 0x1021 };
-        crc &= 0xFFFF;
-    }
-    body.extend([(crc >> 8) as u8, crc as u8, 0x01, 0x06, 0x00]);
-    [&[0xFF, 0x00][..], b"made by hand\0", &[0x00, 0xFF, 0x7E, 0xAA, 0x99, 0x7E], &body].concat()
-}
-
 #[test]
 fn reads_options_comment_and_unaligned_rows() {
-    let data = image(1, 0x21);
+    let data = image_of_384(1, 0x21);
     let parsed = Bitstream::parse(&data).unwrap();
     assert_eq!((parsed.speed, parsed.no_sleep, parsed.warm_boot), (Speed::Medium, true, true));
     assert_eq!(parsed.comment, "made by hand");
@@ -48,7 +29,7 @@ fn reads_options_comment_and_unaligned_rows() {
 
 #[test]
 fn refuses_bad_files_with_a_reason() {
-    let good = image(0, 0);
+    let good = image_of_384(0, 0);
     assert_eq!(Bitstream::parse(b"\x7fELF not a bitstream"), Err(Fault::NoSync));
     assert_eq!(Bitstream::parse(&[]), Err(Fault::NoSync));
     assert_eq!(Bitstream::parse(&good[..500]), Err(Fault::Short(500)));
@@ -81,9 +62,9 @@ fn follows_the_header_of_a_multi_image_file() {
     };
     let mut file: Vec<u8> = [1024, 1024, 16384, 1024, 1024].into_iter().flat_map(header).collect();
     file.resize(1024, 0xFF);
-    file.extend(image(0, 0));
+    file.extend(image_of_384(0, 0));
     file.resize(16384, 0xFF);
-    file.extend(image(2, 1));
+    file.extend(image_of_384(2, 1));
     assert_eq!(Bitstream::parse(&file).unwrap().speed, Speed::Low);
     // a warm boot of image 1 starts at the third header, which leads to the second image
     let mut loader = Loader::default();

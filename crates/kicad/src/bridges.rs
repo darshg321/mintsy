@@ -4,11 +4,12 @@ use crate::copper::{self, Islands, Touch};
 use crate::identify;
 use crate::netlist::{Component, Netlist};
 use crate::pcb::{Pcb, What};
+use crate::union::Union;
 use library::Library;
 use std::collections::BTreeSet;
 
 /// A footprint with more pads than this and without the mark of a net tie is a chip or a connector: copper across its pads is a mistake.
-const JUMPER_PADS: usize = 3;
+pub const JUMPER_PADS: usize = 3;
 
 /// Pads of one footprint that its own copper joins, though they are on different nets.
 #[derive(Debug)]
@@ -35,20 +36,18 @@ pub fn find(pcb: &mut Pcb, first: usize, reference: &str, declared: bool) {
     if !declared && numbers.len() > JUMPER_PADS {
         return;
     }
-    // the groups of copper that hang together
-    let mut group: Vec<usize> = (0..items.len()).collect();
+    let mut joined = Union::new(items.len());
     let mut contacts = Vec::new();
     for a in 0..items.len() {
         for b in a + 1..items.len() {
             let Some(at) = copper::touching(&items[a], &items[b]) else { continue };
             contacts.push(((first + a, first + b), at));
-            let (keep, drop) = (group[a].min(group[b]), group[a].max(group[b]));
-            group.iter_mut().filter(|own| **own == drop).for_each(|own| *own = keep);
+            joined.join(a, b);
         }
     }
     let mut found = Vec::new();
-    for root in 0..group.len() {
-        let members: Vec<usize> = (0..group.len()).filter(|at| group[*at] == root).map(|at| first + at).collect();
+    for group in joined.groups() {
+        let members: Vec<usize> = group.into_iter().map(|at| first + at).collect();
         let mut pads: Vec<usize> = members.iter().filter_map(|at| pcb.items[*at].pad).collect();
         let nets: BTreeSet<Option<&str>> = pads.iter().map(|pad| pcb.pads[*pad].net.as_deref()).collect();
         if nets.len() < 2 {

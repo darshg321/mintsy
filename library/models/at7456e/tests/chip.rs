@@ -354,6 +354,10 @@ fn analog_mistakes_are_reported() {
     assert!(bench_with(board(&pins, 27e6, true)).fabric.findings().is_empty());
     pins[16].1 = "";
     assert!(bench_with(board(&pins, 27e6, true)).found("signal"));
+    // the wrong crystal on top of that: two mistakes, two findings
+    let bench = bench_with(board(&pins, 8e6, true));
+    let said = |what: &str| bench.fabric.findings().iter().any(|finding| finding.message.contains(what));
+    assert!(said("SAG is open") && said("runs from 8.000 MHz"), "{:#?}", bench.fabric.findings());
     // camera soldered straight to VIN
     let mut pins = PINS;
     pins[11].1 = "CAM";

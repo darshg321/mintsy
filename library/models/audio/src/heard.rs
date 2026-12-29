@@ -1,6 +1,7 @@
 //! What a microphone hears: a tone or a sound file, at a loudness set from outside.
 use super::wav;
 use board::{Ns, Setting};
+use kit::random::hash;
 use serde_json::{Value, json};
 use std::f64::consts::{SQRT_2, TAU};
 use std::path::Path;
@@ -97,8 +98,8 @@ pub(super) struct Noise(u64);
 
 impl Noise {
     pub fn new(name: &str) -> Self {
-        // FNV-1a, so that two microphones do not hiss alike
-        Self(name.bytes().fold(0xCBF2_9CE4_8422_2325, |hash, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3)) | 1)
+        // two microphones do not hiss alike
+        Self(hash(name) | 1)
     }
     /// The sum of four evenly distributed numbers, each with a variance of 1/12.
     pub fn next(&mut self) -> f64 {

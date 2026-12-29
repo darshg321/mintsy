@@ -162,7 +162,7 @@ impl Soc {
         self.set_source(source::GPIO_NMI, nmi);
     }
 
-    pub(crate) fn gpio_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn gpio_read(&mut self, offset: u32) -> u32 {
         let regs = &self.gpio.regs;
         let index = |base: u32| ((offset - base) / 4) as usize;
         match offset {
@@ -278,7 +278,7 @@ impl Soc {
         self.pump(mem);
     }
 
-    pub(crate) fn io_mux_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn io_mux_read(&mut self, offset: u32) -> u32 {
         match offset {
             0 => self.gpio.regs.pin_ctrl,
             0x04..=0xC4 => self.gpio.regs.mux[offset as usize / 4 - 1],
@@ -302,7 +302,7 @@ impl Soc {
                         }
                     }
                     self.gpio.list_inputs();
-                    if signal::function(pad, new) == signal::NONE {
+                    if (self.chip.function)(pad, new) == signal::NONE {
                         self.report_feature(Unit::IoMux, &format!("function {new} of GPIO{pad}"));
                     }
                 }

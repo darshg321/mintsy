@@ -148,19 +148,22 @@ fn frames_go_out_and_two_microphones_share_the_way_back() {
 #[test]
 fn a_chip_that_is_not_on_all_wires_is_silent() {
     let sends = json!({ "sends": 1, "value": 100 });
-    for part in [
+    for (index, part) in [
         chip("U2", &json!({}), ["LRCK", "BCK", "DOUT"], "VCC"),
         chip("U2", &json!({}), ["BCK", "X", "DOUT"], "VCC"),
         chip("U2", &json!({}), ["X", "LRCK", "DOUT"], "VCC"),
         chip("U2", &json!({}), ["BCK", "LRCK", "DIN"], "VCC"),
         chip("U2", &sends, ["BCK", "LRCK", "X"], "VCC"),
         chip("U2", &sends, ["BCK", "LRCK", "DIN"], "OFF"),
-    ] {
+    ]
+    .into_iter()
+    .enumerate()
+    {
         let mut fabric = bench(vec![part]);
         assert_eq!(exchange(&mut fabric), [[0; 2]; 4]);
         exchange(&mut fabric);
         assert_eq!(state(&fabric, "U2", "heard"), json!([]));
-        assert_eq!(found(&fabric), ["silent U2"]);
+        assert_eq!(found(&fabric), [if index < 5 { "silent U2 wiring" } else { "silent U2 supply" }]);
     }
     // the same half of the frame twice, and a bus that has nothing to do with the chip
     let both = ["U2", "U3"].map(|name| chip(name, &sends, ["BCK", "LRCK", "DIN"], "VCC"));
@@ -193,7 +196,7 @@ fn a_microphone_alone_is_read_at_both_clock_edges() {
     assert_eq!(found(&fabric), ["conflict U2 U3"]);
     let mut fabric = bench(vec![chip("U2", &json!({}), ["DIN", "", "BCK"], "VCC")]);
     assert_eq!(bits(&mut fabric, true), [0xFF; 3]);
-    assert_eq!(found(&fabric), ["silent U2"]);
+    assert_eq!(found(&fabric), ["silent U2 wiring"]);
 }
 
 #[test]

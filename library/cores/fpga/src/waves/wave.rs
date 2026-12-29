@@ -1,7 +1,7 @@
 //! The levels of a wire at all positions of a block: a word of 256 bits.
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not};
 
-const WORDS: usize = 4;
+pub const WORDS: usize = 4;
 /// Positions in a wave.
 pub const POSITIONS: usize = 64 * WORDS;
 /// Doublings that lead from one position of a word to all of them.
@@ -18,6 +18,17 @@ impl Gaps {
     pub fn is_none(&self) -> bool {
         self.stages[0].is_low()
     }
+}
+
+/// The numbers of the bits that are set.
+pub fn bits(mut word: u64) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let at = word.trailing_zeros() as usize;
+        (word != 0).then(|| {
+            word &= word - 1;
+            at
+        })
+    })
 }
 
 /// Bit `k` is the level at position `k`.
@@ -123,15 +134,7 @@ impl Wave {
     }
     /// All high positions.
     pub fn positions(self) -> impl Iterator<Item = usize> {
-        self.0.into_iter().enumerate().flat_map(|(index, mut word)| {
-            std::iter::from_fn(move || {
-                let bit = word.trailing_zeros() as usize;
-                (word != 0).then(|| {
-                    word &= word - 1;
-                    index << 6 | bit
-                })
-            })
-        })
+        self.0.into_iter().enumerate().flat_map(|(index, word)| bits(word).map(move |bit| index << 6 | bit))
     }
     /// Everything `count` positions later, 1 to 63; low at the beginning.
     #[inline(always)]

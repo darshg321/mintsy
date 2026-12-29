@@ -121,7 +121,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for net in &signals {
         let Some(driver) = copper.nets[*net].pads.iter().copied().find(|pad| kind(*pad) == 'U') else { continue };
         let Some(answer) = wiring.answer(driver, 30.0, 2e-9, &[]) else { continue };
-        let edge = answer.spectrum(driver, &hertz);
+        let Some(edge) = wiring.spectrum(driver, 30.0, 2e-9, &hertz) else { continue };
         let mut seen = (0.0, 0.0, 0);
         for pad in copper.nets[*net].pads.iter().filter(|pad| **pad != driver) {
             if let Some(crossings) = answer.crossings(*pad, 0.0, 3.3, 0.8, 2.0) {

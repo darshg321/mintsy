@@ -7,7 +7,8 @@ use serde_json::{Map, Value};
 use std::net::TcpStream;
 
 /// The commands for everybody. What is not here is for this computer only, a new command as well until somebody has thought
-/// about it. Missing on purpose: `exec` starts programs, and `program` would put any file into a memory that can be read.
+/// about it. Missing on purpose: `exec` starts programs, `program` would put any file into a memory that can be read, and `usb connect`
+/// lets the buttons of a keyboard type here.
 const FOR_EVERYBODY: &[&str] = &[
     "load",
     "sessions",
@@ -49,7 +50,6 @@ const FOR_EVERYBODY: &[&str] = &[
     "repair",
     "memory",
     "usb",
-    "usb connect",
     "usb disconnect",
     "setup usb",
     "serial list",
@@ -68,6 +68,11 @@ const FOR_EVERYBODY: &[&str] = &[
 ];
 /// The arguments with which those commands write a file, or make a folder.
 const WRITES: [&str; 2] = ["file", "project"];
+/// The setting with which a card writes its contents to a file.
+const SAVES: &str = "save";
+/// The figures of cards, sticks and memories that name what they begin with. A bare name counts too: it is looked for where boardsim was
+/// started, which may be the home folder.
+const READS: [&str; 3] = ["image", "folder", "file"];
 
 /// Whether the caller sits at this computer: he comes from it, by whatever address, and not through a proxy on it.
 pub fn is_here(stream: &TcpStream, request: &Request) -> bool {
@@ -92,16 +97,42 @@ pub fn check(name: &str, given: &Map<String, Value>) -> Result<(), String> {
     if !offers(command) {
         return Err(format!("`{}` works only on the computer that runs boardsim, not from another one", command.name));
     }
-    match given.keys().find(|argument| !takes(argument)) {
-        Some(argument) => Err(format!("`{argument}` writes to the disk, which only the computer that runs boardsim may do")),
-        None => Ok(()),
+    let writes = given.keys().find(|argument| !takes(argument)).map(String::as_str);
+    if let Some(argument) = writes.or_else(|| given.get("key")?.as_str().filter(|key| *key == SAVES)) {
+        return Err(format!("`{argument}` writes to the disk, which only the computer that runs boardsim may do"));
     }
+    // a card that is plugged in could start with any file, and be read out then
+    let params = given.get("params").map(Value::to_string).unwrap_or_default();
+    let names_file = || params.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| READS.contains(&word));
+    if params.contains('/') || params.contains("..") || names_file() {
+        return Err("`params` names a file, which only the computer that runs boardsim may do".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use control::commands::{all, find};
+
+    #[test]
+    fn from_elsewhere_no_file_of_this_computer_is_read_or_written() {
+        let asks = |name: &str, given: Value| check(name, given.as_object().unwrap());
+        let plug =
+            |params: Value| asks("plug", serde_json::json!({ "part": "X1", "at": "J1", "model": "SdCard", "params": params }));
+        assert!(plug(serde_json::json!({ "volts": 5, "called": "profile" })).is_ok());
+        for params in [
+            serde_json::json!({ "image": "/etc/passwd" }),
+            serde_json::json!({ "image": ".netrc" }),
+            serde_json::json!({ "folder": "Documents" }),
+            serde_json::json!("image=.netrc"),
+            serde_json::json!(["file=notes"]),
+        ] {
+            assert!(plug(params.clone()).is_err(), "{params}");
+        }
+        assert!(asks("set", serde_json::json!({ "part": "CARD1", "key": "save", "value": "x" })).is_err());
+        assert!(asks("set", serde_json::json!({ "part": "SW1", "key": "closed", "value": true })).is_ok());
+    }
 
     #[test]
     fn the_list_names_commands_and_no_dangerous_one() {

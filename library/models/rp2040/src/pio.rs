@@ -38,7 +38,8 @@ pub(crate) enum Stall {
     Receive,
     /// An IN that has shifted, but cannot push.
     InPush,
-    Pins,
+    /// With the number of the pin.
+    Pin(u32),
     Flag,
     /// `irq wait`, after the flag was set.
     FlagClear,
@@ -76,8 +77,9 @@ pub(crate) struct Machine {
     round: Option<Round>,
     laps: u32,
     patience: u32,
-    /// Pins that it wrote to since then, whether that changed them or not.
+    /// Pins that it wrote to since then, whether that changed them or not, and pins that it looked at.
     written: u32,
+    looked: u32,
     /// X or Y went somewhere since then where more of them than a comparison counts.
     exposed: bool,
     parked: Option<Parked>,
@@ -111,6 +113,7 @@ impl Machine {
             laps: 0,
             patience: 1,
             written: 0,
+            looked: 0,
             exposed: false,
             parked: None,
         }
@@ -249,8 +252,9 @@ struct Cycle<'a> {
     out: &'a mut u32,
     oe: &'a mut u32,
     debug: &'a mut u32,
-    /// Pins that it writes to.
+    /// Pins that it writes to, and that it looks at.
     written: u32,
+    looked: u32,
     exposed: bool,
 }
 
@@ -260,6 +264,18 @@ struct Change {
     effects: Effects,
     raise: u8,
     lower: u8,
+}
+
+impl Cycle<'_> {
+    fn input(&mut self, pin: u32) -> bool {
+        self.looked |= 1 << pin;
+        self.inputs >> pin & 1 != 0
+    }
+    /// All of them, `base` first.
+    fn inputs_from(&mut self, base: u32) -> u32 {
+        self.looked = u32::MAX;
+        self.inputs.rotate_right(base)
+    }
 }
 
 /// How an instruction ended.
@@ -365,16 +381,16 @@ impl Machine {
                         self.y != u32::MAX
                     }
                     5 => self.x != self.y,
-                    6 => (cycle.inputs >> ((self.execctrl >> 24) & 31)) & 1 != 0,
+                    6 => cycle.input((self.execctrl >> 24) & 31),
                     _ => self.osr_count < self.pull_threshold(),
                 };
                 if taken { Done::Jump(word & 31) } else { Done::Next }
             }
             1 => {
                 let (polarity, number) = (word & 0x80 != 0, word & 31);
-                let level = match (word >> 5) & 3 {
-                    0 => (cycle.inputs >> number) & 1 != 0,
-                    1 => (cycle.inputs >> ((number + ((self.pinctrl >> 15) & 31)) & 31)) & 1 != 0,
+                let pin = match (word >> 5) & 3 {
+                    0 => number,
+                    1 => (number + ((self.pinctrl >> 15) & 31)) & 31,
                     2 => {
                         let flag = Self::flag(number, cycle.index);
                         let set = cycle.flags & flag != 0;
@@ -386,9 +402,9 @@ impl Machine {
                         }
                         return Done::Next;
                     }
-                    _ => polarity,
+                    _ => return Done::Next,
                 };
-                if level == polarity { Done::Next } else { Done::Wait(Stall::Pins) }
+                if cycle.input(pin) == polarity { Done::Next } else { Done::Wait(Stall::Pin(pin)) }
             }
             2 => self.shift_in(word, count, first, cycle),
             3 => self.shift_out(word, count, cycle),
@@ -434,7 +450,7 @@ impl Machine {
             5 => {
                 cycle.exposed |= matches!(word & 7, 1 | 2);
                 let value = match word & 7 {
-                    0 => cycle.inputs.rotate_right((self.pinctrl >> 15) & 31),
+                    0 => cycle.inputs_from((self.pinctrl >> 15) & 31),
                     1 => self.x,
                     2 => self.y,
                     5 => self.status(),
@@ -500,7 +516,7 @@ impl Machine {
         if first {
             cycle.exposed |= matches!((word >> 5) & 7, 1 | 2);
             let value = match (word >> 5) & 7 {
-                0 => cycle.inputs.rotate_right((self.pinctrl >> 15) & 31),
+                0 => cycle.inputs_from((self.pinctrl >> 15) & 31),
                 1 => self.x,
                 2 => self.y,
                 6 => self.isr,
@@ -708,11 +724,13 @@ impl Pio {
             oe: &mut self.oe,
             debug: &mut self.debug,
             written: 0,
+            looked: 0,
             exposed: false,
         };
         let (place, before) = (machine.pc, (*cycle.out, *cycle.oe));
         machine.step(&self.memory, &mut cycle);
         machine.written |= cycle.written;
+        machine.looked |= cycle.looked;
         machine.exposed |= cycle.exposed;
         if machine.stall == Some(Stall::Transmit)
             && machine.shiftctrl & AUTOPULL != 0
@@ -790,9 +808,12 @@ impl Pio {
     }
     /// `past` has the new inputs already.
     pub fn inputs_changed(&mut self, changed: u32, now: Cycles, past: &Past) {
-        self.rouse_all(now, past);
-        for machine in &mut self.machines {
-            if machine.stall == Some(Stall::Pins) {
+        for index in 0..MACHINES {
+            if self.machines[index].looked & changed != 0 {
+                self.rouse(index, now, past);
+            }
+            let machine = &mut self.machines[index];
+            if matches!(machine.stall, Some(Stall::Pin(pin)) if changed >> pin & 1 != 0) {
                 machine.wake(now + if changed & self.bypass != 0 { BYPASSED } else { SYNC });
             }
         }

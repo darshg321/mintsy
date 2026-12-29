@@ -96,9 +96,7 @@ fn only(what: &str, wanted: Option<&str>, all: &[String]) -> Result<String> {
 }
 
 pub fn screen(world: &mut World, args: &Args) -> Result {
-    let mut all: Vec<String> = world.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
-    all.retain(|part| world.board().screen(part).is_some());
-    let part = only("screen", args.text("part"), &all)?;
+    let part = only("screen", args.text("part"), &world.displays)?;
     let screen = world.screen(&part).ok_or(GONE)?;
     let mut result = json!({ "part": part, "width": screen.width, "height": screen.height });
     if screen.rgb.is_empty() {

@@ -230,6 +230,20 @@ fn a_wrong_checksum_and_another_address_change_nothing() {
     assert_eq!(machine.read(0x00), None, "it has address 1 now");
 }
 
+/// The third thing it cannot use may be noise, which nobody speaks of. The next wrong checksum counts all the same.
+#[test]
+fn wrong_checksums_are_told_also_after_noise() {
+    let mut machine = Machine::usual();
+    let wrong = [0x05, 0, 0x80, 0, 0, 0, 0, 0x55];
+    for datagram in [&wrong[..], &wrong, &[0x03], &wrong] {
+        assert!(!machine.bench.found("signal"));
+        machine.send(datagram);
+        machine.bench.wait(2 * MS);
+    }
+    assert_eq!(machine.driver()["wrong_datagrams"], 4);
+    assert!(machine.bench.found("signal"));
+}
+
 /// With the wires of one coil turned round it runs the other way.
 #[test]
 fn turned_coil_runs_backwards() {

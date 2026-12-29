@@ -46,7 +46,7 @@ pub fn volts_of(net: &str) -> Option<f64> {
         return Some(3.7);
     }
     let at = name.char_indices().find(|(at, c)| *c == 'V' && name[..*at].ends_with(|c: char| c.is_ascii_digit()))?.0;
-    let start = name[..at].rfind(|c: char| !c.is_ascii_digit() && c != '.').map_or(0, |at| at + 1);
+    let start = name[..at].trim_end_matches(|c: char| c.is_ascii_digit() || c == '.').len();
     let behind: String = name[at + 1..].chars().take_while(char::is_ascii_digit).collect();
     let whole = name[start..at].trim_matches('.');
     if behind.is_empty() { whole.parse().ok() } else { format!("{whole}.{behind}").parse().ok() }
@@ -150,6 +150,8 @@ mod tests {
     fn names_of_nets_say_their_voltage() {
         let volts = ["+12V", "/3V3", "+8/12V", "VBAT", "+1.8V", "VIN", "/EN"].map(volts_of);
         assert_eq!(volts, [Some(12.0), Some(3.3), Some(12.0), Some(3.7), Some(1.8), None, None]);
+        assert_eq!(volts_of("/Netzgerät5V"), Some(5.0));
+        assert_eq!(volts_of("/µ3V3"), Some(3.3), "a letter of two bytes right before it");
     }
 
     #[test]

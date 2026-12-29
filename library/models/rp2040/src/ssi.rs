@@ -214,7 +214,7 @@ impl Soc {
     /// One read of 32 bits as the cache does it (4.10.10.6.1): command, address, waiting, data. The bytes in the order of their addresses.
     pub(crate) fn ssi_read_word(&mut self, address: u32) -> [u8; 4] {
         if !self.ssi.enabled {
-            self.complain("the flash is read through the cache while the SSI is off, so the program reads nothing");
+            self.complain("SSI", "the flash is read through the cache while the SSI is off, so the program reads nothing");
             return [0xFF; 4];
         }
         self.at_board();

@@ -1,5 +1,5 @@
 //! What is different on the board after a hand was at it.
-use super::look::{lamps, listed, over, processors, rails, volts, without_supply};
+use super::look::{lamps, listed, new_since, over, processors, rails, volts, without_supply};
 use crate::world::World;
 use board::Finding;
 use serde_json::{Map, Value, json};
@@ -93,14 +93,7 @@ impl Moment {
         add("got_supply", self.without_supply.difference(&now.without_supply).cloned().collect());
         add("usb_devices_gone", self.devices.difference(&now.devices).cloned().collect());
         add("usb_devices_new", now.devices.difference(&self.devices).cloned().collect());
-        let is_new = |f: &&Finding| {
-            let same = |old: &Finding| {
-                (old.kind, &old.message, &old.parts, old.is_open()) == (f.kind, &f.message, &f.parts, f.is_open())
-            };
-            !self.findings.iter().any(same)
-        };
-        // their causes were places in the whole list
-        let new: Vec<Finding> = now.findings.iter().filter(is_new).map(|f| Finding { cause: None, ..f.clone() }).collect();
+        let new = new_since(&self.findings, now.findings);
         add("new_findings", listed(&new, false).into());
         add("over", over(&new, false).into());
         let ports = world.ports();

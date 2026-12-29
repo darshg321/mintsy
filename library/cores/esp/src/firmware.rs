@@ -1,4 +1,4 @@
-//! Flash images: what `esptool` would write into the chip. Owner: espsoc.
+//! Flash images: what `esptool` would write into the chip.
 use std::path::Path;
 
 /// Where the first-stage loader of the ROM looks for the bootloader, and where the tools put the partition table.
@@ -70,7 +70,8 @@ impl Firmware {
         let mut flash = vec![0xFF; size];
         for (at, bytes) in &self.pieces {
             // tools fill whole images up to the size of the chip they were made for
-            let used = bytes.iter().rposition(|b| *b != 0xFF).map_or(0, |last| last + 1);
+            let filled = bytes.rchunks_exact(256).take_while(|piece| **piece == [0xFF; 256]).count() * 256;
+            let used = bytes[..bytes.len() - filled].iter().rposition(|b| *b != 0xFF).map_or(0, |last| last + 1);
             let to = flash.get_mut(*at..at + used).ok_or_else(|| {
                 format!("{} needs {} KB of flash, but the chip has {} KB", self.name, (at + used).div_ceil(1024), size / 1024)
             })?;

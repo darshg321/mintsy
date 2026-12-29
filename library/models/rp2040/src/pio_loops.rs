@@ -69,12 +69,13 @@ impl Machine {
     /// Whatever it does from now on may differ from the rounds before.
     pub(super) fn forget_rounds(&mut self) {
         (self.round, self.laps, self.patience) = (None, 0, 1);
-        (self.written, self.exposed) = (0, false);
+        (self.written, self.looked, self.exposed) = (0, 0, false);
     }
     /// It has just jumped back. If the round behind it was like one before, all that follow are too, and nobody has to look at them.
     /// `settled`: from there on its inputs were at rest.
     pub(super) fn came_round(&mut self, settled: Cycles) {
         let now = Round::of(self);
+        let settled = if self.looked == 0 { 0 } else { settled };
         let before = self.round.filter(|round| round.pc == now.pc && round.at >= settled);
         let counts = |before: &Round| (before.x, before.y) != (now.x, now.y);
         let rounds = before.filter(|before| !self.exposed || !counts(before)).map_or(0, |before| before.repeats(&now));
@@ -90,7 +91,7 @@ impl Machine {
         if before.is_none() || self.laps >= self.patience {
             // a loop with others inside comes back to the same state less often than it jumps back
             (self.round, self.laps, self.patience) = (Some(now), 0, (self.patience * 2).min(PATIENCE));
-            (self.written, self.exposed) = (0, false);
+            (self.written, self.looked, self.exposed) = (0, 0, false);
         }
     }
     /// The cycle in which the clock has ticked so many times more.
@@ -172,9 +173,8 @@ impl Pio {
     }
     /// Everything is as it was then, but later.
     pub fn goes_on_like(&self, before: &Rhythm, now: Cycles) -> bool {
-        let rhythm = self.rhythm(now);
-        (rhythm.pins, rhythm.flags, rhythm.debug) == (before.pins, before.flags, before.debug)
-            && before.machines.iter().zip(&rhythm.machines).all(|(before, now)| before.is_like(now))
+        ((self.out, self.oe), self.flags, self.debug) == (before.pins, before.flags, before.debug)
+            && before.machines.iter().zip(&self.machines).all(|(before, machine)| before.is_like(&Beat::of(machine, now)))
     }
     /// What went on in the rhythm of somebody outside goes on in it for so long.
     pub fn pass(&mut self, cycles: Cycles) {

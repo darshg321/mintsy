@@ -1,6 +1,7 @@
 //! What every USB converter chip has in front of its logic: supply rails, the regulator inside, crystal, current
 //! reference, reset pin, and the pull-up that tells the computer it is there.
 use board::{Branch, Ctx, Figures, Kind, Level, Ns, Part, PartSpec, PinId, Severity};
+use kit::electrical::wired;
 use serde_json::Value;
 
 /// Clock modules start within 10 ms or so.
@@ -186,7 +187,8 @@ impl UsbFront {
         let plugged = self.vbus.is_none_or(|pin| pin.is_some_and(|pin| ctx.level(pin) == Level::High));
         if self.vbus == Some(None) && self.powered {
             let name = &self.reference;
-            ctx.report(Severity::Error, Kind::Silent, &[name], || {
+            // it may lack its clock as well
+            ctx.report(Severity::Error, Kind::Silent, &[name, "its VBUS"], || {
                 format!("{name} looks at its VBUS pin to know that it is plugged in, and nothing is connected to it: the computer may never see it")
             });
         }
@@ -244,11 +246,6 @@ impl UsbFront {
             });
         }
     }
-}
-
-/// The pin with this role, if it is soldered to something.
-pub(crate) fn wired(ctx: &Ctx, name: &str) -> Option<PinId> {
-    ctx.soldered_pin(name).filter(|pin| ctx.is_soldered(*pin))
 }
 
 /// The model of a USB chip that a part name stands for.

@@ -4,7 +4,7 @@ use crate::cells::Cell;
 use crate::circuit::{Circuit, Pll, Source, Trouble};
 use crate::database::Pio;
 use crate::io::Pull;
-use fpga::circuit::{HIGH, LOW, Signal};
+use fpga::circuit::{HIGH, LOW, Numbers, Signal};
 use fpga::clockwork::{Bypass, Clockwork, Oscillator, PllOutput, Reference, Switch};
 use fpga::compile::compile;
 use fpga::edges::Rate;
@@ -54,17 +54,6 @@ pub struct Design {
     pub troubles: Vec<Trouble>,
     /// Gates, flip-flops and blocks that are left to run.
     pub size: [usize; 3],
-}
-
-/// Hands out numbers for wires in the order in which they are asked for.
-#[derive(Default)]
-struct Numbers(Vec<Signal>);
-
-impl Numbers {
-    fn of(&mut self, signal: Signal) -> usize {
-        self.0.push(signal);
-        self.0.len() - 1
-    }
 }
 
 impl Design {

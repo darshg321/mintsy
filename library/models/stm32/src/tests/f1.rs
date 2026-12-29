@@ -292,3 +292,20 @@ fn a_channel_collects_a_continuous_scan() {
     rig.advance_ns(1_000_000);
     assert_eq!([0, 2].map(|offset| rig.mem.read_u16(0x2000_0200 + offset).unwrap()), [3723, 620]);
 }
+
+/// `HAL_DeInit` resets everything behind APB2 before a boot loader starts the program, which counts on pads that nobody has moved.
+#[test]
+fn a_reset_of_afio_moves_the_pads_back() {
+    const AFIO: u32 = 0x4001_0000;
+    const RCC: u32 = 0x4002_1000;
+    let mut rig = Rig::of("stm32f103x8", Vec::new());
+    rig.write(RCC + 0x18, 1);
+    // USART1 on PB6 and PB7, no debug port, EXTI1 at port B
+    rig.write(AFIO + 4, 1 << 2 | 4 << 24);
+    rig.write(AFIO + 8, 1 << 4);
+    let state = |rig: &mut Rig| [rig.read(AFIO + 4), rig.read(AFIO + 8)];
+    assert_ne!(state(&mut rig), [0, 0]);
+    rig.write(RCC + 0x0C, u32::MAX);
+    rig.write(RCC + 0x0C, 0);
+    assert_eq!(state(&mut rig), [0, 0]);
+}

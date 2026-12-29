@@ -21,6 +21,8 @@ pub static C3: Chip = Chip {
     direct_output: |pad| pad != 20,
     direct_input: |pad| pad != 21,
     mux_after_reset,
+    // C3 TRM register 5.21 names GPIO18 twice and GPIO4 not at all, `gpio_ll_set_drive_capability` of ESP-IDF has it
+    swapped_strengths: 0xF << 2 | 3 << 18,
     usb_pads: [18, 19],
     straps: &[(2, 0), (3, 1), (8, 2), (9, 3)],
     boot_pad: 9,
@@ -179,15 +181,11 @@ fn function(pad: usize, select: u32) -> usize {
     }
 }
 
-/// Datasheet table 2-1, "After Reset", and its note 4.
+/// Datasheet table 2-1, "After Reset", and its note 4: 10 mA at GPIO2 to GPIO5, which is the same number as 20 mA elsewhere.
 fn mux_after_reset(pad: usize) -> u32 {
     let input = matches!(pad, 2..=10 | 12..=17 | 20);
     let up = matches!(pad, 9 | 12..=17 | 20 | 21);
-    let strength = match pad {
-        2..=5 => 1,
-        18 | 19 => 3,
-        _ => 2,
-    };
+    let strength = if matches!(pad, 18 | 19) { 3 } else { 2 };
     strength << 10 | u32::from(input) << 9 | u32::from(up) << 8
 }
 

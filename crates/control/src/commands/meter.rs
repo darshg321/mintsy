@@ -44,11 +44,6 @@ fn has_figure(part: &board::PartSpec) -> bool {
     part.params.keys().any(|key| key.ends_with("_ua") || key.ends_with("_ma") || key == "supply_amps")
 }
 
-/// The estimate of a temperature is for chips that a board cools, not for batteries and motors.
-fn is_plug(world: &World, part: &str) -> bool {
-    world.loaded.spec.parts.iter().any(|own| own.external && own.reference == part)
-}
-
 /// What a person can put the probes on.
 pub fn measure(world: &mut World, args: &Args) -> Result {
     let at = args.must("at");
@@ -60,16 +55,12 @@ pub fn measure(world: &mut World, args: &Args) -> Result {
         }
         let reading = world.board().measure(&part).ok_or_else(|| format!("{part} cannot be measured"))?;
         let pins: Vec<Value> = reading.pins.iter().filter(|pin| pin.net.is_some()).map(pin).collect();
+        // the estimate of a temperature is for chips that a board cools, not for batteries and motors
+        let is_cooled = !world.is_plug(&part);
         let mut result = json!({
-            "part": part, "watts": rounded(reading.watts), "celsius": reading.celsius.round(), "pins": pins, "time": now,
+            "part": part, "watts": rounded(reading.watts), "celsius": is_cooled.then(|| reading.celsius.round()), "pins": pins, "time": now,
+            "celsius_range": is_cooled.then(|| reading.celsius_range.map(f64::round)),
         });
-        if is_plug(world, &part) {
-            result["celsius"] = Value::Null;
-        }
-        result["celsius_range"] = json!(reading.celsius_range.map(f64::round));
-        if is_plug(world, &part) {
-            result["celsius_range"] = Value::Null;
-        }
         let is_unknown = |own: &str| own == part && reading.powered;
         if !without_figures(world, is_unknown).is_empty() {
             result["note"] = json!("the library has no figure for what this chip itself takes from its supply");
@@ -158,9 +149,10 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
     let mut sources = Vec::new();
     let mut charged = Vec::new();
     let mut sinks = Vec::new();
+    let supplies = world.supplies();
     for (part, sum) in sums {
         let watts = sum.watts / sum.count;
-        if world.supplies().contains(part) {
+        if supplies.contains(part) {
             // what a battery is charged with stays in it, but not as heat
             let (volts, amps) = (rounded(sum.volts / sum.count), rounded(sum.amps.abs() / sum.count));
             let line = json!({ "part": part, "is": value(part), "volts": volts, "amps": amps, "watts": rounded(watts.abs()) });
@@ -170,7 +162,7 @@ fn account(world: &mut World, sums: &BTreeMap<String, Sum>, time: Ns, full: bool
                 charged.push(line);
             }
         } else {
-            let celsius = (!is_plug(world, part)).then(|| (sum.celsius / sum.count).round());
+            let celsius = (!world.is_plug(part)).then(|| (sum.celsius / sum.count).round());
             let mut line = json!({ "part": part, "is": value(part), "watts": rounded(watts), "celsius": celsius });
             if full {
                 // into the pin with the highest voltage

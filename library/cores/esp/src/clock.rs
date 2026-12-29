@@ -11,8 +11,6 @@ pub(crate) const TICK_HZ: u64 = 480_000_000;
 pub(crate) const XTAL: Ticks = 12;
 /// Ticks per cycle of `PLL_F80M_CLK` and, while the CPU runs from the PLL, of `APB_CLK`.
 pub(crate) const PLL_F80M: Ticks = 6;
-/// Ticks per cycle of `PLL_F160M_CLK` (`CRYPTO_CLK`, I2S, MCPWM, LCD).
-pub(crate) const PLL_F160M: Ticks = 3;
 /// `RC_FAST_CLK`, typical (TRM 7.2.3). No whole number of ticks, so users compute from the frequency.
 pub(crate) const RC_FAST_HZ: u64 = 17_500_000;
 /// `RC_SLOW_CLK`, typical (TRM 7.2.3).

@@ -7,6 +7,11 @@ use host::time::Duration;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
+/// A path as somebody types it: `~` at its start is the home folder, also when nothing follows.
+pub fn expand(path: &str) -> PathBuf {
+    if path == "~" { host::home_dir().unwrap_or_else(|| path.into()) } else { kicad::expand_home(path) }
+}
+
 pub fn pack(path: &Path, change: Change) -> Parcel {
     let mut parcel = Parcel::new(json!({ "file": path }));
     match change {
@@ -47,6 +52,12 @@ pub fn unpack(parcel: Parcel) -> Option<(PathBuf, Change)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_path_is_as_somebody_types_it() {
+        let home = host::home_dir().unwrap();
+        assert_eq!(["~", "~/x", "~x", "a/~"].map(expand), [home.clone(), home.join("x"), "~x".into(), "a/~".into()]);
+    }
 
     #[test]
     fn a_change_is_the_same_after_the_way() {

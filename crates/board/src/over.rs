@@ -4,6 +4,7 @@
 //!
 //! Nothing ends by itself: a program that crashed once and started again has crashed, as long as nobody has changed anything.
 use crate::finding::Finding;
+use crate::solver::NONE;
 use crate::state::{Core, PartInfo};
 use crate::{Fabric, Kind, Ns, PartId};
 
@@ -93,13 +94,20 @@ impl Fabric {
         }
         self.check_suspects();
     }
-    /// Whoever tells something only once does so again after a change.
+    /// Whoever tells something only once, or when it has come so many times, does so again after a change.
     fn tell_again(&mut self) {
         self.unrest.told.clear();
         self.core.wires.tell_again();
+        self.core.nets.iter_mut().for_each(|net| net.calm = Default::default());
+        self.core.judged_pulls.clear();
+        self.core.ears.iter_mut().for_each(crate::ears::Ear::tell_again);
         self.i2s.iter_mut().for_each(|link| link.told = false);
         self.pdm.iter_mut().for_each(|link| link.told = false);
-        self.i2c.iter_mut().for_each(|link| link.bits.told = false);
+        self.i2c.iter_mut().for_each(|link| link.bits.tell_again());
+        for link in &mut self.spi {
+            link.way = NONE;
+            link.bits.tell_again();
+        }
     }
     /// After a change, and now and then.
     pub(crate) fn look_for_supply(&mut self) {
@@ -117,6 +125,7 @@ impl Fabric {
             let hand = &mut self.core.hand;
             (hand.changes, hand.last) = (hand.changes + 1, now);
             (info.life, info.loaded) = (Life { at: now, changes: hand.changes }, info.loaded + 1);
+            self.tell_again();
         }
     }
     /// Whether a computer writes its program right now, and how often that has happened.
@@ -232,12 +241,8 @@ impl Core {
     }
     /// A plug has a contact on one of the nets of a finding or of its parts, ground aside.
     fn meets(&self, plug: PartId, finding: &Finding) -> bool {
-        let home = |pin: &crate::PinId| {
-            let (own, home) = (self.net(*pin), self.pin_info[pin.0 as usize].home);
-            if own == crate::solver::NONE { home } else { own }
-        };
-        let nets: Vec<u32> = self.part_info[plug.0 as usize].pins.iter().map(home).collect();
-        let is_shared = |net: u32| net != crate::solver::NONE && !self.solver.is_ground(net) && nets.contains(&net);
+        let nets: Vec<u32> = self.part_info[plug.0 as usize].pins.iter().map(|pin| self.home(*pin)).collect();
+        let is_shared = |net: u32| net != NONE && !self.solver.is_ground(net) && nets.contains(&net);
         let parts = self.part_info.iter().filter(|part| finding.parts.contains(&part.reference));
         finding.nets.iter().filter_map(|name| self.net_named(name)).any(is_shared)
             || parts.flat_map(|part| &part.pins).any(|pin| is_shared(self.net(*pin)))

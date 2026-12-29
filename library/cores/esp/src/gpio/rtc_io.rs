@@ -71,7 +71,7 @@ impl Soc {
     }
 
     /// Offset from 0x60008400.
-    pub(crate) fn rtc_io_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn rtc_io_read(&mut self, offset: u32) -> u32 {
         let rtc = &self.gpio.rtc;
         let index = |base: u32| ((offset - base) / 4) as usize;
         match offset {

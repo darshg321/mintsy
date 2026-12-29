@@ -80,6 +80,9 @@ impl<A: Arch> Cpu<A> {
     /// The enabled pending exception that would be taken first: lowest priority value, then lowest number.
     pub(crate) fn next_exception(&self) -> Option<(u32, i32)> {
         let scs = &self.scs;
+        if !scs.any_ready() {
+            return None;
+        }
         let irqs = (0..IRQ_WORDS)
             .flat_map(|word| bits(scs.pending[word] & scs.enabled[word]).map(move |bit| 16 + word as u32 * 32 + bit));
         bits(scs.ready_system())
@@ -228,6 +231,7 @@ impl<A: Arch> Cpu<A> {
     #[cold]
     #[inline(never)]
     pub(crate) fn prepare_fp<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, now: Cycles) -> Result<(), Fault> {
+        self.idle.spoil();
         let allowed = match (self.scs.cpacr >> 20) & 3 {
             3 => true,
             1 => !(self.unprivileged && self.exception == 0),

@@ -15,7 +15,7 @@ pub const BEHIND_COIL: &str = "coil";
 const SWITCHED: &str = "SW";
 /// Goes with the part and the net when such a capacitor is reported. The same part may have another trouble at the same net, a short
 /// for example, and neither may hide the other.
-pub const CAPACITOR: &str = "its capacitor";
+pub const CAPACITOR: &str = "capacitor";
 /// How every finding about them ends, but for one word.
 const SHEET: &str = "its data sheet a";
 /// A resistor, closed jumper or shunt up to here is a piece of wire, in ohms.
@@ -313,11 +313,7 @@ fn find(spec: &BoardSpec, wires: &Wires, ground: &dyn Fn(&str) -> bool, asked: &
 
 /// Whether a finding is about such a capacitor. It holds for the board as it is drawn: no bad supply explains it, and it explains none.
 pub fn is_about(finding: &crate::Finding) -> bool {
-    finding.kind == Kind::Power && asks_for_one(&finding.message)
-}
-/// The same by the sentence alone, for whoever has no more than that.
-pub fn asks_for_one(message: &str) -> bool {
-    message.contains(SHEET)
+    finding.kind == Kind::Power && finding.message.contains(SHEET)
 }
 
 impl Core {

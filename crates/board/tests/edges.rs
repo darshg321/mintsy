@@ -155,15 +155,20 @@ fn a_processor_that_catches_up_sends_every_edge_at_its_own_time() {
 }
 
 #[test]
-fn events_that_lie_ahead_are_taken_in_the_order_of_their_times() {
-    let event = |at| PinEvent::Level { at, pin: PinId(at as u32), level: Level::High };
-    let mut ahead = Ahead::default();
-    for at in [300, 100, 200, 100] {
-        ahead.keep(event(at));
+fn events_that_lie_ahead_are_heard_in_the_order_of_their_times() {
+    let mut fabric = board();
+    let (wire, listener) = (pin(&fabric, 0, "MOSI"), fabric.processors()[1]);
+    fabric.drive(wire, 0.0, 30.0);
+    fabric.take_events(listener);
+    // the clock of the board stays where it was, and each edge has the time of whoever makes it
+    for (at, volts) in [(300, 3.3), (100, 0.0), (200, 3.3), (100, 0.0)] {
+        fabric.advance_to(at);
+        fabric.drive(wire, volts, 30.0);
     }
-    assert_eq!((ahead.next(), ahead.take(99)), (Some(100), None));
-    let taken: Vec<Ns> = std::iter::from_fn(|| ahead.take(250)).map(|event| event.at()).collect();
-    assert_eq!((taken, ahead.next()), (vec![100, 100, 200], Some(300)));
+    let mut ahead = Ahead::default();
+    assert_eq!((ahead.hear(&mut fabric, listener, 99), ahead.next(&fabric)), (None, Some(100)));
+    let heard: Vec<Ns> = std::iter::from_fn(|| ahead.hear(&mut fabric, listener, 250)).map(|event| event.at()).collect();
+    assert_eq!((heard, ahead.next(&fabric)), (vec![100, 100, 200], Some(300)));
 }
 
 /// UM10204: nine clocks a byte, data stable while the clock is high. At the speed that the master names.

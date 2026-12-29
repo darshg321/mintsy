@@ -6,6 +6,7 @@
 use board::{Branch, Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen};
 use kit::bus::shell::{self, Device, Io, MS};
 use kit::bus::unknown;
+use kit::random::contents;
 use serde_json::{Value, json};
 
 const FRAME: u32 = 0;
@@ -90,15 +91,9 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let offset = pair(figures, "offset");
     let glass = if figures.value("glass").is_some() { pair(figures, "glass") } else { memory };
     let glass = [0, 1].map(|axis| glass[axis].clamp(1, memory[axis].saturating_sub(offset[axis]).max(1)));
-    // The memory comes up with random contents, which is what a display shows that is switched on before it is written.
-    let mut state = spec.reference.bytes().fold(0x9E37_79B9_u32, |state, byte| state.rotate_left(5) ^ u32::from(byte)) | 1;
-    let mut random = || {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state.to_le_bytes()
-    };
-    let pixels = (0..memory[0] * memory[1]).map(|_| random()).map(|[red, green, blue, _]| [red, green, blue]).collect();
+    let mut random = contents(&spec.reference);
+    let pixels =
+        (0..memory[0] * memory[1]).map(|_| random().to_le_bytes()).map(|[red, green, blue, _]| [red, green, blue]).collect();
     let device = Tft {
         memory,
         glass,
@@ -348,28 +343,29 @@ impl Tft {
         // the light follows the current; the eye and the picture format do not (gamma 2.2)
         let brightness = (light.powf(1.0 / 2.2) * 256.0) as u32;
         let flips = settings.inverse != self.normally_dark;
+        // what a colour in the memory looks like
+        let shade: [u8; 256] = std::array::from_fn(|colour| {
+            let colour = match settings.eight_colours {
+                true if colour & 0x80 != 0 => 0xFF, // 9.1.31
+                true => 0,
+                false => colour as u8,
+            };
+            let colour = if flips { !colour } else { colour };
+            if shows { ((u32::from(colour) * brightness) >> 8) as u8 } else { 0 }
+        });
         let swaps = (settings.access & BLUE_FIRST != 0) != self.blue_first;
         let (exchanged, columns_back, rows_back) = self.turned();
         let [wide, high] = if exchanged { [self.glass[1], self.glass[0]] } else { self.glass };
         let mut rgb = std::mem::take(&mut self.screen.rgb);
-        for y in 0..high {
-            for x in 0..wide {
+        for (y, line) in rgb.chunks_exact_mut(3 * wide).enumerate() {
+            for (x, place) in line.as_chunks_mut::<3>().0.iter_mut().enumerate() {
                 let (column, row) = if exchanged { (y, x) } else { (x, y) };
                 let column = if columns_back { self.glass[0] - 1 - column } else { column };
                 let row = if rows_back { self.glass[1] - 1 - row } else { row };
                 let row = self.shown_row(row + self.offset[1]);
-                let mut pixel = self.pixels[row * self.memory[0] + column + self.offset[0]];
-                if self.settings.eight_colours {
-                    pixel = pixel.map(|colour| if colour & 0x80 != 0 { 0xFF } else { 0 }); // 9.1.31
-                }
-                if flips {
-                    pixel = pixel.map(|colour| !colour);
-                }
-                if swaps {
-                    pixel.reverse();
-                }
-                let pixel = if shows { pixel.map(|colour| ((u32::from(colour) * brightness) >> 8) as u8) } else { [0; 3] };
-                rgb[(y * wide + x) * 3..][..3].copy_from_slice(&pixel);
+                let [first, second, third] = self.pixels[row * self.memory[0] + column + self.offset[0]];
+                let [red, blue] = if swaps { [third, first] } else { [first, third] };
+                *place = [red, second, blue].map(|colour| shade[usize::from(colour)]);
             }
         }
         (self.screen.width, self.screen.height) = (wide as u32, high as u32);

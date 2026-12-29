@@ -124,14 +124,14 @@ impl Receiver {
         if !known {
             let list = wanted.iter().map(|rate| (rate / 1e3).to_string()).collect::<Vec<_>>();
             let list = list.join(if self.sheet.exact_rates { ", " } else { " to " });
-            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name, "rate"], || {
                 format!("{name} gets {} kHz sound, but it only takes {list} kHz: no sound", rate / 1e3)
             });
             return false;
         }
         if !self.sheet.slots.contains(&f64::from(frame.slot)) {
             let frames = self.sheet.slots.iter().map(|slot| (slot * 2.0).to_string()).collect::<Vec<_>>().join(", ");
-            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name, "frame"], || {
                 let clocks = u32::from(frame.slot) * 2;
                 format!("{name} gets {clocks} bit clocks per frame, but it only takes {frames}: no sound")
             });

@@ -1,5 +1,5 @@
-//! What the CPU cores of this folder share: plain memory with its mappings, the bus to everything else, and the loops that
-//! wait for a peripheral.
+//! What the CPU cores of this folder and the chips around them share: plain memory with its mappings, the bus to everything else, the
+//! loops that wait for a peripheral, and the calendar of a chip.
 //!
 //! A core keeps decoded instructions by position in [`Memory`], asks the [`Bus`] for every address that is not plain memory, and
 //! skips the rounds of a waiting loop with [`Poll`].
@@ -9,9 +9,14 @@
 #![allow(clippy::precedence)] // shifts bind tighter than masks, which rustfmt's spacing does not hide
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+mod events;
+pub mod float;
 mod memory;
 mod poll;
+pub mod program;
+pub mod runs;
 
+pub use events::{Events, NEVER};
 pub use memory::{Access, BlockId, MapError, Memory, PAGE};
 pub use poll::{Arrival, Poll};
 
@@ -51,25 +56,28 @@ pub enum Stop {
 
 /// A CPU core, for chips that work with several kinds.
 pub trait Core {
-    /// Run until `until`, or until something stops the core.
+    /// Run until `until`, or until something stops the core. May overshoot by one instruction.
     fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop;
     /// Reset this core. The cycle and instruction counts and the breakpoints survive.
     fn reset(&mut self);
-    /// Let time pass without running. Does nothing if `until` is in the past.
+    /// Let time pass without running: the core is stalled or held in reset. Does nothing if `until` is in the past.
     fn stall(&mut self, until: Cycles);
     fn pc(&self) -> u32;
-    /// A general register, by the number in instructions.
+    /// A general register, by the number in instructions. Zero if there is none.
     fn reg(&self, n: usize) -> u32;
+    /// Continue somewhere else, for starting a program without a boot ROM.
     fn set_pc(&mut self, pc: u32);
     /// Since power-on.
     fn cycles(&self) -> Cycles;
+    /// Executed since power-on.
     fn instructions(&self) -> u64;
-    /// The core sleeps, and nothing has woken it.
+    /// The core sleeps, and no interrupt has woken it. Nothing happens before `next_wake` unless an input changes.
     fn waiting(&self) -> bool;
     /// When something inside the core will wake it, `Cycles::MAX` if never.
     fn next_wake(&self) -> Cycles {
         Cycles::MAX
     }
+    /// Stop before the instruction at `pc`. While there are breakpoints the core runs a good deal slower.
     fn set_breakpoint(&mut self, pc: u32, on: bool);
     /// The last thing that went wrong, for people: what, and at which addresses.
     fn last_failure(&self) -> Option<String>;

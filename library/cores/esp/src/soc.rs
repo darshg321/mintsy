@@ -1,20 +1,11 @@
 //! `Soc`: every peripheral of the ESP32-S3, the address map that finds them, and the board they drive.
 //!
-//! # Who looks after which file
-//!
-//! | Agent | Files |
-//! |---|---|
-//! | espsoc | `lib` `soc` `unit` `bus` `chip` `firmware` `console` `system` `clock` `counter` `events` `interrupt` `memory` `cache` `flash` `nor` `psram` `rtc` `sleep` `reset` `efuse` `systimer` `timer_group` `crypto/*` `plain` (permission control and other registers without effect) `bench` |
-//! | espio | `gpio` (GPIO matrix, IO MUX, RTC IO, sigma delta) `uart` `i2c` `spi` (SPI2, SPI3) `gdma` `i2s` `ledc` `rmt` `pcnt` `mcpwm` `adc` (SENS, `APB_SARADC`, temperature sensor) `usb_serial_jtag` |
-//!
-//! In the files of the other half change only what a call across needs. Each peripheral may grow into a folder of its own.
-//!
 //! # How a peripheral is put in
 //!
 //! A peripheral is a plain struct in its own module, a field of `Soc`, and five methods in an `impl Soc` block next to
 //! the struct (`uart_*` as an example; `n` counts instances from 0):
 //!
-//! - `uart_reset(mem, n)`: registers to their reset values, event cancelled, interrupt off, pads let go. Called at chip
+//! - `uart_reset(mem, n)` (`mem` wherever it is needed): registers to their reset values, event cancelled, interrupt off, pads let go. Called at chip
 //!   reset and when the firmware sets the reset bit in `SYSTEM_PERIP_RST_EN`.
 //! - `uart_read(mem, n, offset) -> u32` and `uart_write(mem, n, offset, value)`: one 32-bit register at a multiple of 4,
 //!   offset from the start of the block. Never called while the clock gate is off or the reset bit is set.
@@ -155,13 +146,14 @@ pub(crate) struct Soc {
     /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
     poll: Poll,
+    /// The blocks that have a clock gate and a reset bit, with register and number of these.
+    pub gates: Vec<(usize, (usize, u32))>,
     /// Blocks without clock or in reset, one bit each: kept up to date by `gates_changed`, asked at every access.
     dead: [u64; BLOCKS.div_ceil(64)],
     /// Accesses to blocks without clock or in reset.
     ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<PinEvent>,
     ahead: Ahead,
 }
 
@@ -231,10 +223,10 @@ impl Soc {
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             poll: Poll { addresses: [0; 2], since: 0, reads: 0, told: None },
+            gates: chip.map.iter().enumerate().filter_map(|(block, unit)| Some((block, (chip.clock_bit)(*unit)?))).collect(),
             dead: [0; BLOCKS.div_ceil(64)],
             ignored: [0; BLOCKS],
             board_event: None,
-            heard: Vec::new(),
             ahead: Ahead::default(),
         }
     }
@@ -251,6 +243,7 @@ impl Soc {
             *recorded = cause;
         }
         self.stop = true;
+        self.gpio_dedicated_reset(mem, cores);
         let depth = cause.depth();
         if depth == ResetDepth::Cpu {
             // the permission control is locked "until the next CPU reset" (TRM 15.8, C3 TRM 14.8)
@@ -260,6 +253,7 @@ impl Soc {
                 self.scratch.retain(|(block, _)| *block != base >> 12);
                 self.plain_reset(*base, table);
             }
+            self.pump(mem);
             return;
         }
         let causes = self.rtc.causes;
@@ -277,9 +271,10 @@ impl Soc {
         }
         self.cache_reset(mem);
         self.gpio_reset(mem);
-        self.adc_reset(mem);
+        self.adc_reset();
         self.usb_reset(mem);
         self.rtc_reset(depth);
+        self.rtc_hold(mem);
         // who has the USB pads is kept there, and outlives a reset of the core
         let has_otg = self.rtc.gives_usb_to_otg();
         self.usb_select_phy(mem, has_otg);
@@ -293,6 +288,17 @@ impl Soc {
         }
     }
 
+    /// The supply is gone or `CHIP_PU` is low: everything goes back to its reset state and stays there, watchdogs included, and the
+    /// computer at the other end of the USB cable sees the device leave.
+    pub fn switch_off(&mut self, mem: &mut Memory) {
+        self.reset(mem, ResetCause::Chip, [true; 2]);
+        self.gpio_usb(mem, None);
+        self.reset_request = None;
+        self.events = Events::new();
+        self.board_event = None;
+        self.pump(mem);
+    }
+
     /// The reset bit of one peripheral. Blocks that no bit resets are not listed.
     pub fn reset_unit(&mut self, mem: &mut Memory, unit: Unit) {
         match unit {
@@ -300,11 +306,11 @@ impl Soc {
             Unit::I2c(n) => self.i2c_reset(mem, usize::from(n)),
             Unit::Spi(n) => self.spi_reset(mem, usize::from(n)),
             Unit::I2s(n) => self.i2s_reset(mem, usize::from(n)),
-            Unit::Mcpwm(n) => self.mcpwm_reset(mem, usize::from(n)),
-            Unit::Gdma => self.gdma_reset(mem),
+            Unit::Mcpwm(n) => self.mcpwm_reset(usize::from(n)),
+            Unit::Gdma => self.gdma_reset(),
             Unit::Ledc => self.ledc_reset(mem),
             Unit::Rmt => self.rmt_reset(mem),
-            Unit::Pcnt => self.pcnt_reset(mem),
+            Unit::Pcnt => self.pcnt_reset(),
             Unit::LcdCam => self.lcd_cam_reset(),
             // one bit for both
             Unit::UsbWrap => self.otg_reset(mem),
@@ -321,23 +327,11 @@ impl Soc {
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub fn pump(&mut self, mem: &mut Memory) {
         let now = ns(self.now);
-        loop {
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(mem, &event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(mem, event) }
-            }
-            self.heard = heard;
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(mem, &event);
         }
         self.check_wakeup();
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             self.events.set(slot::BOARD, next.map_or(NEVER, ticks_at));
@@ -375,10 +369,8 @@ impl Soc {
                 slot::I2S..slot::LEDC => self.i2s_event(mem, index - slot::I2S),
                 slot::LEDC => self.ledc_event(mem),
                 slot::RMT => self.rmt_event(mem),
-                slot::PCNT => self.pcnt_event(mem),
-                slot::MCPWM..slot::ADC => self.mcpwm_event(mem, index - slot::MCPWM),
                 slot::ADC => self.adc_event(mem),
-                slot::USB => self.usb_event(mem),
+                slot::USB => self.usb_event(),
                 slot::USB_OTG => self.otg_event(mem),
                 slot::LCD_CAM => self.lcd_cam_event(),
                 _ => {}
@@ -389,11 +381,10 @@ impl Soc {
 
     /// `PERIP_CLK_EN` or `PERIP_RST_EN` was written.
     pub fn gates_changed(&mut self) {
-        let mut dead = [0; BLOCKS.div_ceil(64)];
-        for (block, unit) in self.chip.map.iter().enumerate() {
-            dead[block / 64] |= u64::from(!self.is_clocked(*unit)) << (block % 64);
+        self.dead = [0; BLOCKS.div_ceil(64)];
+        for (block, gate) in &self.gates {
+            self.dead[block / 64] |= u64::from(!self.system.runs(*gate)) << (block % 64);
         }
-        self.dead = dead;
     }
     #[inline]
     fn alive(&mut self, unit: Unit, address: u32) -> bool {
@@ -420,10 +411,7 @@ impl Soc {
 
     /// The peripheral has its clock and is out of reset. For what reaches it from outside.
     pub fn is_clocked(&self, unit: Unit) -> bool {
-        let running = |(register, bit): (usize, u32)| {
-            self.system.clk_en[register] >> bit & 1 != 0 && self.system.rst_en[register] >> bit & 1 == 0
-        };
-        (self.chip.clock_bit)(unit).is_none_or(running)
+        (self.chip.clock_bit)(unit).is_none_or(|gate| self.system.runs(gate))
     }
 
     #[cold]
@@ -577,6 +565,7 @@ impl Soc {
     }
 
     /// One 32-bit register, at an aligned address.
+    #[inline]
     pub fn read_word(&mut self, mem: &mut Memory, address: u32) -> Result<u32, BusError> {
         let unit = self.unit(address);
         if !self.alive(unit, address) {
@@ -589,31 +578,31 @@ impl Soc {
     }
 
     /// The same, with an address that counts as in the ESP32-S3.
-    #[inline]
+    #[inline(always)]
     pub fn read_unit(&mut self, mem: &mut Memory, unit: Unit, address: u32) -> Result<u32, BusError> {
         let (offset, short) = (address & 0xFFC, address & 0x3FC);
         Ok(match unit {
             Unit::Gpio if self.chip.signals.is_some() && (0x154..0x6FC).contains(&offset) => self.matrix_read(address),
-            Unit::Gpio => self.gpio_read(mem, offset),
+            Unit::Gpio => self.gpio_read(offset),
             Unit::Uart(n) => self.uart_read(mem, usize::from(n), offset),
-            Unit::I2c(n) => self.i2c_read(mem, usize::from(n), offset),
-            Unit::Spi(n) => self.spi_read(mem, usize::from(n), offset),
-            Unit::I2s(n) => self.i2s_read(mem, usize::from(n), offset),
-            Unit::Mcpwm(n) => self.mcpwm_read(mem, usize::from(n), offset),
-            Unit::Gdma => self.gdma_read(mem, offset),
-            Unit::Ledc => self.ledc_read(mem, offset),
-            Unit::Rmt => self.rmt_read(mem, offset),
-            Unit::Pcnt => self.pcnt_read(mem, offset),
-            Unit::IoMux => self.io_mux_read(mem, offset),
-            Unit::RtcIo => self.rtc_io_read(mem, short),
-            Unit::Sens => self.sens_read(mem, short),
-            Unit::ApbAdc => self.apb_adc_read(mem, offset),
+            Unit::I2c(n) => self.i2c_read(usize::from(n), offset),
+            Unit::Spi(n) => self.spi_read(usize::from(n), offset),
+            Unit::I2s(n) => self.i2s_read(usize::from(n), offset),
+            Unit::Mcpwm(n) => self.mcpwm_read(usize::from(n), offset),
+            Unit::Gdma => self.gdma_read(offset),
+            Unit::Ledc => self.ledc_read(offset),
+            Unit::Rmt => self.rmt_read(offset),
+            Unit::Pcnt => self.pcnt_read(offset),
+            Unit::IoMux => self.io_mux_read(offset),
+            Unit::RtcIo => self.rtc_io_read(short),
+            Unit::Sens => self.sens_read(short),
+            Unit::ApbAdc => self.apb_adc_read(offset),
             Unit::LcdCam => self.lcd_cam_read(offset),
-            Unit::UsbSerialJtag => self.usb_read(mem, offset),
+            Unit::UsbSerialJtag => self.usb_read(offset),
             Unit::UsbOtg => self.otg_read(mem, address & 0x3_FFFC),
             Unit::UsbWrap => self.wrap_read(offset),
-            Unit::System => self.system_read(mem, offset),
-            Unit::Interrupt => self.interrupt_read(mem, offset),
+            Unit::System => self.system_read(offset),
+            Unit::Interrupt => self.interrupt_read(offset),
             Unit::Systimer => self.systimer_read(offset),
             Unit::TimerGroup(n) => self.timer_group_read(usize::from(n), offset),
             Unit::RtcCntl => self.rtc_read(short),
@@ -662,21 +651,21 @@ impl Soc {
             Unit::I2c(n) => self.i2c_write(mem, usize::from(n), offset, value),
             Unit::Spi(n) => self.spi_write(mem, usize::from(n), offset, value),
             Unit::I2s(n) => self.i2s_write(mem, usize::from(n), offset, value),
-            Unit::Mcpwm(n) => self.mcpwm_write(mem, usize::from(n), offset, value),
+            Unit::Mcpwm(n) => self.mcpwm_write(usize::from(n), offset, value),
             Unit::Gdma => self.gdma_write(mem, offset, value),
             Unit::Ledc => self.ledc_write(mem, offset, value),
             Unit::Rmt => self.rmt_write(mem, offset, value),
-            Unit::Pcnt => self.pcnt_write(mem, offset, value),
+            Unit::Pcnt => self.pcnt_write(offset, value),
             Unit::IoMux => self.io_mux_write(mem, offset, value),
             Unit::RtcIo => self.rtc_io_write(mem, short, value),
-            Unit::Sens => self.sens_write(mem, short, value),
-            Unit::ApbAdc => self.apb_adc_write(mem, offset, value),
+            Unit::Sens => self.sens_write(short, value),
+            Unit::ApbAdc => self.apb_adc_write(offset, value),
             Unit::LcdCam => self.lcd_cam_write(mem, offset, value),
             Unit::UsbSerialJtag => self.usb_write(mem, offset, value),
             Unit::UsbOtg => self.otg_write(mem, address & 0x3_FFFC, value),
             Unit::UsbWrap => self.wrap_write(mem, offset, value),
             Unit::System => self.system_write(mem, offset, value),
-            Unit::Interrupt => self.interrupt_write(mem, offset, value),
+            Unit::Interrupt => self.interrupt_write(offset, value),
             Unit::Systimer => self.systimer_write(offset, value),
             Unit::TimerGroup(n) => self.timer_group_write(usize::from(n), offset, value),
             Unit::RtcCntl => self.rtc_write(mem, short, value),

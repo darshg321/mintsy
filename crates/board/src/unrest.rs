@@ -35,6 +35,9 @@ const TIMERS_MAX: u32 = 1_000_000;
 const TIMERS_WATCHED: u32 = 10_000;
 const TIMERS_AGAIN: u32 = 1000;
 
+/// Goes with the parts and nets of a finding of this file.
+const UNREST: &str = "unrest";
+
 /// A net that changes again and again: how often, and between which voltages.
 struct Swing {
     net: u32,
@@ -46,6 +49,8 @@ struct Swing {
 /// Somebody whose timers never end: a part, or a clock by its token.
 struct Racer {
     owner: (PartId, u32),
+    /// How many of its timers there were among `TIMERS_WATCHED`.
+    count: u32,
     /// Its timers wait until then.
     until: Ns,
     left: u32,
@@ -176,8 +181,12 @@ impl Fabric {
             _ => None,
         };
         let name = pin.map_or_else(String::new, |pin| self.core.reference(*pin).to_owned());
-        let refs: &[&str] = if name.is_empty() { &[] } else { &[&name] };
-        self.core.report(Severity::Error, Kind::Signal, refs, || "parts answer each other without end, and are stopped");
+        self.core.report(
+            Severity::Error,
+            Kind::Signal,
+            &[&name, UNREST],
+            || "parts answer each other without end, and are stopped",
+        );
     }
 
     /// Whatever has kept changing in the last rounds is left alone for a while.
@@ -218,7 +227,7 @@ impl Fabric {
     }
     fn tell_of_busy(&mut self, busy: &[u32]) {
         let names: Vec<String> = busy.iter().map(|p| self.core.part_info[*p as usize].reference.clone()).collect();
-        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).chain([UNREST]).collect();
         self.core.report(Severity::Error, Kind::Power, &refs, || {
             format!("the supplies do not settle: {} keep switching each other on and off", names.join(", "))
         });
@@ -235,7 +244,7 @@ impl Fabric {
         parts.truncate(SHOWN);
         // a rail among them says more than the signals that follow it
         let is_supply = swings.iter().any(|swing| !core.supplied_by.of(swing.net).is_empty());
-        let refs: Vec<&str> = parts.iter().chain(&nets).map(String::as_str).collect();
+        let refs: Vec<&str> = parts.iter().chain(&nets).map(String::as_str).chain([UNREST]).collect();
         let kind = if is_supply { Kind::Power } else { Kind::Level };
         self.core.report(Severity::Error, kind, &refs, || {
             let more = if swings.len() > SHOWN { " and others" } else { "" };
@@ -309,6 +318,8 @@ impl Fabric {
             }
             if racer.left == 0 {
                 (racer.left, racer.until) = (TIMERS_AGAIN, now + REST);
+                let count = racer.count;
+                self.tell_of_racer(owner, count);
                 self.core.schedule(now + REST, part, token);
                 return true;
             }
@@ -329,7 +340,7 @@ impl Fabric {
             for (owner, count) in std::mem::take(&mut self.unrest.seen) {
                 if count > TIMERS_WATCHED / 20 {
                     self.tell_of_racer(owner, count);
-                    self.unrest.racers.push(Racer { owner, until: now + REST, left: TIMERS_AGAIN });
+                    self.unrest.racers.push(Racer { owner, count, until: now + REST, left: TIMERS_AGAIN });
                 }
             }
             self.unrest.timers = 0;
@@ -343,7 +354,7 @@ impl Fabric {
             None => self.core.part_info.get(part.0 as usize).map_or_else(String::new, |info| info.reference.clone()),
         };
         let share = f64::from(count) / f64::from(TIMERS_WATCHED) * f64::from(TIMERS_MAX) / (REST as f64 / 1e9);
-        self.core.report(Severity::Error, Kind::Level, &[&name], || {
+        self.core.report(Severity::Error, Kind::Level, &[&name, UNREST], || {
             Story::new(format!("{name} changes faster than anything on a board can, and is only followed now and then"))
                 .shows("changes in a second, at least", format!("{share:.0}"))
         });

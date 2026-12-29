@@ -101,6 +101,8 @@ pub struct Fabric {
     /// Scratch lists, kept to avoid allocating.
     pub(crate) moved: Vec<u32>,
     pub(crate) waiting: Waiting,
+    /// Several pins are being moved at the same moment, see `together`.
+    together: bool,
     /// Capacitors on signal wires that have to react before all others.
     pub(crate) charging: Vec<u32>,
     /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
@@ -128,6 +130,7 @@ impl Fabric {
         let nets = core.nets.len();
         Self {
             waiting: Waiting::new(parts.len()),
+            together: false,
             charging: Vec::new(),
             core,
             parts,
@@ -348,6 +351,7 @@ impl Fabric {
         let listening: Vec<bool> =
             core.pins.iter().map(|p| p.processor != NONE || is_listener(core, &self.parts, p.part)).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
+        core.count_edge_pins();
 
         let electrical =
             core.pins.iter().filter(|p| p.net != NONE && !p.logic_only && core.part_info[p.part.0 as usize].electrical);
@@ -474,9 +478,20 @@ impl Fabric {
         self.core.at = self.after_spi(pin).unwrap_or(stamp);
         // a clock that ended here may have set something going, although the pin itself stays as it was
         if change(&mut self.core) || !self.core.queue.is_empty() {
-            self.settle_one();
+            if self.together { self.settle_later(pin) } else { self.settle_one() }
         }
         self.core.at = stamp;
+    }
+    /// Pins that a chip moves at the same moment, like the bits of a colour or of an address. Each plain wire is heard at once and in the
+    /// order of the moves; whatever has to be solved, like a ladder of resistors, waits until all have moved and is solved once.
+    /// Nobody may ask for a voltage in between.
+    pub fn together(&mut self, moves: impl FnOnce(&mut Self)) {
+        let is_inner = std::mem::replace(&mut self.together, true);
+        moves(self);
+        self.together = is_inner;
+        if !is_inner {
+            self.settle_one();
+        }
     }
     /// The owner of a pin puts it into a steady state. That ends a clock, and a character or burst too, unless the pin is
     /// only told to do what it does between characters: then this returns true and nothing changes.
@@ -530,11 +545,11 @@ impl Fabric {
         self.core.limit_volts(pin, min, max);
         self.settle();
     }
-    /// What happened to the pins of a processor since it last asked, in the order it happened.
     /// Highest voltage that an input reads as low, and lowest that it reads as high. Without it they are those of 3.3 V logic.
     pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
         self.core.set_thresholds(pin, vil_max, vih_min);
     }
+    /// What happened to the pins of a processor since it last asked, in the order it happened.
     pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
         self.core.events_of(processor).map_or_default(std::mem::take)
     }
@@ -683,7 +698,6 @@ impl Fabric {
         if !self.core.part_info[index].external {
             return Err(format!("{reference} is soldered on"));
         }
-        self.core.judged_pulls.clear();
         self.before_change();
         self.move_plug(part, plugged)?;
         self.core.part_info[index].out = !plugged;
@@ -900,7 +914,6 @@ impl Fabric {
     }
 }
 
-/// Parts the fabric handles itself or that have nothing to simulate.
 /// Names of the two ends of each resistor in an array.
 fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
     let end = |name: &str| part.pins.iter().map(|pin| pin.name.as_str()).find(|own| *own == name);
@@ -909,6 +922,7 @@ fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
     firsts.filter_map(|first| Some((first, far(first)?))).collect()
 }
 
+/// Parts the fabric handles itself or that have nothing to simulate.
 const NEED_NO_MODEL: [&str; 8] =
     ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
 

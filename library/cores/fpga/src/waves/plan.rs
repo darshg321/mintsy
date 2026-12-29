@@ -318,6 +318,17 @@ impl Plan<'_> {
             cuts.push(cut);
             parts = self.parts(places, &cuts);
         }
+        // Registers that only keep a copy of another one for later are cut as well, however many there are. They move so seldom that it
+        // takes no more rounds, and what is left is gates and flip-flops instead of a table for each of them.
+        let count = cuts.len();
+        if count > 0 {
+            cuts.extend(
+                parts.iter().filter(|(_, part)| matches!(part, Part::Table(_))).filter_map(|(places, _)| self.copy(places)),
+            );
+        }
+        if cuts.len() > count {
+            parts = self.parts(places, &cuts);
+        }
         let mut own = Vec::new();
         for (places, part) in parts {
             match part {
@@ -344,13 +355,25 @@ impl Plan<'_> {
         });
         true
     }
+    /// Those of `places` that depend on one of them.
+    fn after_in<'b>(&'b self, places: &'b [u32], place: u32) -> impl Iterator<Item = u32> + 'b {
+        self.after[place as usize].iter().copied().filter(|next| places.binary_search(next).is_ok())
+    }
     /// The loops that are left of these places when the outputs of some are cut, and everything in between.
     fn parts(&self, places: &[u32], cuts: &[u32]) -> Vec<(Vec<u32>, Part)> {
+        // The gate with which a flip-flop keeps what it has is not cut off from it: that is still solved at once. Otherwise every change of
+        // it would take another round.
+        let keeps = |place: u32, next: u32| {
+            matches!(self.order[place as usize], Node::Ff(_))
+                && matches!(self.order[next as usize], Node::Gate(_))
+                && self.after_in(places, next).eq([place])
+        };
         let after: Vec<Vec<u32>> = places
             .iter()
             .map(|place| {
-                let next: &[u32] = if cuts.contains(place) { &[] } else { &self.after[*place as usize] };
-                next.iter().filter_map(|next| places.binary_search(next).ok().map(|at| at as u32)).collect()
+                let is_cut = cuts.contains(place);
+                let next = self.after_in(places, *place).filter(|next| !is_cut || keeps(*place, *next));
+                next.filter_map(|next| places.binary_search(&next).ok().map(|at| at as u32)).collect()
             })
             .collect();
         let parts = groups(&after).into_iter().map(|group| {
@@ -373,14 +396,26 @@ impl Plan<'_> {
                 .map_or(Part::Tangle, |table| Part::Table(Box::new(table))),
         }
     }
+    /// In a loop of two flip-flops the one that takes over the other when it is told to.
+    fn copy(&self, places: &[u32]) -> Option<u32> {
+        let ffs = self.ffs(places);
+        let [first, second] = ffs[..] else { return None };
+        let is_copy = |ff: u32, of: u32| {
+            let is_told = self.units[(ff >> 6) as usize].enable > 1;
+            is_told && self.ff_data[ff as usize] == self.ff_out[of as usize]
+        };
+        let copy = [(first, second), (second, first)].into_iter().find(|(ff, of)| is_copy(*ff, *of))?.0;
+        places.iter().copied().find(|place| self.order[*place as usize] == Node::Ff(copy))
+    }
     /// The place whose cut leaves the least of a loop.
     fn best_cut(&self, places: &[u32]) -> Option<u32> {
-        let inside = |place: u32| self.after[place as usize].iter().filter(|next| places.binary_search(next).is_ok()).count();
-        let mut candidates: Vec<(usize, u32)> = places
-            .iter()
-            .filter(|place| !matches!(self.order[**place as usize], Node::Control(_)))
-            .map(|place| (inside(*place), *place))
-            .collect();
+        // What enables or resets a unit reaches all of its flip-flops: a counter that starts over when it gets to zero does that with
+        // one gate that nobody else listens to.
+        let is_control = |place: u32| matches!(self.order[place as usize], Node::Control(_));
+        let reach = |next: u32| if is_control(next) { self.after_in(places, next).count() } else { 1 };
+        let inside = |place: u32| self.after_in(places, place).map(reach).sum::<usize>();
+        let mut candidates: Vec<(usize, u32)> =
+            places.iter().filter(|place| !is_control(**place)).map(|place| (inside(*place), *place)).collect();
         candidates.sort_unstable_by_key(|(count, place)| (std::cmp::Reverse(*count), *place));
         let left = |cut: u32| -> usize {
             let parts = self.parts(places, &[cut]);

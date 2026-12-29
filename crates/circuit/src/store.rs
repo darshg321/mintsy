@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 /// Counts up when the same input would give something else.
-const VERSION: u32 = 9;
+const VERSION: u32 = 10;
 /// Files that stay; the oldest go.
 const MOST: usize = 60;
 

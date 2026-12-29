@@ -4,7 +4,7 @@
 use crate::pie::encode;
 use crate::replay::{CODE, DATA, EXIT, NoBus, VECTORS, jump, memory};
 use crate::runs::need;
-use crate::{Cpu, Memory, sr};
+use crate::{Core, Cpu, Memory, sr};
 
 const STORE: u32 = 1 << 31;
 const LOAD: u32 = 1 << 30;

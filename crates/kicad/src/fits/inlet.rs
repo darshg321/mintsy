@@ -1,9 +1,9 @@
 //! Jacks and terminals where a supply goes in: a contact on ground, and one on a net that feeds parts and that nothing on the
 //! board makes.
 use super::{Found, plug};
-use crate::identify::identify;
+use crate::identify::Known;
 use crate::netlist::{Component, Pin};
-use library::{Library, models};
+use library::models;
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -26,9 +26,9 @@ struct Inlet {
 
 /// One place for each supply, by the reference of its connector. Where several contacts are on the same net, like a jack and the
 /// header of a fan, it is the one that is most of all made for a supply.
-pub fn of<'a>(library: &Library, free: impl Iterator<Item = &'a Component>, all: &[Component]) -> BTreeMap<String, Found> {
+pub fn of<'a>(known: &Known, free: impl Iterator<Item = &'a Component>) -> BTreeMap<String, Found> {
     let mut inlets: Vec<(String, Inlet)> =
-        free.filter_map(|component| Some((component.reference.clone(), supply(library, component, all)?))).collect();
+        free.filter_map(|component| Some((component.reference.clone(), supply(known, component)?))).collect();
     inlets.sort_by_key(|(_, inlet)| inlet.rank);
     let mut fed: Vec<String> = Vec::new();
     inlets.retain(|(_, inlet)| {
@@ -39,7 +39,7 @@ pub fn of<'a>(library: &Library, free: impl Iterator<Item = &'a Component>, all:
     inlets.into_iter().map(|(name, inlet)| (name, inlet.found)).collect()
 }
 
-fn supply(library: &Library, component: &Component, all: &[Component]) -> Option<Inlet> {
+fn supply(known: &Known, component: &Component) -> Option<Inlet> {
     let letters: String = component.reference.chars().take_while(char::is_ascii_alphabetic).collect::<String>().to_uppercase();
     let text = [&component.symbol, &component.footprint, &component.value].map(|text| text.to_lowercase());
     let plain = text.join(" ").replace(['-', '_'], "");
@@ -50,7 +50,7 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
     let pins: Vec<(&Pin, &str)> = component.pins.iter().filter_map(|pin| Some((pin, pin.net.as_deref()?))).collect();
     // two single terminals are one place too, and so are the two rows of a socket: then ground is somewhere else on the board
     let own_ground = pins.iter().map(|(_, net)| *net).find(|net| is_ground(net));
-    let minus = own_ground.or_else(|| ground_of(all))?;
+    let minus = own_ground.or_else(|| ground_of(known.components))?;
     let mut others: Vec<&str> = pins.iter().map(|(_, net)| *net).filter(|net| *net != minus && !is_ground(net)).collect();
     others.sort_unstable();
     others.dedup();
@@ -58,7 +58,7 @@ fn supply(library: &Library, component: &Component, all: &[Component]) -> Option
         return None;
     }
     // the switch of a jack has a contact of its own, which mostly goes to ground or nowhere
-    let feeds = |net: &str| feeds(library, all, &component.reference, net);
+    let feeds = |net: &str| feeds(known, &component.reference, net);
     let plus = match others[..] {
         [only] if own_ground.is_none() && !is_supply_name(only) && volts_in(only).is_none() => return None,
         [only] => only,
@@ -122,7 +122,7 @@ struct Fed {
 
 /// The net with those behind its fuse, and what the parts on them and behind diodes and switches can take, if they feed anything. `None` also when a
 /// part of the board makes its voltage: then the connector is an outlet.
-fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<Fed> {
+fn feeds(known: &Known, own: &str, net: &str) -> Option<Fed> {
     // with whether it is the same supply: behind a fuse or inductor it is, behind a diode or switch others may feed it too
     // and whether what feeds that one can reach this one: not against a diode
     let mut nets = vec![(net.to_owned(), true, true)];
@@ -132,11 +132,11 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<F
     while let Some((net, is_same, reaches)) = nets.get(at).cloned() {
         at += 1;
         let here = |pin: &&Pin| pin.net.as_deref() == Some(net.as_str());
-        for component in
-            all.iter().filter(|other| other.fitted && other.reference != own && other.pins.iter().any(|pin| here(&pin)))
-        {
+        let others = known.components.iter().filter(|other| other.fitted && other.reference != own);
+        for component in others.filter(|other| other.pins.iter().any(|pin| here(&pin))) {
             let kinds = |kind: &str| component.pins.iter().filter(here).any(|pin| pin.kind == kind);
-            let Some(part) = identify(library, component).part else { continue };
+            let identified = known.identify(component);
+            let Some(part) = &identified.part else { continue };
             let model = models::known(&part.model);
             let has = |roles: &[&str]| {
                 part.pins.iter().any(|pin| pin.net.as_deref() == Some(&net) && roles.contains(&pin.name.as_str()))
@@ -170,7 +170,7 @@ fn feeds(library: &Library, all: &[Component], own: &str, net: &str) -> Option<F
                     let supplies: Vec<&str> = model.supplies.iter().map(|(plus, _)| *plus).collect();
                     if has(&supplies) {
                         takes = true;
-                        fed.limits.extend(range(&part));
+                        fed.limits.extend(range(part));
                     }
                 }
             }

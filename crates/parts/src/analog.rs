@@ -1,11 +1,10 @@
 //! Operational amplifiers and comparators as ideal parts between two rails.
-use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use board::{Ctx, Kind, Part, PartSpec, PinId, Severity};
+use kit::electrical::PATIENCE;
 use serde_json::{Value, json};
 
 /// Inputs closer together than this are equal. Above the 10 uV to which the solver keeps a rail and the signals on it.
 const EQUAL_VOLTS: f64 = 50e-6;
-/// Time an input may float before it is reported: firmware has to set up its pins first.
-const PATIENCE: Ns = 1_000_000_000;
 /// Least share of an output step that has to come back to the inputs to count as feedback.
 const FEEDBACK_MIN: f64 = 1e-4;
 

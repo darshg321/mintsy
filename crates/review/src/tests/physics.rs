@@ -1,6 +1,7 @@
 //! The areas that ask the physics of the copper: each with a board that has the fault and one that has not.
 use super::{Verdict, maker, of};
 use crate::circuit::Known;
+use crate::numbers::{Numbers, Shared};
 use crate::{Board, Review, Run, Wish, review};
 use kicad::layout::Layout;
 use serde_json::json;
@@ -370,6 +371,18 @@ fn supplies_that_feed_each_other() {
     own.circuit.known.insert("U1".into(), taking(0.5));
     let review = judge(&own);
     assert!(review.counted.iter().all(|own| own.amps < 0.51), "{:?}", review.counted);
+    // a bead between them: from either side the current is what the chip takes, whichever is asked about first
+    let bead = second(part("FB1", "Inductor_SMD:L", (30.0, 20.0), &["+5V", "A"])).replace("power_in", "passive");
+    let mut own = board(&(r#"(net 20 "VBAT")"#.to_owned() + &unknown() + &bead));
+    own.circuit.known.insert("U1".into(), taking(0.5));
+    let copper = physics::Copper::new(&own.layout);
+    let lines = physics::line::Lines::new(&copper);
+    let net = |name: &str| own.layout.nets.iter().position(|net| net == name).unwrap();
+    for order in [["+5V", "VBAT"], ["VBAT", "+5V"]] {
+        let shared = Shared::default();
+        let numbers = Numbers::new(&own, &lines, &copper, &shared);
+        assert_eq!(order.map(|name| numbers.demand(net(name)).amps()), [0.5; 2], "{order:?}");
+    }
 }
 
 /// The gate of a switch in a supply leads to ground, and so do all chips: that does not make one of them its converter.

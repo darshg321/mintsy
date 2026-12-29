@@ -1,22 +1,22 @@
 //! The core's state and the outer loop: time, interrupts, sleep and stops. Instructions run in `exec`.
 
-use crate::access::Pages;
+use crate::access::{NO_PAGE, Pages};
 use crate::config::{Config, MIE, MPP};
 use crate::csr::Counts;
-use crate::exec::Flow;
 use crate::pmp::Pmp;
 use crate::runs::Runs;
 use crate::trap::Exception;
 use crate::trigger::Triggers;
-use crate::{Bus, Cycles, Memory, Stop};
+use crate::{Bus, Core, Cycles, Memory, Stop};
+use corekit::runs::Flow;
 
 /// One RISC-V core.
 #[derive(Debug)]
 pub struct Cpu {
     pub(crate) config: Config,
     pub(crate) core: usize,
-    /// x0 to x31, and at `NOWHERE` what is written to x0. Twice as long as needed, so that an index needs no check.
-    pub(crate) x: [u32; 64],
+    /// x0 to x31, and at `NOWHERE` what is written to x0. As long as a `u8` reaches, so that an index needs no check.
+    pub(crate) x: [u32; 256],
     /// Machine mode, otherwise user mode.
     pub(crate) machine: bool,
     pub(crate) mstatus: u32,
@@ -52,6 +52,11 @@ pub struct Cpu {
     /// Pages that loads and stores can use without a second look.
     pub(crate) loads: Pages,
     pub(crate) stores: Pages,
+    /// For addresses that are no plain memory: the page where loads were last found to need no second look at the protection and the
+    /// triggers, and that for stores.
+    pub(crate) clear: [u32; 2],
+    /// `Memory::layout` for which they are right.
+    pub(crate) layout: u64,
     /// What the core may do has changed, `loads`, `stores` and the runs by address are wrong.
     pub(crate) rights_changed: bool,
     /// Each instruction has to be looked at: breakpoints.
@@ -90,7 +95,7 @@ impl Cpu {
         Self {
             config,
             core,
-            x: [0; 64],
+            x: [0; 256],
             machine: true,
             mstatus: MPP,
             mtvec: config.mtvec.1,
@@ -116,6 +121,8 @@ impl Cpu {
             waiting: false,
             loads: Pages::default(),
             stores: Pages::default(),
+            clear: [NO_PAGE; 2],
+            layout: 0,
             rights_changed: false,
             stepping: false,
             breakpoints: Vec::new(),
@@ -125,33 +132,6 @@ impl Cpu {
             poll: corekit::Poll::default(),
             runs: None,
         }
-    }
-
-    /// Reset this core. The cycle and instruction counts, breakpoints and `last_exception` survive.
-    pub fn reset(&mut self) {
-        *self = Self {
-            cycles: self.cycles,
-            instructions: self.instructions,
-            breakpoints: std::mem::take(&mut self.breakpoints),
-            last_exception: self.last_exception,
-            runs: self.runs.take(),
-            rights_changed: true,
-            ..Self::new(self.core, self.config)
-        };
-        self.counts.restart(self.cycles, self.instructions);
-        self.update_stepping();
-    }
-
-    /// Run until `until`, or until something stops the core. May overshoot by one instruction.
-    ///
-    /// A core in WFI sleeps until `until` or the bus deadline and does not cost anything.
-    pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
-        self.until = until;
-        self.poll.spoil();
-        let mut runs = self.runs.take().unwrap_or_default();
-        let stop = self.run_with(mem, bus, &mut runs);
-        self.runs = Some(runs);
-        stop
     }
 
     fn run_with<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, runs: &mut Runs) -> Stop {
@@ -193,6 +173,7 @@ impl Cpu {
                     self.stepping_over = Some(self.pc);
                     return Stop::Breakpoint { pc: self.pc };
                 }
+                Flow::Lockup(reason) => self.lockup = Some(reason),
             }
             if let Some(reason) = &self.lockup {
                 return Stop::Lockup { pc: self.pc, reason: reason.clone() };
@@ -203,14 +184,14 @@ impl Cpu {
     /// Forget everything about addresses that has changed since the hot loop was last left.
     #[inline]
     fn sync(&mut self, mem: &Memory, runs: &mut Runs) {
-        let moved = runs.sync(mem);
+        runs.sync(mem);
         if std::mem::take(&mut self.rights_changed) {
             runs.forget_addresses();
-        } else if !moved {
+        } else if self.layout == mem.layout() {
             return;
         }
-        self.loads = Pages::default();
-        self.stores = Pages::default();
+        self.layout = mem.layout();
+        self.forget_pages();
     }
 
     /// The next cycle count at which something happens without the core doing it.
@@ -224,7 +205,7 @@ impl Cpu {
     pub(crate) fn after_bus<B: Bus>(&mut self, mem: &Memory, bus: &B, runs: &Runs) {
         self.bus_used = false;
         self.lines = bus.irq_lines(self.core);
-        let now = self.lines & self.open != 0 || bus.stop(self.core) || runs.stale(mem);
+        let now = self.lines & self.open != 0 || bus.stop(self.core) || runs.stale(mem) || self.layout != mem.layout();
         self.limit = if now { 0 } else { self.until.min(bus.deadline(self.core)) };
     }
 
@@ -232,7 +213,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn aim(&mut self, now: Cycles) -> i64 {
         const FAR: Cycles = 1 << 62;
-        self.target = self.limit.clamp(now, now + FAR);
+        self.target = self.limit.max(now).min(now + FAR);
         (self.target - now) as i64
     }
 
@@ -241,45 +222,11 @@ impl Cpu {
         self.open = if !self.machine || self.mstatus & MIE != 0 { self.enabled() } else { 0 };
     }
 
-    /// Let time pass without running: the core is stalled or held in reset. Does nothing if `until` is in the past.
-    pub fn stall(&mut self, until: Cycles) {
-        self.cycles = self.cycles.max(until);
-    }
-
     pub fn core(&self) -> usize {
         self.core
     }
 
-    /// Since power-on.
-    pub fn cycles(&self) -> Cycles {
-        self.cycles
-    }
-
-    /// Instructions executed since power-on.
-    pub fn instructions(&self) -> u64 {
-        self.instructions
-    }
-
-    /// The core sleeps in WFI and no interrupt has woken it. Nothing happens unless an input changes.
-    pub fn waiting(&self) -> bool {
-        self.waiting
-    }
-
-    pub fn pc(&self) -> u32 {
-        self.pc
-    }
-
-    /// Continue somewhere else, for starting a program without a boot ROM.
-    pub fn set_pc(&mut self, pc: u32) {
-        self.pc = pc & !1;
-        self.lockup = None;
-    }
-
-    /// x0 to x31: x1 is the return address, x2 the stack pointer. Anything above reads as zero.
-    pub fn reg(&self, n: usize) -> u32 {
-        if n < 32 { self.x[n] } else { 0 }
-    }
-
+    /// Set x1 to x31.
     pub fn set_reg(&mut self, n: usize, value: u32) {
         if (1..32).contains(&n) {
             self.x[n] = value;
@@ -291,52 +238,65 @@ impl Cpu {
         self.last_exception
     }
 
-    /// Stop before the instruction at `pc`. While there are breakpoints the core runs a good deal slower.
-    pub fn set_breakpoint(&mut self, pc: u32, on: bool) {
+    pub(crate) fn update_stepping(&mut self) {
+        self.stepping = !self.breakpoints.is_empty() || self.triggers.on_instructions();
+    }
+}
+
+impl Core for Cpu {
+    /// A core in WFI sleeps until `until` or the bus deadline and does not cost anything.
+    fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
+        self.until = until;
+        self.poll.spoil();
+        let mut runs = self.runs.take().unwrap_or_default();
+        let stop = self.run_with(mem, bus, &mut runs);
+        self.runs = Some(runs);
+        stop
+    }
+    fn reset(&mut self) {
+        *self = Self {
+            cycles: self.cycles,
+            instructions: self.instructions,
+            breakpoints: std::mem::take(&mut self.breakpoints),
+            last_exception: self.last_exception,
+            runs: self.runs.take(),
+            rights_changed: true,
+            ..Self::new(self.core, self.config)
+        };
+        self.counts.restart(self.cycles, self.instructions);
+        self.update_stepping();
+    }
+    fn stall(&mut self, until: Cycles) {
+        self.cycles = self.cycles.max(until);
+    }
+    fn pc(&self) -> u32 {
+        self.pc
+    }
+    /// x0 to x31: x1 is the return address, x2 the stack pointer.
+    fn reg(&self, n: usize) -> u32 {
+        if n < 32 { self.x[n] } else { 0 }
+    }
+    fn set_pc(&mut self, pc: u32) {
+        self.pc = pc & !1;
+        self.lockup = None;
+    }
+    fn cycles(&self) -> Cycles {
+        self.cycles
+    }
+    fn instructions(&self) -> u64 {
+        self.instructions
+    }
+    fn waiting(&self) -> bool {
+        self.waiting
+    }
+    fn set_breakpoint(&mut self, pc: u32, on: bool) {
         self.breakpoints.retain(|&other| other != pc);
         if on {
             self.breakpoints.push(pc);
         }
         self.update_stepping();
     }
-
-    pub(crate) fn update_stepping(&mut self) {
-        self.stepping = !self.breakpoints.is_empty() || self.triggers.on_instructions();
-    }
-}
-
-impl corekit::Core for Cpu {
-    fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
-        Self::run(self, mem, bus, until)
-    }
-    fn reset(&mut self) {
-        Self::reset(self);
-    }
-    fn stall(&mut self, until: Cycles) {
-        Self::stall(self, until);
-    }
-    fn pc(&self) -> u32 {
-        Self::pc(self)
-    }
-    fn reg(&self, n: usize) -> u32 {
-        Self::reg(self, n)
-    }
-    fn set_pc(&mut self, pc: u32) {
-        Self::set_pc(self, pc);
-    }
-    fn cycles(&self) -> Cycles {
-        Self::cycles(self)
-    }
-    fn instructions(&self) -> u64 {
-        Self::instructions(self)
-    }
-    fn waiting(&self) -> bool {
-        Self::waiting(self)
-    }
-    fn set_breakpoint(&mut self, pc: u32, on: bool) {
-        Self::set_breakpoint(self, pc, on);
-    }
     fn last_failure(&self) -> Option<String> {
-        self.last_exception().map(|e| format!("{} at 0x{:08X}, mtval 0x{:08X}", e.name(), e.pc, e.value))
+        self.last_exception.map(|e| format!("{} at 0x{:08X}, mtval 0x{:08X}", e.name(), e.pc, e.value))
     }
 }

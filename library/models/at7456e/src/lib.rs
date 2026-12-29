@@ -280,11 +280,12 @@ impl At7456e {
         match clock {
             None => {
                 self.state = State::NoClock;
-                ctx.report(Severity::Error, Kind::Silent, &[name], || {
+                ctx.report(Severity::Error, Kind::Silent, &[name, "clock"], || {
                     format!("{name} has no clock: it does not answer and gives no video")
                 });
             }
-            Some(hz) if !self.clock_ok => ctx.report(Severity::Error, Kind::Signal, &[name], || {
+            // each of these has a third name: what is wrong with the picture has several causes, and none may hide another
+            Some(hz) if !self.clock_ok => ctx.report(Severity::Error, Kind::Signal, &[name, "its clock"], || {
                 format!("{name} runs from {:.3} MHz instead of 27 MHz: it cannot lock its text to the picture", hz / 1e6)
             }),
             Some(_) => {}
@@ -334,7 +335,7 @@ impl At7456e {
             let is_capacitor = |hop: &String| hop.strip_prefix('C').is_some_and(|n| n.starts_with(|c: char| c.is_ascii_digit()));
             if signal.is_some_and(|signal| !signal.path.iter().any(is_capacitor)) && self.register(VM0) & EXTERNAL_SYNC_PIN == 0 {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                ctx.report(Severity::Warning, Kind::Signal, &[name, "its input"], || {
                     format!("{name} cannot clamp the picture: the camera is not coupled to VIN through a capacitor")
                 });
             }
@@ -541,7 +542,7 @@ impl At7456e {
             CMM if !font_locked => self.nvm_command(ctx, value),
             CMM => {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                ctx.report(Severity::Warning, Kind::Signal, &[name, "its font"], || {
                     format!("{name} ignored a font command, because it was not ready for one")
                 });
             }
@@ -628,7 +629,7 @@ impl Part for At7456e {
         if self.extra.sag.is_some_and(|pin| !ctx.is_soldered(pin)) {
             // Pin description: "must be connected to VOUT if not used", and table 2 for the usual capacitor
             let name = &self.reference;
-            ctx.report(Severity::Error, Kind::Signal, &[name], || {
+            ctx.report(Severity::Error, Kind::Signal, &[name, "its SAG"], || {
                 format!("{name}: SAG is open, so its video amplifier has no feedback")
             });
         }
@@ -777,7 +778,7 @@ impl SpiTarget for At7456e {
                 if self.state == State::Starting && !self.early_access {
                     self.early_access = true;
                     let name = &self.reference;
-                    ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+                    ctx.report(Severity::Warning, Kind::Silent, &[name, "start-up"], || {
                         format!("{name} was addressed within 50 ms of power-up or reset and ignored it")
                     });
                 }

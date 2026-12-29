@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Component {
     pub reference: String,
     pub value: String,
@@ -26,7 +26,7 @@ pub struct Component {
     pub places: BTreeMap<String, (f64, f64)>,
 }
 
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct Pin {
     pub number: String,
     /// Pin name from the symbol, without the "_12" pad suffix `KiCad` adds. May be empty.

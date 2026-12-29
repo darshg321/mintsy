@@ -75,7 +75,11 @@ impl Transfer {
         }
         match self {
             Self::Control { setup, data } => match device.control(*setup, data) {
-                Control::Done(data) => Some(Ok(data)),
+                Control::Done(mut data) => {
+                    // never more than the computer asked for: there is no room for it
+                    data.truncate(usize::from(u16::from_le_bytes([setup[6], setup[7]])));
+                    Some(Ok(data))
+                }
                 Control::Stall => Some(Err(Trouble::Stall)),
                 Control::Later => None,
             },
@@ -179,4 +183,34 @@ pub fn find(board: &mut dyn Board, reference: &str) -> Result<Description, Troub
         questions.poll(device)
     });
     found?.unwrap_or(Err(Trouble::Gone))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Talkative;
+    impl UsbFunction for Talkative {
+        fn attached(&self) -> bool {
+            true
+        }
+        fn control(&mut self, _setup: [u8; 8], _data: &[u8]) -> Control {
+            Control::Done(vec![1, 2, 3, 4])
+        }
+        fn bulk_out(&mut self, _endpoint: u8, _data: &[u8]) -> usize {
+            0
+        }
+        fn bulk_in(&mut self, _endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
+            None
+        }
+    }
+
+    /// USB 2.0, 9.3.5: wLength is the most that a device sends. A program has a buffer of that size.
+    #[test]
+    fn a_device_cannot_send_more_than_was_asked_for() {
+        for (length, wanted) in [(1, &[1][..]), (4, &[1, 2, 3, 4]), (64, &[1, 2, 3, 4])] {
+            let mut transfer = Transfer::Control { setup: [0xC0, 5, 0, 0, 1, 0, length, 0], data: Vec::new() };
+            assert_eq!(transfer.poll(&mut Talkative), Some(Ok(wanted.to_vec())));
+        }
+    }
 }

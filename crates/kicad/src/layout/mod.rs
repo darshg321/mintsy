@@ -8,7 +8,7 @@ mod rules;
 #[cfg(test)]
 mod tests;
 
-pub use crate::geometry::{Bounds, Point, Shape};
+pub use crate::geometry::{Bounds, Grid, Point, Shape};
 pub use rules::{CustomRule, NetClass, Rules};
 
 use crate::sexpr;
@@ -263,6 +263,13 @@ pub struct Zone {
     pub outline: Vec<Vec<Point>>,
     /// Copper that was filled in: layer and area.
     pub filled: Vec<(usize, Shape)>,
+}
+
+impl Zone {
+    /// It should have copper, and nobody has filled it before the file was written.
+    pub fn is_unfilled(&self) -> bool {
+        self.keepout.is_none() && self.layers != 0 && self.filled.is_empty()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

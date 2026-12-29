@@ -138,7 +138,7 @@ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "analog_switch"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "analog_video"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -364,7 +364,7 @@ dependencies = [
 
 [[package]]
 name = "at7456e"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "serde_json",
@@ -416,7 +416,7 @@ dependencies = [
 
 [[package]]
 name = "audio"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -431,14 +431,15 @@ checksum = "107d767ae7f210ff0fc54d5c3a5b82d419af40bac5d038cc0a8a85c1c9720d0c"
 
 [[package]]
 name = "avr"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "avr8"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "avr",
  "board",
+ "corekit",
  "otg",
  "serde_json",
  "testbench",
@@ -513,7 +514,7 @@ dependencies = [
 
 [[package]]
 name = "bmp280"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -523,7 +524,7 @@ dependencies = [
 
 [[package]]
 name = "board"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "host",
  "serde",
@@ -532,11 +533,10 @@ dependencies = [
 
 [[package]]
 name = "boardsim"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "control",
  "host",
- "kicad",
  "linked",
  "linux",
  "loader",
@@ -554,7 +554,7 @@ checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "buzzer"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -690,7 +690,7 @@ dependencies = [
 
 [[package]]
 name = "chargers"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "circuit"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "host",
@@ -756,7 +756,7 @@ checksum = "be95d4a884358a21a199689323c29e9256b4a1b315e22f183d155422041d3a9a"
 
 [[package]]
 name = "control"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "circuit",
@@ -820,11 +820,14 @@ dependencies = [
 
 [[package]]
 name = "corekit"
-version = "0.2.1"
+version = "0.2.2"
 
 [[package]]
 name = "cortexm"
-version = "0.2.1"
+version = "0.2.2"
+dependencies = [
+ "corekit",
+]
 
 [[package]]
 name = "cpufeatures"
@@ -852,7 +855,7 @@ checksum = "a31eee39dddec8330830986fcd7625edb5a24ec90ea038215273bbc3adb08ac6"
 
 [[package]]
 name = "crsf"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -958,7 +961,7 @@ checksum = "d8b14ccef22fc6f5a8f4d7d768562a182c04ce9a3b3157b91390b52ddfdf1a76"
 
 [[package]]
 name = "e2e"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "circuit",
@@ -994,7 +997,7 @@ dependencies = [
 
 [[package]]
 name = "ecp5"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "fpga",
@@ -1226,7 +1229,7 @@ checksum = "95ed5e28ad74ffc073f621053b6e5e3e71a105add6990d4a060a455a52a53057"
 
 [[package]]
 name = "esc"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -1235,7 +1238,7 @@ dependencies = [
 
 [[package]]
 name = "esp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "corekit",
@@ -1248,7 +1251,7 @@ dependencies = [
 
 [[package]]
 name = "esp32c3"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "esp",
@@ -1257,7 +1260,7 @@ dependencies = [
 
 [[package]]
 name = "esp32s3"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "esp",
@@ -1413,9 +1416,10 @@ dependencies = [
 
 [[package]]
 name = "fpga"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
+ "serde_json",
 ]
 
 [[package]]
@@ -1604,7 +1608,7 @@ dependencies = [
 
 [[package]]
 name = "gps_ublox"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -1627,7 +1631,7 @@ dependencies = [
 
 [[package]]
 name = "gui"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "control",
@@ -1714,7 +1718,7 @@ dependencies = [
 
 [[package]]
 name = "hdmi_monitor"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -1723,7 +1727,7 @@ dependencies = [
 
 [[package]]
 name = "heaters"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -1745,7 +1749,7 @@ checksum = "7f24254aa9a54b5c858eaee2f5bccdb46aaf0e486a595ed5fd8f86ba55232a70"
 
 [[package]]
 name = "host"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "js-sys",
  "web-time",
@@ -1778,7 +1782,7 @@ dependencies = [
 
 [[package]]
 name = "i2c_switch"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -1789,7 +1793,7 @@ dependencies = [
 
 [[package]]
 name = "ice40"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "fpga",
@@ -1798,7 +1802,7 @@ dependencies = [
 
 [[package]]
 name = "icm42688p"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -1808,7 +1812,7 @@ dependencies = [
 
 [[package]]
 name = "icm456xx"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -2057,7 +2061,7 @@ checksum = "e2db585e1d738fc771bf08a151420d3ed193d9d895a36df7f6f8a9456b911ddc"
 
 [[package]]
 name = "kicad"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "board",
@@ -2072,9 +2076,10 @@ dependencies = [
 
 [[package]]
 name = "kit"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
+ "corekit",
  "serde_json",
 ]
 
@@ -2124,7 +2129,7 @@ checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
 name = "library"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "host",
@@ -2155,7 +2160,7 @@ checksum = "d4a5ff6bcca6c4867b1c4fd4ef63e4db7436ef363e0ad7531d1558856bae64f4"
 
 [[package]]
 name = "linked"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "analog_switch",
  "analog_video",
@@ -2209,7 +2214,7 @@ dependencies = [
 
 [[package]]
 name = "linux"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "libc",
 ]
@@ -2240,7 +2245,7 @@ checksum = "02b614978e47ce529faee66579f2b2fe19c94aa96d910a6a9a8043b2b02d8175"
 
 [[package]]
 name = "loader"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "bmp280",
  "board",
@@ -2268,9 +2273,10 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "machine"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
+ "circuit",
  "host",
  "kicad",
  "kit",
@@ -2279,11 +2285,12 @@ dependencies = [
  "loader",
  "parts",
  "serde_json",
+ "usb",
 ]
 
 [[package]]
 name = "max3421e"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -2293,7 +2300,7 @@ dependencies = [
 
 [[package]]
 name = "mcp23xxx"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -2357,7 +2364,7 @@ dependencies = [
 
 [[package]]
 name = "msp"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kicad",
@@ -2811,7 +2818,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "online"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "circuit",
@@ -2877,7 +2884,7 @@ dependencies = [
 
 [[package]]
 name = "otg"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "usb",
@@ -2914,7 +2921,7 @@ dependencies = [
 
 [[package]]
 name = "parts"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "audio",
  "board",
@@ -3004,8 +3011,9 @@ dependencies = [
 
 [[package]]
 name = "physics"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
+ "host",
  "kicad",
  "serde",
 ]
@@ -3157,7 +3165,7 @@ checksum = "3d595e54a326bc53c1c197b32d295e14b169e3cfeaa8dc82b529f947fba6bcf5"
 
 [[package]]
 name = "project"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "host",
  "kicad",
@@ -3175,7 +3183,7 @@ checksum = "26c301690eb006f320690710c034b16ae9951e083276b5c0adc6dce26be3d1ae"
 
 [[package]]
 name = "qmc5883l"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3184,7 +3192,7 @@ dependencies = [
 
 [[package]]
 name = "qmc6309"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3312,7 +3320,7 @@ checksum = "19b30a45b0cd0bcca8037f3d0dc3421eaf95327a17cad11964fb8179b4fc4832"
 
 [[package]]
 name = "review"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "anyhow",
  "board",
@@ -3352,16 +3360,17 @@ dependencies = [
 
 [[package]]
 name = "riscv"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "corekit",
 ]
 
 [[package]]
 name = "rp2040"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
+ "corekit",
  "cortexm",
  "kit",
  "otg",
@@ -3370,7 +3379,7 @@ dependencies = [
 
 [[package]]
 name = "rs485"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3445,7 +3454,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "sd_card"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3455,7 +3464,7 @@ dependencies = [
 
 [[package]]
 name = "sdram"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3545,7 +3554,7 @@ dependencies = [
 
 [[package]]
 name = "sgp4x"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3572,7 +3581,7 @@ checksum = "f8fadd59c855ef2080decdef8ff161eb6661b86933c9d82e5ba29dc602a55aba"
 
 [[package]]
 name = "sht4x"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3725,7 +3734,7 @@ dependencies = [
 
 [[package]]
 name = "spi_nand"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3744,7 +3753,7 @@ dependencies = [
 
 [[package]]
 name = "ssd1306"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3754,7 +3763,7 @@ dependencies = [
 
 [[package]]
 name = "st25dvxxkc"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3776,7 +3785,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 
 [[package]]
 name = "stepper_driver"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3787,7 +3796,7 @@ dependencies = [
 
 [[package]]
 name = "stepper_motor"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3797,9 +3806,10 @@ dependencies = [
 
 [[package]]
 name = "stm32"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
+ "corekit",
  "cortexm",
  "kicad",
  "library",
@@ -3845,7 +3855,7 @@ dependencies = [
 
 [[package]]
 name = "tcs34xx"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3877,7 +3887,7 @@ dependencies = [
 
 [[package]]
 name = "testbench"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "library",
@@ -3889,7 +3899,7 @@ dependencies = [
 
 [[package]]
 name = "tft"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -3963,7 +3973,7 @@ dependencies = [
 
 [[package]]
 name = "tmp117"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -4179,7 +4189,7 @@ dependencies = [
 
 [[package]]
 name = "usb"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "library",
@@ -4191,7 +4201,7 @@ dependencies = [
 
 [[package]]
 name = "usb_bridges"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -4200,7 +4210,7 @@ dependencies = [
 
 [[package]]
 name = "usb_devices"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -4272,7 +4282,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vga_monitor"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -4282,7 +4292,7 @@ dependencies = [
 
 [[package]]
 name = "w25q128"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -5027,7 +5037,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "ws2812"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "board",
  "kit",
@@ -5100,7 +5110,7 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 
 [[package]]
 name = "xtensa"
-version = "0.2.1"
+version = "0.2.2"
 dependencies = [
  "corekit",
 ]

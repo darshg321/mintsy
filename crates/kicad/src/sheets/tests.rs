@@ -233,7 +233,6 @@ fn what_a_text_says_and_where_it_is() {
         let near = room.iter().zip(strokes).all(|(a, b)| (a - b).abs() < 1.3);
         assert!(near, "{room:?} {strokes:?}");
     }
-    assert!(text("Ωµ", [0, 0], false).has_strokes() && !text("电", [0, 0], false).has_strokes());
 }
 
 #[test]

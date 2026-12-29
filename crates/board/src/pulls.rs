@@ -36,7 +36,7 @@ impl Core {
     fn pull_on(&self, line: PinId) -> Pull {
         let signal = self.paths.signal_of(self.net(line));
         let mut pull = Pull::default();
-        for net in (0..self.nets.len() as u32).filter(|net| self.paths.signal_of(*net) == signal) {
+        for net in self.paths.signal_nets.of(signal).iter().copied() {
             for pin in self.solver.net_pins.of(net) {
                 let drive = self.solver.drives[*pin as usize];
                 let info = self.info(PinId(*pin));

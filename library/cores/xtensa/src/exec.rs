@@ -6,45 +6,11 @@
 use crate::access::Fault;
 use crate::cpu::{Cpu, NO_LOOP, PS_CALLINC_SHIFT, PS_EXCM, PS_WOE, cause};
 use crate::op::{B4CONST, B4CONSTU, Kind};
-use crate::runs::{Detail, Run, Runs, need};
+use crate::runs::{Runs, find, need, split};
 use crate::system::Outcome;
 use crate::{Bus, Cycles, Memory, Width, timing};
 use corekit::Arrival;
-
-/// Why the hot loop ended.
-#[derive(Debug)]
-pub(crate) enum Flow {
-    /// `Cpu::limit` was reached.
-    Limit,
-    /// There is no code at `Cpu::pc`.
-    Fetch,
-    Breakpoint,
-    Lockup(String),
-}
-
-/// What to do with a run that cannot simply be executed to its end.
-enum Careful {
-    /// Execute this many operations.
-    Cut(usize),
-    /// An exception instead: go here.
-    Jump(u32),
-    Breakpoint,
-}
-
-/// Where a run ends if no branch leaves it.
-#[derive(Clone, Copy)]
-struct End {
-    next: u32,
-    cycles: i64,
-    count: u64,
-}
-
-impl End {
-    fn at(runs: &Runs, run: Run, pc: u32, count: usize) -> Self {
-        let before = runs.before(run, count);
-        Self { next: pc.wrapping_add(before.offset.into()), cycles: before.cycles.into(), count: count as u64 }
-    }
-}
+use corekit::runs::{Careful, Detail, Flow, Run};
 
 impl Cpu {
     /// Run until `limit`, or until something needs the outer loop.
@@ -63,24 +29,19 @@ impl Cpu {
                 if !self.may_fetch(pc) {
                     break Flow::Fetch;
                 }
-                match runs.find(mem, pc) {
+                match find(runs, mem, pc) {
                     Some(found) => run = found,
                     None => break Flow::Fetch,
                 }
             }
             let window = self.window;
-            let start = run.start as usize;
-            let Some(mut ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
-            let length = u32::from(run.length);
-            let mut end = End { next: pc.wrapping_add(length), cycles: run.cycles.into(), count: run.count.into() };
-            if run.needs & self.denied != 0 || end.cycles > left || self.loop_end.wrapping_sub(pc) < length {
+            if run.needs & self.denied != 0
+                || i64::from(run.cycles) > left
+                || self.loop_end.wrapping_sub(pc) < u32::from(run.length)
+            {
                 let now = self.target.wrapping_sub(left as u64);
                 match self.careful(mem, runs, run, pc, left, now) {
-                    Careful::Cut(at) => {
-                        let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
-                        ops = cut;
-                        end = End::at(runs, run, pc, at);
-                    }
+                    Careful::Cut(cut) => run = cut,
                     Careful::Jump(target) => {
                         pc = target;
                         left -= i64::from(timing::EXCEPTION);
@@ -90,11 +51,11 @@ impl Cpu {
                 }
             }
 
+            let start = run.start as usize;
+            let Some(ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let mut ops = ops.iter();
             // `op` stays a reference: only the fields that an instruction uses are loaded then
-            let mut total = ops.len();
-            while let Some((op, rest)) = ops.split_first() {
-                ops = rest;
-
+            while let Some(op) = ops.next() {
                 // Registers of the instruction.
                 macro_rules! a {
                     () => {
@@ -126,10 +87,17 @@ impl Cpu {
                         self.f[usize::from(op.c & 15)]
                     };
                 }
+                macro_rules! move_if {
+                    ($condition:expr, $to:expr, $from:expr) => {
+                        if $condition {
+                            $to = $from;
+                        }
+                    };
+                }
                 // Number of instructions up to and including this one.
                 macro_rules! index {
                     () => {
-                        total - ops.len()
+                        usize::from(run.count) - ops.len()
                     };
                 }
                 // Position and time of this instruction.
@@ -148,8 +116,8 @@ impl Cpu {
                 macro_rules! jump {
                     ($target:expr) => {{
                         pc = $target;
-                        left -= end.cycles;
-                        count += end.count;
+                        left -= i64::from(run.cycles);
+                        count += u64::from(run.count);
                         continue 'runs;
                     }};
                 }
@@ -199,12 +167,10 @@ impl Cpu {
                         if self.bus_used {
                             self.after_bus(mem, bus, runs);
                             left = self.aim(self.target.wrapping_sub(left as u64));
-                            if end.cycles > left {
+                            if i64::from(run.cycles) > left {
                                 let index = index!();
-                                let at = Self::last_before(runs, run, index, total, left);
-                                ops = ops.get(..at - index).unwrap_or(ops);
-                                total = at;
-                                end = End::at(runs, run, pc, at);
+                                run = runs.cut(run, runs.last_before(run, index, left));
+                                ops = ops.as_slice().get(..usize::from(run.count) - index).unwrap_or_default().iter();
                             }
                         }
                     };
@@ -221,7 +187,8 @@ impl Cpu {
                                         let at = (pc, index!());
                                         if self.poll.hit(at) {
                                             let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
-                                            if let Some((cycles, instructions)) = self.poll(mem, bus, arrival, left - end.cycles)
+                                            if let Some((cycles, instructions)) =
+                                                self.poll(mem, bus, arrival, left - i64::from(run.cycles))
                                             {
                                                 left -= cycles;
                                                 count += instructions;
@@ -262,7 +229,7 @@ impl Cpu {
                         let target: u32 = $target;
                         // the top bits say how far RETW has to turn the window back
                         self.ar[(window + 4 * $size) % 64] =
-                            if $size == 0 { end.next } else { $size << 30 | end.next & 0x3FFF_FFFF };
+                            if $size == 0 { run.next() } else { $size << 30 | run.next() & 0x3FFF_FFFF };
                         if $size != 0 {
                             self.set_callinc($size);
                         }
@@ -286,36 +253,12 @@ impl Cpu {
                     Kind::Xor => a!() = b!() ^ c!(),
                     Kind::Neg => a!() = b!().wrapping_neg(),
                     Kind::Abs => a!() = (b!() as i32).unsigned_abs(),
-                    Kind::Moveqz => {
-                        if c!() == 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movnez => {
-                        if c!() != 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movltz => {
-                        if (c!() as i32) < 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movgez => {
-                        if c!() as i32 >= 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movf => {
-                        if self.br >> (op.c & 15) & 1 == 0 {
-                            a!() = b!();
-                        }
-                    }
-                    Kind::Movt => {
-                        if self.br >> (op.c & 15) & 1 != 0 {
-                            a!() = b!();
-                        }
-                    }
+                    Kind::Moveqz => move_if!(c!() == 0, a!(), b!()),
+                    Kind::Movnez => move_if!(c!() != 0, a!(), b!()),
+                    Kind::Movltz => move_if!((c!() as i32) < 0, a!(), b!()),
+                    Kind::Movgez => move_if!(c!() as i32 >= 0, a!(), b!()),
+                    Kind::Movf => move_if!(self.br >> (op.c & 15) & 1 == 0, a!(), b!()),
+                    Kind::Movt => move_if!(self.br >> (op.c & 15) & 1 != 0, a!(), b!()),
                     Kind::Min => a!() = (b!() as i32).min(c!() as i32) as u32,
                     Kind::Max => a!() = (b!() as i32).max(c!() as i32) as u32,
                     Kind::Minu => a!() = b!().min(c!()),
@@ -480,7 +423,7 @@ impl Cpu {
                     Kind::Loop | Kind::Loopnez | Kind::Loopgtz => {
                         let times = b!();
                         self.lcount = times.wrapping_sub(1);
-                        self.lbeg = end.next;
+                        self.lbeg = run.next();
                         self.lend = pc.wrapping_add(op.imm);
                         self.loop_end = if self.lcount == 0 || self.ps & PS_EXCM != 0 { NO_LOOP } else { self.lend };
                         let skip = match op.kind {
@@ -505,7 +448,7 @@ impl Cpu {
                         let now = now!();
                         self.write_user(bus, op.imm as u8, a!(), now);
                     }
-                    Kind::Wsr | Kind::Xsr if !ops.is_empty() => {
+                    Kind::Wsr | Kind::Xsr if ops.len() != 0 => {
                         // one of those that change nothing but themselves; `runs` puts the others at the end
                         let now = now!();
                         let (new, old) = (a!(), self.read_special(op.imm as u8, now));
@@ -548,36 +491,12 @@ impl Cpu {
                     Kind::NegS => fa!() = fb!() ^ 0x8000_0000,
                     Kind::Rfr => a!() = fb!(),
                     Kind::Wfr => fa!() = b!(),
-                    Kind::MoveqzS => {
-                        if c!() == 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovnezS => {
-                        if c!() != 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovltzS => {
-                        if (c!() as i32) < 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovgezS => {
-                        if c!() as i32 >= 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovfS => {
-                        if self.br >> (op.c & 15) & 1 == 0 {
-                            fa!() = fb!();
-                        }
-                    }
-                    Kind::MovtS => {
-                        if self.br >> (op.c & 15) & 1 != 0 {
-                            fa!() = fb!();
-                        }
-                    }
+                    Kind::MoveqzS => move_if!(c!() == 0, fa!(), fb!()),
+                    Kind::MovnezS => move_if!(c!() != 0, fa!(), fb!()),
+                    Kind::MovltzS => move_if!((c!() as i32) < 0, fa!(), fb!()),
+                    Kind::MovgezS => move_if!(c!() as i32 >= 0, fa!(), fb!()),
+                    Kind::MovfS => move_if!(self.br >> (op.c & 15) & 1 == 0, fa!(), fb!()),
+                    Kind::MovtS => move_if!(self.br >> (op.c & 15) & 1 != 0, fa!(), fb!()),
                     Kind::AddS => fa!() = self.fp_add(fb!(), fc!()),
                     Kind::SubS => fa!() = self.fp_sub(fb!(), fc!()),
                     Kind::MulS => fa!() = self.fp_mul(fb!(), fc!()),
@@ -610,12 +529,35 @@ impl Cpu {
                         }
                     },
 
-                    // everything else is the last instruction of its run
-                    _ => {
+                    // These are the last instructions of their runs. All are named, so that the jump table needs no check of its bounds.
+                    Kind::Illegal
+                    | Kind::Wsr
+                    | Kind::Xsr
+                    | Kind::Rsil
+                    | Kind::Waiti
+                    | Kind::Rotw
+                    | Kind::Syscall
+                    | Kind::Simcall
+                    | Kind::Break
+                    | Kind::BreakN
+                    | Kind::Rfe
+                    | Kind::Rfde
+                    | Kind::Rfwo
+                    | Kind::Rfwu
+                    | Kind::Rfi
+                    | Kind::Rfdo
+                    | Kind::Rfdd
+                    | Kind::Wer
+                    | Kind::Witlb
+                    | Kind::Wdtlb
+                    | Kind::Iitlb
+                    | Kind::Idtlb
+                    | Kind::Lddr32p
+                    | Kind::Sddr32p => {
                         let begin = self.target.wrapping_sub(left as u64);
                         let here = here!();
                         let at = pc.wrapping_add(here.offset.into());
-                        let outcome = self.system(*op, at, begin + end.cycles as u64);
+                        let outcome = self.system(*op, at, begin + Cycles::from(run.cycles));
                         match outcome {
                             Outcome::Raise(cause) => raise!(cause, None),
                             Outcome::Next => left = self.aim(begin),
@@ -634,9 +576,9 @@ impl Cpu {
                 }
             }
 
-            left -= end.cycles;
-            count += end.count;
-            pc = end.next;
+            left -= i64::from(run.cycles);
+            count += u64::from(run.count);
+            pc = run.next();
             if pc == self.loop_end {
                 pc = self.lbeg;
                 self.lcount -= 1;
@@ -649,11 +591,6 @@ impl Cpu {
         self.cycles = self.target.wrapping_sub(left as u64);
         self.instructions += count;
         flow
-    }
-
-    /// How many operations of the run may be executed: the first `at least`, and then as long as time is left.
-    fn last_before(runs: &Runs, run: Run, at_least: usize, count: usize, left: i64) -> usize {
-        (at_least..count).find(|&index| i64::from(runs.before(run, index).cycles) >= left).unwrap_or(count)
     }
 
     /// Something about this run needs a closer look: it does not fit into the time left, a loop ends inside, or it uses
@@ -686,17 +623,19 @@ impl Cpu {
             return Careful::Jump(target);
         }
         if first != 0 {
-            return Careful::Cut(1);
+            return Careful::Cut(runs.cut(run, 1));
         }
-        let mut count = usize::from(run.count);
+        let mut run = run;
         let distance = self.loop_end.wrapping_sub(pc);
         if distance < u32::from(run.length)
-            && let Some(inside) = (1..count).find(|&index| u32::from(runs.before(run, index).offset) == distance)
+            && let Some(inside) = (1..usize::from(run.count)).find(|&index| u32::from(runs.before(run, index).offset) == distance)
         {
-            runs.split(mem, pc, self.loop_end);
-            count = inside;
+            split(runs, mem, pc, self.loop_end);
+            run = runs.cut(run, inside);
         }
-        let denied = (0..count).find(|&index| runs.before(run, index).needs & self.denied != 0).unwrap_or(count);
-        Careful::Cut(Self::last_before(runs, run, 1, denied, left))
+        if let Some(denied) = (0..usize::from(run.count)).find(|&index| runs.before(run, index).needs & self.denied != 0) {
+            run = runs.cut(run, denied);
+        }
+        Careful::Cut(runs.cut(run, runs.last_before(run, 1, left)))
     }
 }

@@ -3,11 +3,11 @@
 use crate::circuit::{Class, Role};
 use crate::numbers::Numbers;
 use kicad::layout::NetId;
-use physics::direct::{Direct, Network};
+use physics::direct::{Direct, Flow, Network};
 use physics::heat::Conductor;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::{Arc, PoisonError};
 
 /// Supply pins of one chip that are looked at.
 const MOST_PINS: usize = 6;
@@ -20,6 +20,8 @@ const EFFICIENCY: f64 = 0.85;
 const NOTHING: f64 = 1e-5;
 /// Nobody puts more regulators behind each other.
 const DEEP: usize = 6;
+/// Currents below this warm nothing on any board.
+pub const SMALL: f64 = 0.02;
 
 /// A current that nobody knows, and what the copper to it can carry.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -83,50 +85,60 @@ enum Takes {
     Unknown,
 }
 
-impl Numbers<'_> {
+/// What the copper of a net does with the currents there.
+#[derive(Default)]
+pub struct Along {
+    /// Amperes into the copper at pads, negative where a part takes them, and what is taken in all.
+    pub currents: Vec<(usize, f64)>,
+    pub total: f64,
+    /// `None` if nothing to speak of flows, or if it is not known where that comes from.
+    pub flow: Option<Flow>,
+    open: Vec<Open>,
+}
+
+impl Numbers<'_, '_> {
     /// What the parts on a supply take, with what flows on through regulators, coils and beads to other supplies.
-    pub fn demand(&self, net: NetId) -> Rc<Demand> {
+    pub fn demand(&self, net: NetId) -> Arc<Demand> {
         self.demand_within(net, &mut Vec::new()).0
     }
 
     /// `on_the_way`: supplies that this one feeds in the end. One that is fed by a supply that it feeds itself, through a switch or two diodes,
-    /// is left out there, and what was found on such a way is not kept. The second value says whether that has happened.
-    fn demand_within(&self, net: NetId, on_the_way: &mut Vec<NetId>) -> (Rc<Demand>, bool) {
-        if let Some(own) = self.demands.borrow().get(&net) {
-            return (own.clone(), false);
+    /// is left out there, and so is one that lies too deep. What was found on such a way is not kept. The second value says whether that has
+    /// happened.
+    fn demand_within(&self, net: NetId, on_the_way: &mut Vec<NetId>) -> (Arc<Demand>, bool) {
+        let known = || self.shared.demands.lock().unwrap_or_else(PoisonError::into_inner);
+        // one that was cut is the whole answer about itself, and too much as a part of another one
+        if let Some(own) = known().get(&net).filter(|(_, is_cut)| !is_cut || on_the_way.is_empty()) {
+            return own.clone();
         }
         let mut is_cut = false;
         on_the_way.push(net);
         let mut demand = self.chips(net);
-        if on_the_way.len() < DEEP {
-            for (fed, own) in
-                self.board.circuit.nets.iter().enumerate().filter(|(id, own)| *id != net && own.role == Role::Supply)
-            {
-                let Some(way) = self.fed_through(fed).filter(|way| way.net == net) else { continue };
-                if on_the_way.contains(&fed) {
-                    is_cut = true;
-                    continue;
-                }
-                let (behind, was_cut) = self.demand_within(fed, on_the_way);
-                is_cut |= was_cut;
-                let volts = own.volts.zip(self.board.circuit.nets[net].volts).map(|(out, from)| (out / from).abs());
-                let share = if way.converts { volts.unwrap_or(1.0) / EFFICIENCY } else { 1.0 };
-                let part = self.board.layout.pads[way.pads[0]].part;
-                demand.passing.extend(&way.pads);
-                // a part that feeds others takes little for itself: what flows is what they take
-                demand.unknown.retain(|own| *own != part);
-                // from one voltage to another the current follows only if both are known
-                let is_lost = way.converts && volts.is_none() && behind.amps() > 0.0;
-                if (behind.is_open() || is_lost) && !demand.through.contains(&part) && self.stated(part, net).is_none() {
-                    demand.through.push(part);
-                }
-                let amps = if is_lost { 0.0 } else { behind.amps() * share };
-                // what was measured there already has the part of it that the simulation knows
-                let there: f64 = demand.loads.iter().filter(|(pad, _)| way.pads.contains(pad)).map(|(_, amps)| amps).sum();
-                if amps > there {
-                    demand.loads.retain(|(pad, _)| !way.pads.contains(pad));
-                    demand.loads.extend(way.pads.iter().map(|pad| (*pad, amps / way.pads.len() as f64)));
-                }
+        for (fed, own) in self.board.circuit.nets.iter().enumerate().filter(|(id, own)| *id != net && own.role == Role::Supply) {
+            let Some(way) = self.fed_through(fed).filter(|way| way.net == net) else { continue };
+            if on_the_way.contains(&fed) || on_the_way.len() >= DEEP {
+                is_cut = true;
+                continue;
+            }
+            let (behind, was_cut) = self.demand_within(fed, on_the_way);
+            is_cut |= was_cut;
+            let volts = own.volts.zip(self.board.circuit.nets[net].volts).map(|(out, from)| (out / from).abs());
+            let share = if way.converts { volts.unwrap_or(1.0) / EFFICIENCY } else { 1.0 };
+            let part = self.board.layout.pads[way.pads[0]].part;
+            demand.passing.extend(&way.pads);
+            // a part that feeds others takes little for itself: what flows is what they take
+            demand.unknown.retain(|own| *own != part);
+            // from one voltage to another the current follows only if both are known
+            let is_lost = way.converts && volts.is_none() && behind.amps() > 0.0;
+            if (behind.is_open() || is_lost) && !demand.through.contains(&part) && self.stated(part, net).is_none() {
+                demand.through.push(part);
+            }
+            let amps = if is_lost { 0.0 } else { behind.amps() * share };
+            // what was measured there already has the part of it that the simulation knows
+            let there: f64 = demand.loads.iter().filter(|(pad, _)| way.pads.contains(pad)).map(|(_, amps)| amps).sum();
+            if amps > there {
+                demand.loads.retain(|(pad, _)| !way.pads.contains(pad));
+                demand.loads.extend(way.pads.iter().map(|pad| (*pad, amps / way.pads.len() as f64)));
             }
         }
         // somebody who says what flows over the whole supply has answered for all that are left
@@ -144,11 +156,11 @@ impl Numbers<'_> {
             demand.through.clear();
         }
         on_the_way.pop();
-        let demand = Rc::new(demand);
+        let found = (Arc::new(demand), is_cut);
         if !is_cut || on_the_way.is_empty() {
-            self.demands.borrow_mut().insert(net, demand.clone());
+            known().insert(net, found.clone());
         }
-        (demand, is_cut)
+        found
     }
 
     /// The currents that this review counted with, for whoever wants to check them.
@@ -311,7 +323,12 @@ impl Numbers<'_> {
     }
 
     /// Through which part another supply feeds this one.
-    pub(crate) fn fed_through(&self, net: NetId) -> Option<Fed> {
+    pub(crate) fn fed_through(&self, net: NetId) -> Option<&Fed> {
+        let find = || (0..self.board.circuit.nets.len()).map(|net| self.find_feed(net)).collect();
+        self.shared.feeds.get_or_init(find)[net].as_ref()
+    }
+
+    fn find_feed(&self, net: NetId) -> Option<Fed> {
         let layout = &self.board.layout;
         let source = self.source(net)?;
         let part = layout.pads[source].part;
@@ -354,47 +371,76 @@ impl Numbers<'_> {
         .filter(|fed| !fed.pads.is_empty())
     }
 
+    /// Every net but the grounds with what its copper does. Solving the copper is what takes time, so once for all who ask.
+    pub fn along(&self) -> impl Iterator<Item = (NetId, &Along)> {
+        let nets = self.board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role != Role::Ground).map(|(id, _)| id);
+        let nets: Vec<NetId> = nets.collect();
+        let all = self.shared.along.get_or_init(|| host::thread::each(&nets, |net| self.flow(*net)));
+        nets.into_iter().zip(all)
+    }
+
+    fn flow(&self, id: NetId) -> Along {
+        let net = &self.board.circuit.nets[id];
+        let is_supply = net.role == Role::Supply;
+        // a supply as it is at full work, other lines as they were measured
+        let mut currents: Vec<(usize, f64)> = net.pads.iter().map(|pad| (*pad, -self.amps(*pad))).collect();
+        currents.retain(|(_, amps)| if is_supply { *amps < -1e-4 } else { amps.abs() > 1e-4 });
+        if is_supply {
+            let measured = currents.into_iter().map(|(pad, amps)| (pad, -amps)).collect();
+            currents = together(measured, &self.demand(id).loads).into_iter().map(|(pad, amps)| (pad, -amps)).collect();
+        }
+        let most = currents.iter().copied().max_by(|a, b| a.1.total_cmp(&b.1)).filter(|(_, amps)| *amps > 0.0);
+        let source = most.map(|(pad, _)| pad).or_else(|| self.source(id));
+        let total: f64 = currents.iter().map(|(_, amps)| (-amps).max(0.0)).sum();
+        let sinks = if is_supply { self.sinks(id) } else { Vec::new() };
+        let is_felt = total >= SMALL && source.is_some();
+        if !is_felt && sinks.is_empty() {
+            return Along::default();
+        }
+        let network = Network::new(self.copper, id);
+        let direct = source.and_then(|source| network.from_pad(source));
+        let layout = &self.board.layout;
+        let open = sinks.into_iter().map(|(part, is_plug, pads)| {
+            let own = &layout.parts[part];
+            let (carries, until) = direct.as_ref().and_then(|direct| self.carries(direct, id, &pads)).unzip();
+            Open {
+                part: self.board.part_name(own),
+                value: own.value.clone(),
+                net: layout.nets[id].clone(),
+                is_plug,
+                passes_on: self.demand(id).through.contains(&part),
+                carries,
+                until: until.unwrap_or_default(),
+            }
+        });
+        let open = open.collect();
+        let direct = direct.as_ref().filter(|_| is_felt);
+        currents.retain(|(pad, _)| direct.is_some_and(|direct| direct.is_connected(*pad)));
+        Along { flow: direct.map(|direct| direct.flow(&currents)), currents, total, open }
+    }
+
+    /// The parts on a supply whose current nobody knows, whether each is a plug, and its pads there.
+    fn sinks(&self, id: NetId) -> Vec<(usize, bool, Vec<usize>)> {
+        let layout = &self.board.layout;
+        let demand = self.demand(id);
+        let chips = demand.unknown.iter().chain(&demand.through).map(|part| (*part, false, self.supply_pads(*part, id)));
+        // what is plugged in takes its current here too, unless it is where the current comes from
+        let mut plugs: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for pad in self.board.circuit.nets[id].pads.iter().filter(|pad| self.class(**pad) == Class::Connector) {
+            plugs.entry(layout.pads[*pad].part).or_default().push(*pad);
+        }
+        let from = self.source(id).map(|source| layout.pads[source].part);
+        plugs.retain(|part, pads| {
+            let is_known = self.board.stated.contains_key(&layout.parts[*part].reference)
+                || pads.iter().any(|pad| self.amps(*pad).abs() > 1e-3);
+            Some(*part) != from && !is_known && layout.parts[*part].is_fitted
+        });
+        chips.chain(plugs.into_iter().map(|(part, pads)| (part, true, pads))).collect()
+    }
+
     /// Everything on the board whose current nobody knows, those with the least copper first.
     pub fn open(&self) -> Vec<Open> {
-        let layout = &self.board.layout;
-        let mut found = Vec::new();
-        for (id, net) in self.board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
-            let demand = self.demand(id);
-            let source = self.source(id);
-            let mut sinks: Vec<(usize, bool, Vec<usize>)> =
-                demand.unknown.iter().chain(&demand.through).map(|part| (*part, false, self.supply_pads(*part, id))).collect();
-            // what is plugged in takes its current here too, unless it is where the current comes from
-            let mut plugs: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
-            for pad in net.pads.iter().filter(|pad| self.class(**pad) == Class::Connector) {
-                plugs.entry(layout.pads[*pad].part).or_default().push(*pad);
-            }
-            let from = source.map(|source| layout.pads[source].part);
-            plugs.retain(|part, pads| {
-                let is_known = self.board.stated.contains_key(&layout.parts[*part].reference)
-                    || pads.iter().any(|pad| self.amps(*pad).abs() > 1e-3);
-                Some(*part) != from && !is_known && layout.parts[*part].is_fitted
-            });
-            sinks.extend(plugs.into_iter().map(|(part, pads)| (part, true, pads)));
-            if sinks.is_empty() {
-                continue;
-            }
-            let network = Network::new(self.copper, id);
-            // solving the copper is what takes time, so once for all of them
-            let direct = source.and_then(|source| network.from_pad(source));
-            for (part, is_plug, pads) in sinks {
-                let own = &layout.parts[part];
-                let (carries, until) = direct.as_ref().and_then(|direct| self.carries(direct, id, &pads)).unzip();
-                found.push(Open {
-                    part: self.board.part_name(own),
-                    value: own.value.clone(),
-                    net: layout.nets[id].clone(),
-                    is_plug,
-                    passes_on: demand.through.contains(&part),
-                    carries,
-                    until: until.unwrap_or_default(),
-                });
-            }
-        }
+        let mut found: Vec<Open> = self.along().flat_map(|(_, own)| own.open.iter().cloned()).collect();
         found.sort_by(|a, b| {
             (a.is_plug, a.carries.unwrap_or(f64::MAX))
                 .partial_cmp(&(b.is_plug, b.carries.unwrap_or(f64::MAX)))
@@ -422,6 +468,23 @@ impl Numbers<'_> {
         }
         Some(if warm < drop { (warm, "it gets 20 °C warmer") } else { (drop, "it takes 2 % of the voltage") })
     }
+}
+
+/// What was measured, and on top of it what flows at full work. Both see the same current at different places, the coil of a converter and its
+/// chip for example, so the sum counts and not each pad.
+fn together(measured: BTreeMap<usize, f64>, asked: &[(usize, f64)]) -> BTreeMap<usize, f64> {
+    let there: f64 = measured.values().sum();
+    let more = asked.iter().map(|(_, amps)| amps).sum::<f64>() - there;
+    let over = |(pad, amps): &(usize, f64)| (*pad, (amps - measured.get(pad).copied().unwrap_or(0.0)).max(0.0));
+    let excess: Vec<(usize, f64)> = asked.iter().map(over).collect();
+    let all: f64 = excess.iter().map(|(_, amps)| amps).sum();
+    let mut loads = measured;
+    if more > 0.0 && all > 0.0 {
+        for (pad, amps) in excess {
+            *loads.entry(pad).or_insert(0.0) += amps * more / all;
+        }
+    }
+    loads
 }
 
 /// Whether the number or the description of a part that the library does not have says that it is of a kind that takes milliamperes: logic of

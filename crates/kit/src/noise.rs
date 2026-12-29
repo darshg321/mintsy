@@ -8,8 +8,7 @@ pub struct Noise {
 
 impl Noise {
     pub fn new(name: &str) -> Self {
-        let seed = name.bytes().fold(0xCBF2_9CE4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
-        Self { state: seed }
+        Self { state: crate::random::hash(name) }
     }
     fn uniform(&mut self) -> f64 {
         self.state = self.state.wrapping_add(0x9E37_79B9_7F4A_7C15);

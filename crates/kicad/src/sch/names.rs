@@ -4,7 +4,8 @@
 //! that sheet, or a wire of a bus. The name comes from the best driver among them all.
 use super::bus::Bus;
 use super::design::Design;
-use super::islands::{Driver, Island, Rank, Union, default_name};
+use super::islands::{Driver, Island, Rank, default_name};
+use crate::union::Union;
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap, HashSet};
 

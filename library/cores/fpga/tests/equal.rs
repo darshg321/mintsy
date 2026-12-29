@@ -224,6 +224,37 @@ fn random_counters(random: &mut Random) -> (Circuit, Vec<Signal>) {
         seen.extend(&bits);
         seen.push(is_last);
     }
+    // registers that take something in or keep what they have, with others on the way back to themselves
+    for _ in 0..random.below(4) {
+        let clock = inputs[random.below(8) / 7];
+        let chain: Vec<Signal> = (0..1 + random.below(5)).map(|_| circuit.new_signal()).collect();
+        let [data, takes] = [0; 2].map(|_| seen[random.below(seen.len())]);
+        let next = circuit.gate(&[chain[chain.len() - 1], data, takes], 0xCA);
+        let reset = if random.below(4) == 0 { pin(random) } else { LOW };
+        for (at, q) in chain.iter().enumerate() {
+            let (d, reset) = if at == 0 { (next, reset) } else { (chain[at - 1], LOW) };
+            let enable = if random.below(12) == 0 { pin(random) } else { HIGH };
+            circuit.ffs.push(Ff { d, q: *q, clock, enable, reset, set: random.below(2) == 0, ..Ff::default() });
+        }
+        seen.extend(&chain);
+    }
+    // a shift register that feeds itself, and sometimes a second set of registers that keeps its state and gives it back
+    if random.below(3) == 0 {
+        let width = 3 + random.below(12);
+        let [bits, kept] = [0; 2].map(|_| (0..width).map(|_| circuit.new_signal()).collect::<Vec<Signal>>());
+        let [shift, save, back] = [0; 3].map(|_| seen[random.below(seen.len())]);
+        let is_kept = random.below(3) > 0;
+        let moves = circuit.gate(&[shift, back], 0b1110);
+        let feedback = circuit.gate(&[bits[0], bits[1 + random.below(width - 1)], pin(random)], 0b1001_0110);
+        for at in 0..width {
+            let next = *bits.get(at + 1).unwrap_or(&feedback);
+            let d = if is_kept { circuit.gate(&[next, kept[at], back], 0b1100_1010) } else { next };
+            let own = Ff { clock: inputs[0], set: at == 0, starts_high: at % 3 == 0, reset: LOW, ..Ff::default() };
+            circuit.ffs.push(Ff { d, q: bits[at], enable: moves, ..own });
+            circuit.ffs.push(Ff { d: bits[at], q: kept[at], enable: save, ..own });
+        }
+        seen.extend(&bits);
+    }
     for _ in 0..random.below(20) {
         let picked: Vec<Signal> = (0..4).map(|_| seen[random.below(seen.len())]).collect();
         let out = circuit.gate(&picked, random.next() & 0xFFFF);

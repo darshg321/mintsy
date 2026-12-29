@@ -326,7 +326,7 @@ impl Usual {
 pub fn use_folders() {
     let config = current();
     let own = Some("library.folder").filter(|key| !config.is_usual(key));
-    loader::use_own_folder(own.map(|key| kicad::expand_home(&config.text(key))));
+    loader::use_own_folder(own.map(|key| crate::file::expand(&config.text(key))));
 }
 
 /// The command `config`.

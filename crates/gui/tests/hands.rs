@@ -101,13 +101,25 @@ fn run_and_pause() {
     let mut bench = Bench::new();
     bench.click_on("Pause");
     bench.wait("it to stand still", |app| !app.now.running);
+    // what is measured again and again is that of now, and not of the last time that it was asked while the board ran
+    let is_of_now = |app: &App| {
+        let time = app.supplied.reads.as_ref().and_then(|reads| reads["time"].as_f64());
+        time == Some((app.now.ns / 1000) as f64 / 1e6)
+    };
+    let soon = |start: Instant| assert!(start.elapsed() < Duration::from_secs(8), "it was asked by the clock on the wall");
+    let start = Instant::now();
+    bench.wait("what the supplies deliver", is_of_now);
+    soon(start);
     let at = bench.app().now.ns;
     bench.pass(200);
     assert_eq!(bench.app().now.ns, at);
     // with nothing to show there is nothing to draw
     assert!(!bench.harness.ctx.has_requested_repaint(), "{:?}", bench.harness.ctx.repaint_causes());
     bench.key(Modifiers::NONE, Key::F10);
+    let start = Instant::now();
     bench.wait("a millisecond to pass", |app| app.now.ns == at + 1_000_000);
+    bench.wait("what the supplies deliver after it", is_of_now);
+    soon(start);
     bench.key(Modifiers::NONE, Key::F5);
     bench.wait("it to run", |app| app.now.running && app.now.ns > at + 2_000_000);
 }
@@ -554,6 +566,26 @@ fn another_board_takes_the_place_of_the_first() {
     // what nobody sees does not go on running
     bench.wait("the first to end", |app| app.link.count() == 1);
     let _ = std::fs::remove_dir_all(more);
+}
+
+/// What was under the last click belongs to the board that has gone, and the next one may have fewer parts.
+#[test]
+fn a_click_at_the_same_place_is_a_first_one_on_another_board() {
+    let mut bench = Bench::new();
+    let board = bench.app().board.clone().unwrap();
+    let part = board.picture.find("D1").unwrap();
+    let at = bench.app().stage.on_screen(board.picture.parts[part].pads[0].at).unwrap();
+    bench.harness.event(Event::PointerMoved(at));
+    bench.harness.step();
+    bench.click(at);
+    assert!(bench.app().chosen.is_some());
+    let lamp = bench.folder.join("lamp.net");
+    std::fs::write(&lamp, LAMP).unwrap();
+    bench.app_mut().look(&lamp.to_string_lossy());
+    let count = |app: &App| app.board.as_ref().map(|board| board.picture.parts.len());
+    bench.wait("one with fewer parts", |app| count(app).is_some_and(|parts| parts <= part));
+    bench.click(at);
+    assert_ne!(bench.app().chosen, Some(Thing::part("D1")));
 }
 
 /// On a busy computer a picture can take so long that the new board and the answer to `load` are both there at the next one.

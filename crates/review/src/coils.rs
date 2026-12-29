@@ -11,6 +11,10 @@ const NFC: f64 = 13.56e6;
 const OFF: f64 = 0.05;
 
 pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
+    // looking for windings takes a while, and only such a chip makes something of them
+    if !numbers.board.fitted().any(|(_, part)| numbers.board.circuit.value(part, "coil_farads").is_some()) {
+        return;
+    }
     for winding in numbers.copper.windings() {
         let Some((chip, farads)) = tuned_by(numbers, [winding.nets.0, winding.nets.1]) else { continue };
         let coil = numbers.lines.coil(&winding, NFC);

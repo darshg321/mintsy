@@ -12,7 +12,7 @@ pub use parts::{CHIPS, chip, place};
 use std::fmt::Write;
 
 use crate::maker::{Case, Limit, Of, Standing};
-use crate::{Area, Board, Maker, Place, Remark, Verdict};
+use crate::{Area, Board, Maker, Place, Remark, Verdict, capital};
 
 pub fn look(board: &Board, maker: &Maker, out: &mut Vec<Remark>) {
     let mut check = Check { board, maker, out };
@@ -378,9 +378,4 @@ fn round(value: f64) -> f64 {
 fn with_unit(value: f64, unit: &str) -> String {
     let value = if value >= 100.0 { value.round() } else { round(value) };
     if unit.is_empty() { format!("{value}") } else { format!("{value} {unit}") }
-}
-
-fn capital(text: &str) -> String {
-    let mut letters = text.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
 }

@@ -1,5 +1,4 @@
 //! The caches between the cores and the external flash and PSRAM: EXTMEM registers and the MMU table (TRM 4.3.3).
-//! Owner: espsoc.
 //!
 //! No cache lines are modelled: what the MMU table maps is read and written directly, and the operations that move lines
 //! about are done at once. What remains visible is what goes wrong when the firmware touches external memory while the
@@ -152,18 +151,6 @@ impl Soc {
         }
     }
 
-    /// External memory behind an address of the cache windows, whether the cache is on or not: what DMA sees.
-    pub(crate) fn mapped(&self, mem: &Memory, address: u32) -> Option<(corekit::BlockId, usize)> {
-        let window = address & !(self.window() - 1);
-        if window != DATA_WINDOW && window != CODE_WINDOW {
-            return None;
-        }
-        let entry = self.cache.table[(address / PAGE) as usize % self.chip.pages];
-        let block = if entry & PSRAM != 0 { self.blocks.psram } else { self.blocks.flash };
-        let pages = mem.block(block).len() as u32 / PAGE;
-        (entry & INVALID == 0 && pages > 0).then(|| (block, (((entry & NUMBER) % pages) * PAGE + address % PAGE) as usize))
-    }
-
     fn cache_interrupts(&mut self) {
         let r = &self.cache.regs;
         let pending = |ena: usize, st: usize| r[ena / 4] & r[st / 4] != 0;
@@ -261,7 +248,7 @@ impl Soc {
         };
         let verb = if write { "writes to" } else { "reads" };
         let name = self.name.clone();
-        self.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+        self.fabric.report(Severity::Error, Kind::Program, &[&name, "cache"], || {
             format!("the firmware of {name} {verb} 0x{address:08X} on core {core}, {what}; it will crash")
         });
         self.cache_interrupts();
@@ -296,7 +283,6 @@ mod tests {
         soc.write_word(&mut mem, EXTMEM + 0x60, 0).unwrap();
         assert_eq!(mem.read_u32(0x3C05_0000), Ok(0x0403_0201));
         assert_eq!(mem.read_u32(0x4205_0000), Err(BusError));
-        assert_eq!(soc.mapped(&mem, 0x4205_0010), Some((soc.blocks.flash, 0x2_0010)));
         soc.write_word(&mut mem, TABLE + 4 * 5, INVALID).unwrap();
         assert_eq!(mem.read_u32(0x3C05_0000), Err(BusError));
     }

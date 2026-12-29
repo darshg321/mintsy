@@ -10,6 +10,8 @@ use crate::{Bus, Cycles, Memory, PAGE, Width};
 
 const PAGES: usize = 256;
 const OFFSET: u32 = PAGE - 1;
+/// No aligned address looks like this.
+pub(crate) const NO_PAGE: u32 = u32::MAX;
 
 /// Where the bytes of some pages are in `Memory::bytes`, by the low bits of their number.
 #[derive(Debug, Clone)]
@@ -17,8 +19,7 @@ pub(crate) struct Pages(Box<[(u32, u32); PAGES]>);
 
 impl Default for Pages {
     fn default() -> Self {
-        // no aligned address looks like this
-        Self(Box::new([(u32::MAX, 0); PAGES]))
+        Self(Box::new([(NO_PAGE, 0); PAGES]))
     }
 }
 
@@ -35,7 +36,7 @@ impl Pages {
     }
 
     pub fn clear(&mut self) {
-        self.0.fill((u32::MAX, 0));
+        self.0.fill((NO_PAGE, 0));
     }
 }
 
@@ -57,7 +58,29 @@ impl Cpu {
         (0..rest).step_by(2).take_while(allowed).count() as u32 * 2
     }
 
-    fn check(&self, address: u32, bytes: u32, store: bool) -> Result<(), Fault> {
+    /// What the core may do has changed.
+    pub(crate) fn forget_pages(&mut self) {
+        self.loads.clear();
+        self.stores.clear();
+        self.clear = [NO_PAGE; 2];
+    }
+
+    /// Whether nothing on the page of this address needs a second look: neither the protection nor the triggers.
+    fn page_is_clear(&self, address: u32, store: bool) -> bool {
+        let want = if store { Want::Write } else { Want::Read };
+        self.pmp.allows_page(address, want, self.data_as_machine()) && !self.triggers.near(address, store)
+    }
+
+    #[inline]
+    fn check(&mut self, address: u32, bytes: u32, store: bool) -> Result<(), Fault> {
+        // an address that is not aligned may reach into the next page
+        if address & (!OFFSET | (bytes - 1)) == self.clear[usize::from(store)] {
+            return Ok(());
+        }
+        self.look_closer(address, bytes, store)
+    }
+
+    fn look_closer(&mut self, address: u32, bytes: u32, store: bool) -> Result<(), Fault> {
         let (want, what, number) =
             if store { (Want::Write, Access::Store, cause::STORE) } else { (Want::Read, Access::Load, cause::LOAD) };
         if self.triggers.matches(address, bytes, what, self.machine) {
@@ -66,10 +89,12 @@ impl Cpu {
         if !self.pmp.allows(address, bytes, want, self.data_as_machine()) {
             return Err(Fault { cause: number, value: address });
         }
+        if self.page_is_clear(address, store) {
+            self.clear[usize::from(store)] = address & !OFFSET;
+        }
         Ok(())
     }
 
-    #[cold]
     #[inline(never)]
     pub(crate) fn load_slow<B: Bus>(
         &mut self,
@@ -102,18 +127,12 @@ impl Cpu {
         if access.words_only {
             return if width == Width::Word { mem.read_u32(address).map_err(failed) } else { Err(failed(crate::BusError)) };
         }
-        if self.pmp.allows_page(address, Want::Read, self.data_as_machine()) && !self.triggers.near(address, false) {
+        if self.page_is_clear(address, false) {
             self.loads.keep(address, at);
         }
-        let value = match width {
-            Width::Byte => mem.read_u8(address).map(u32::from),
-            Width::Half => mem.read_u16(address).map(u32::from),
-            Width::Word => mem.read_u32(address),
-        };
-        value.map_err(failed)
+        mem.load(address, width).map_err(failed)
     }
 
-    #[cold]
     #[inline(never)]
     pub(crate) fn store_slow<B: Bus>(
         &mut self,
@@ -149,18 +168,11 @@ impl Cpu {
         }
         if self.poll.active {
             self.poll.store(mem, address);
-        } else if !access.words_only
-            && self.pmp.allows_page(address, Want::Write, self.data_as_machine())
-            && !self.triggers.near(address, true)
-        {
+        } else if !access.words_only && self.page_is_clear(address, true) {
             self.stores.keep(address, at);
         }
         let before = mem.contents();
-        let done = match width {
-            Width::Byte => mem.write_u8(address, value as u8),
-            Width::Half => mem.write_u16(address, value as u16),
-            Width::Word => mem.write_u32(address, value),
-        };
+        let done = mem.store(address, width, value);
         // code has changed: this run may be the one
         self.bus_used |= mem.contents() != before;
         done.map_err(failed)

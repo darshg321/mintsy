@@ -7,6 +7,8 @@ use board::{Edge, Figures, Kind, Level, Model, Mount, Ns, Part, PartSpec, PinId,
 use kit::bus::I2C;
 use kit::bus::shell::{self, Device, Io};
 use kit::bus::unknown;
+use kit::bus::warn::warn_about;
+use kit::random::contents;
 use serde_json::{Value, json};
 
 const COLUMNS: usize = 128;
@@ -134,15 +136,9 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let figures = Figures::new(&spec.params);
     let height = if figures.number("height") == 32.0 { 32 } else { 64 };
     let color = <[f64; 3]>::try_from(figures.list("color")).unwrap_or([1.0; 3]);
-    // The memory comes up with random contents, which is what an uncleared display shows.
-    let mut state = spec.reference.bytes().fold(0x9E37_79B9_u32, |state, byte| state.rotate_left(5) ^ u32::from(byte)) | 1;
+    let mut random = contents(&spec.reference);
     let mut memory = [[0; COLUMNS]; PAGES];
-    for byte in memory.iter_mut().flatten() {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        *byte = (state >> 11) as u8;
-    }
+    memory.iter_mut().flatten().for_each(|byte| *byte = (random() >> 11) as u8);
     let device = Ssd1306 {
         height,
         panel_alternates: height == 64,
@@ -228,7 +224,7 @@ impl Ssd1306 {
             }
             0x26 | 0x27 | 0x29 | 0x2A => {
                 if set.scroll.on {
-                    io.warn(Kind::Signal, |name| {
+                    warn_about(io, Kind::Signal, "its scrolling", |name| {
                         format!("{name}: scrolling is set up while it runs, which its datasheet forbids")
                     });
                 }
@@ -287,7 +283,7 @@ impl Ssd1306 {
     fn data_byte(&mut self, io: &mut Io, value: u8) {
         let set = &mut self.settings;
         if set.scroll.on {
-            io.warn(Kind::Signal, |name| {
+            warn_about(io, Kind::Signal, "its memory", |name| {
                 format!("{name}: its memory is written while it scrolls, which the datasheet forbids (10.2.4)")
             });
         }

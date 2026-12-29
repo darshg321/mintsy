@@ -2,13 +2,13 @@
 use super::{Tool, compared, feed};
 use crate::app::App;
 use crate::glance::count;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::live::{Board, Lack, Now, Problem, Weight};
 use crate::stage::Thing;
 use crate::theme;
-use crate::widgets::{dim, link, net_link, part_link};
+use crate::widgets::{dim, entry, link, net_link, part_link};
 use eframe::egui;
-use egui::{Rect, Sense, Ui, vec2};
+use egui::{Sense, Ui};
 
 /// What somebody did with a problem.
 #[derive(Debug, Clone, PartialEq)]
@@ -59,7 +59,9 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     for problem in &serious {
         reply = one(ui, board, now, problem, None, app.problem.as_ref().is_some_and(|last| problem.is_still(last))).or(reply);
     }
-    let is_note = |problem: &&Problem| problem.weight == Weight::Note && problem.until.is_none() && problem.cause.is_none();
+    let is_note = |problem: &&Problem| {
+        problem.weight == Weight::Note && problem.until.is_none() && problem.cause.is_none() && !problem.ignored
+    };
     let (limits, notes): (Vec<&Problem>, Vec<&Problem>) = now.problems.iter().filter(is_note).partition(|note| note.is_limit());
     if !limits.is_empty() {
         egui::CollapsingHeader::new(format!("{} of BoardSim", count(limits.len(), "limit"))).id_salt("limits").show(ui, |ui| {
@@ -150,82 +152,70 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
     let c = theme::of(ui);
     let mut to = None;
     let mut reply = None;
-    let start = ui.cursor().min;
-    let back = ui.painter().add(egui::Shape::Noop);
-    ui.horizontal_top(|ui| {
-        let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-        let (icon, colour) = match problem.weight {
-            Weight::Error => (Icon::Error, c.error),
-            Weight::Warning => (Icon::Warning, c.warning),
-            Weight::Note if problem.is_limit() => (Icon::Limit, c.dim),
-            Weight::Note => (Icon::Good, c.dim),
-        };
-        icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            let text = egui::RichText::new(&problem.message).color(if problem.ignored { c.dim } else { c.ink });
-            let message = ui.add(egui::Label::new(text).wrap().sense(Sense::click()));
-            if message.clicked()
-                && let Some(thing) = place_of(problem)
-            {
-                to = Some(thing);
+    let icon = match problem.weight {
+        Weight::Error => (Icon::Error, c.error),
+        Weight::Warning => (Icon::Warning, c.warning),
+        Weight::Note if problem.is_limit() => (Icon::Limit, c.dim),
+        Weight::Note => (Icon::Good, c.dim),
+    };
+    entry(ui, icon, is_here, |ui| {
+        let text = egui::RichText::new(&problem.message).color(if problem.ignored { c.dim } else { c.ink });
+        let message = ui.add(egui::Label::new(text).wrap().sense(Sense::click()));
+        if message.clicked()
+            && let Some(thing) = place_of(problem)
+        {
+            to = Some(thing);
+        }
+        message.context_menu(|ui| {
+            if ui.button(if problem.ignored { "Count it again" } else { "Ignore it for this project" }).clicked() {
+                reply = Some(Reply::Ignore(Box::new(problem.clone()), !problem.ignored));
             }
-            message.context_menu(|ui| {
-                if ui.button(if problem.ignored { "Count it again" } else { "Ignore it for this project" }).clicked() {
-                    reply = Some(Reply::Ignore(Box::new(problem.clone()), !problem.ignored));
-                }
-                if ui.button("Copy it").clicked() {
-                    reply = Some(Reply::Copy(problem.message.clone()));
-                }
-            });
-            for (what, shows) in &problem.evidence {
-                let text = dim(ui, format!("{what}: {shows}"));
-                ui.add(egui::Label::new(text).wrap());
-            }
-            for course in &problem.courses {
-                let title = format!("Voltage at {}", course.at);
-                egui::CollapsingHeader::new(&title).id_salt((&problem.message, &course.at)).default_open(own.is_some()).show(
-                    ui,
-                    |ui| {
-                        crate::plot::course(ui, course.step_ns, &course.volts, &title);
-                    },
-                );
-            }
-            if feed::is_unfed(problem) && link(ui, "Give it power").clicked() {
-                reply = Some(Reply::Open(Tool::Power));
-            }
-            let parts: Vec<&String> = problem.parts.iter().filter(|part| Some(part.as_str()) != own).collect();
-            let nets: Vec<&String> =
-                problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()).collect();
-            if !parts.is_empty() || !nets.is_empty() {
-                ui.horizontal_wrapped(|ui| {
-                    for part in parts {
-                        to = part_link(ui, part).or(to.take());
-                    }
-                    for net in nets {
-                        to = net_link(ui, board, Some(net)).or(to.take());
-                    }
-                });
-            }
-            let index = now.problems.iter().position(|other| std::ptr::eq(other, problem));
-            let after: Vec<&Problem> =
-                now.problems.iter().filter(|other| other.cause.is_some() && other.cause == index).collect();
-            if own.is_none() && !after.is_empty() {
-                egui::CollapsingHeader::new(format!("{} more because of this", after.len())).id_salt(&problem.message).show(
-                    ui,
-                    |ui| {
-                        for problem in after {
-                            reply = one(ui, board, now, problem, None, false).or(reply.take());
-                        }
-                    },
-                );
+            if ui.button("Copy it").clicked() {
+                reply = Some(Reply::Copy(problem.message.clone()));
             }
         });
+        for (what, shows) in &problem.evidence {
+            let text = dim(ui, format!("{what}: {shows}"));
+            ui.add(egui::Label::new(text).wrap());
+        }
+        for course in &problem.courses {
+            let title = format!("Voltage at {}", course.at);
+            egui::CollapsingHeader::new(&title).id_salt((&problem.message, &course.at)).default_open(own.is_some()).show(
+                ui,
+                |ui| {
+                    crate::plot::course(ui, course.step_ns, &course.volts, &title);
+                },
+            );
+        }
+        if feed::is_unfed(problem) && link(ui, "Give it power").clicked() {
+            reply = Some(Reply::Open(Tool::Power));
+        }
+        let parts: Vec<&String> = problem.parts.iter().filter(|part| Some(part.as_str()) != own).collect();
+        let nets: Vec<&String> =
+            problem.nets.iter().filter(|net| Some(net.as_str()) != own && board.net(net).is_some()).collect();
+        if !parts.is_empty() || !nets.is_empty() {
+            ui.horizontal_wrapped(|ui| {
+                for part in parts {
+                    to = part_link(ui, part).or(to.take());
+                }
+                for net in nets {
+                    to = net_link(ui, board, Some(net)).or(to.take());
+                }
+            });
+        }
+        let index = now.problems.iter().position(|other| std::ptr::eq(other, problem));
+        let after: Vec<&Problem> = now.problems.iter().filter(|other| other.cause.is_some() && other.cause == index).collect();
+        if own.is_none() && !after.is_empty() {
+            egui::CollapsingHeader::new(format!("{} more because of this", after.len())).id_salt(&problem.message).show(
+                ui,
+                |ui| {
+                    for problem in after {
+                        reply = one(ui, board, now, problem, None, false).or(reply.take());
+                    }
+                },
+            );
+        }
     });
-    if is_here {
-        let field = Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().top())).expand2(vec2(4.0, 1.0));
-        ui.painter().set(back, egui::Shape::rect_filled(field, 4.0, c.hover));
-    }
     ui.add_space(4.0);
     reply.or(to.map(Reply::Go))
 }

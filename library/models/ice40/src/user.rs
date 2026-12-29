@@ -1,9 +1,10 @@
 //! The design at work: carries levels between pads and circuit, runs the clocks, and stands in for the special cells
 //! that are no logic.
-use crate::clockwork::Clockwork;
+use crate::clockwork::{self, Remark, Settings};
 use crate::design::Design;
 use crate::pins::{Pins, Pull};
 use board::{Clock, Fabric, Level, Ns};
+use fpga::clockwork::Clockwork;
 use fpga::edges::Beat;
 
 /// "Enabling the mixed signal control block takes 100 us to reach a stable reference current value" (FPGA-TN-02026,
@@ -36,6 +37,9 @@ struct Lamp {
 pub struct User {
     pub design: Design,
     pub clocks: Clockwork,
+    /// Of the PLLs, in the order of `Clockwork::attempts`, and what there is to tell about them.
+    plls: Vec<Settings>,
+    remarks: Vec<Remark>,
     meanings: Vec<Meaning>,
     /// The watched wires when last looked at.
     seen: Vec<u64>,
@@ -52,7 +56,10 @@ pub struct User {
 }
 
 impl User {
-    pub fn new(design: Design, clocks: Clockwork, pins: &Pins, warm_boot: bool) -> Self {
+    pub fn new(design: Design, oscillator_hz: [u64; 2], pins: &Pins, warm_boot: bool) -> Self {
+        let clocks = clockwork::of(&design, oscillator_hz);
+        let plls = design.plls().map(|port| Settings::new(&port.cell)).collect();
+        let remarks = clockwork::remarks(&design);
         let words = design.engine.watched_words().len();
         let mut meanings = vec![Meaning::Nothing; words * 64];
         for (index, pad) in design.pads.iter().enumerate().filter(|(_, p)| p.is_output) {
@@ -105,7 +112,7 @@ impl User {
         }
         // the other way round, so that the first look finds everything changed
         let seen = design.engine.watched_words().iter().map(|word| !word).collect();
-        Self { design, clocks, meanings, seen, place, pad_of, lamp, boot, wake: None, moved: Vec::new() }
+        Self { design, clocks, plls, remarks, meanings, seen, place, pad_of, lamp, boot, wake: None, moved: Vec::new() }
     }
 
     /// The pads come alive.
@@ -125,7 +132,7 @@ impl User {
             }
         }
         self.show(now, pins, board);
-        self.clocks.update(&mut self.design, now);
+        self.clocks.update(&mut self.design.engine, now);
         for (place, pad) in pins.pads.iter().enumerate() {
             self.hear(place, pad.level);
             self.clock(now, place, board.clock(pad.pin), pad.level);
@@ -155,8 +162,8 @@ impl User {
         let input = self.design.pads[pad as usize].input;
         let beat = clock.map(Beat::of);
         if self.clocks.beat(input) != beat {
-            self.clocks.set_beat(&mut self.design, input, beat, now);
-            self.clocks.update(&mut self.design, now);
+            self.clocks.set_beat(&mut self.design.engine, input, beat, now);
+            self.clocks.update(&mut self.design.engine, now);
             self.hear(place, level);
         }
     }
@@ -164,7 +171,7 @@ impl User {
     /// Lets the clocks run until `until` or the first change that somebody outside sees. Returns that time.
     #[inline]
     pub fn run(&mut self, until: Ns) -> Ns {
-        self.clocks.run(&mut self.design, until)
+        self.clocks.run(&mut self.design.engine, until)
     }
 
     fn watched(&self, wire: Option<usize>) -> bool {
@@ -195,25 +202,28 @@ impl User {
                 }
             }
         }
-        while let Some(index) = self.moved.pop() {
-            let pad = &self.design.pads[index as usize];
-            let Some(place) = self.place[index as usize] else {
-                // without a pin the pad still hears itself
-                if self.design.engine.watched(pad.enable) {
-                    let (input, level) = (pad.input, self.design.engine.watched(pad.output));
-                    self.design.engine.set(input, level);
-                }
-                continue;
-            };
-            let pull = match (self.design.engine.watched(pad.enable), self.design.engine.watched(pad.output)) {
-                (false, _) => pad.pull_up.map_or(Pull::Open, Pull::Up),
-                (true, true) => Pull::High,
-                (true, false) => Pull::Low,
-            };
-            pins.set(board, place, pull);
-        }
+        // the bits of a colour or of an address move at the same moment
+        board.together(|board| {
+            while let Some(index) = self.moved.pop() {
+                let pad = &self.design.pads[index as usize];
+                let Some(place) = self.place[index as usize] else {
+                    // without a pin the pad still hears itself
+                    if self.design.engine.watched(pad.enable) {
+                        let (input, level) = (pad.input, self.design.engine.watched(pad.output));
+                        self.design.engine.set(input, level);
+                    }
+                    continue;
+                };
+                let pull = match (self.design.engine.watched(pad.enable), self.design.engine.watched(pad.output)) {
+                    (false, _) => pad.pull_up.map_or(Pull::Open, Pull::Up),
+                    (true, true) => Pull::High,
+                    (true, false) => Pull::Low,
+                };
+                pins.set(board, place, pull);
+            }
+        });
         if clocks {
-            self.clocks.update(&mut self.design, now);
+            self.clocks.update(&mut self.design.engine, now);
         }
         if lamp {
             self.light(now, pins, board);
@@ -247,6 +257,14 @@ impl User {
             self.wake = None;
             self.light(now, pins, board);
         }
+    }
+
+    /// What there is to tell about the clocks since the last time.
+    pub fn take_remarks(&mut self) -> Vec<Remark> {
+        let attempts = std::mem::take(&mut self.clocks.attempts);
+        let outside = attempts.into_iter().filter_map(|(index, hertz)| self.plls.get(index)?.judge(hertz));
+        self.remarks.extend(outside);
+        std::mem::take(&mut self.remarks)
     }
 
     /// Pads of the package that the design uses.

@@ -1,6 +1,6 @@
 //! `RTC_CNTL` (TRM chapter 10): what goes on while the rest of the chip sleeps or is reset. The 48-bit RTC timer, the RTC and
 //! the super watchdog, software resets, the stall of the cores, scratch registers, brown-out. Sleep itself is in
-//! `sleep.rs`. Owner: espsoc.
+//! `sleep.rs`.
 use crate::chips::{Chip, Values};
 use crate::clock::{RC_FAST_HZ, RC_SLOW_HZ, TICK_HZ, Ticks, ticks_of};
 use crate::counter::{Bite, Watchdog};
@@ -357,8 +357,8 @@ impl Soc {
         }
     }
 
-    /// Pads that keep their state whatever the peripherals want (`gpio_hold_en`, and what deep sleep needs).
-    fn held_pads(&self) -> u64 {
+    /// Freezes and lets go of pads as the registers say (`gpio_hold_en`, and what deep sleep needs).
+    pub(crate) fn rtc_hold(&mut self, mem: &mut Memory) {
         let (rtc_pads, (digital_pads, first)) = (self.chip.held_with_rtc, self.chip.held_digital);
         let r = &self.rtc;
         let mut held = u64::from(r.reg(reg::PAD_HOLD)) & rtc_pads;
@@ -370,7 +370,7 @@ impl Soc {
         if r.reg(reg::DIG_ISO) >> 14 & 3 == 2 {
             held |= digital_pads;
         }
-        held
+        self.gpio_hold(mem, held);
     }
 
     /// The supply of the chip, when it changes. The detector compares it with the threshold in the analog register
@@ -473,8 +473,7 @@ impl Soc {
                 // in DIG_ISO bits 9 and 10 are the state of the automatic hold and its clear bit
                 let kept = if offset == reg::DIG_ISO { value & !(3 << 9) } else { value };
                 self.rtc.set_reg(offset, kept);
-                let held = self.held_pads();
-                self.gpio_hold(mem, held);
+                self.rtc_hold(mem);
             }
             reg::USB_CONF => {
                 self.rtc.set_reg(offset, value);

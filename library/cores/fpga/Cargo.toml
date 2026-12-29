@@ -9,3 +9,4 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+serde_json.workspace = true

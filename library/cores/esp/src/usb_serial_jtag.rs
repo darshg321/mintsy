@@ -1,4 +1,4 @@
-//! USB serial/JTAG controller (TRM chapter 33): a serial port made of hardware, on the pads GPIO19 and GPIO20. Owner: espio.
+//! USB serial/JTAG controller (TRM chapter 33): a serial port made of hardware, on the pads GPIO19 and GPIO20.
 //!
 //! The computer at the other end of the cable sees a serial port as soon as D+ and D- reach it through the netlist. Used
 //! as a `SerialPort` it keeps the port open and takes whatever the firmware sends; used as a `UsbFunction` (`usb_device`)
@@ -128,6 +128,13 @@ impl UsbSerialJtag {
         }
     }
 
+    /// As `UsbOtg::pads`.
+    fn pads(&self) -> (bool, Option<f64>, bool) {
+        let pulls = self.conf0 & PHY_SEL == 0 && self.conf0 & (PAD_PULL_OVERRIDE | DP_PULLUP) != PAD_PULL_OVERRIDE;
+        let ohms = if self.conf0 & PULLUP_VALUE != 0 { 1.1e3 } else { 2.2e3 };
+        let is_swapped = self.conf0 & (EXCHG_PINS_OVERRIDE | EXCHG_PINS) == EXCHG_PINS_OVERRIDE | EXCHG_PINS;
+        (self.conf0 & USB_PAD_ENABLE != 0, pulls.then_some(ohms), is_swapped)
+    }
     fn frames(&self, now: Ticks) -> u64 {
         now.checked_sub(self.frames_from).map_or(0, |time| time / FRAME)
     }
@@ -152,9 +159,6 @@ impl UsbSerialJtag {
     /// the cause 0x15 (`RESET_REASON_CORE_USB_UART`) and leaves this controller running.
     pub fn take_reset(&mut self) -> Option<bool> {
         self.reset.take()
-    }
-    pub fn wants_reset(&self) -> bool {
-        self.reset.is_some()
     }
     /// The computer did something that the chip has not looked at yet: call `Soc::usb_poke`.
     pub fn is_waiting(&self) -> bool {
@@ -202,25 +206,10 @@ impl Soc {
 
     /// What the transceiver does to the two pads. Its pull-up tells the computer that there is a device.
     pub(crate) fn usb_pads(&mut self, mem: &mut Memory) {
-        let u = &self.usb;
-        if u.otg_has_phy {
-            let (is_on, pull_up, is_swapped) = self.otg.pads();
-            let plus = pull_up.map_or(Pad::Floats, |ohms| Pad::Drives(3.3, ohms));
-            let pads = if is_swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] };
-            self.gpio_usb(mem, is_on.then_some(pads));
-            self.usb_wires();
-            return;
-        }
-        if u.conf0 & USB_PAD_ENABLE == 0 {
-            self.gpio_usb(mem, None);
-        } else {
-            let ours = u.conf0 & PHY_SEL == 0;
-            let pull_up = ours && u.conf0 & (PAD_PULL_OVERRIDE | DP_PULLUP) != PAD_PULL_OVERRIDE;
-            let ohms = if u.conf0 & PULLUP_VALUE != 0 { 1.1e3 } else { 2.2e3 };
-            let plus = if pull_up { Pad::Drives(3.3, ohms) } else { Pad::Floats };
-            let swapped = u.conf0 & (EXCHG_PINS_OVERRIDE | EXCHG_PINS) == EXCHG_PINS_OVERRIDE | EXCHG_PINS;
-            self.gpio_usb(mem, Some(if swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] }));
-        }
+        let (is_on, pull_up, is_swapped) = if self.usb.otg_has_phy { self.otg.pads() } else { self.usb.pads() };
+        let plus = pull_up.map_or(Pad::Floats, |ohms| Pad::Drives(3.3, ohms));
+        let pads = if is_swapped { [plus, Pad::Floats] } else { [Pad::Floats, plus] };
+        self.gpio_usb(mem, is_on.then_some(pads));
         self.usb_wires();
     }
 
@@ -237,7 +226,7 @@ impl Soc {
             attached = live && reaches(plus, "DP") && reaches(minus, "DM");
             if live && reaches(plus, "DM") && reaches(minus, "DP") {
                 let name = self.name.clone();
-                self.fabric.report(Severity::Error, Kind::Silent, &[&name], || {
+                self.fabric.report(Severity::Error, Kind::Silent, &[&name, "USB"], || {
                     format!(
                         "the USB lines of {name} do not reach the same lines of the computer, which does not recognise the board"
                     )
@@ -282,7 +271,7 @@ impl Soc {
         self.usb_schedule();
     }
 
-    pub(crate) fn usb_event(&mut self, _mem: &mut Memory) {
+    pub(crate) fn usb_event(&mut self) {
         let u = &mut self.usb;
         if u.steady_at <= self.now {
             (u.steady_at, u.is_steady) = (NEVER, true);
@@ -336,7 +325,7 @@ impl Soc {
         self.now.checked_sub(self.usb.frames_from).map_or(0, |time| time % FRAME)
     }
 
-    pub(crate) fn usb_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn usb_read(&mut self, offset: u32) -> u32 {
         let u = &mut self.usb;
         match offset {
             0x00 => {

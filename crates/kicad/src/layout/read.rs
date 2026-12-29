@@ -6,13 +6,10 @@ use super::{
 use crate::drawing::{chained, chained_within, edges, is_hidden, text_strokes};
 use crate::geometry::{Point, Shape};
 use crate::netlist::{function_name, without_pad};
-use crate::pcb::{Place, Reader, outline, pad_shapes, placed, point, points, width};
+use crate::pcb::{Place, Reader, outline, pad_copper, placed, point, points, text_of, width};
 use crate::sexpr::Node;
 use anyhow::Result;
 use std::collections::HashMap;
-
-/// `KiCad` 6. Before it, filled areas were drawn with a round pen of the zone's smallest width.
-const SHARP_FILLS: u32 = 20_211_014;
 
 /// Ends of the board's edge that are this near to each other are meant to meet, although `KiCad` complains.
 const MISSES: f64 = 0.25;
@@ -39,7 +36,7 @@ pub fn board(root: Node) -> Result<Layout> {
         copper_pads: 0,
         padstacks: 0,
         layout: Layout {
-            version: number(Some(root), "version").unwrap_or(0.0) as u32,
+            version: reader.version,
             layers: copper_layers(root, &reader),
             thickness: number(root.child("general"), "thickness"),
             mask_margin: number(setup, "pad_to_mask_clearance").unwrap_or(0.0),
@@ -127,8 +124,7 @@ impl<'a> Reading<'a> {
     }
 
     fn net(&mut self, node: Node) -> Option<NetId> {
-        // KiCad 10 calls it "net", earlier versions repeat the name of a zone in "net_name"
-        let name = node.text("net_name").map_or_else(|| self.reader.net(node), str::to_owned);
+        let name = self.reader.net(node);
         self.net_id(&name)
     }
 
@@ -196,14 +192,11 @@ impl<'a> Reading<'a> {
 
     fn via(&mut self, node: Node) {
         let Some(at) = point(node, "at") else { return };
-        let last = self.reader.layers.len() - 1;
-        let layers = self.reader.layers_of(node);
-        let (from, to) =
-            if layers == 0 { (0, last) } else { (layers.trailing_zeros() as usize, 63 - layers.leading_zeros() as usize) };
+        let (from, to) = self.reader.span(node);
         let says = |word: &str| node.args().any(|own| own.is_keyword(word));
         let kind = if says("micro") {
             ViaKind::Micro
-        } else if says("blind") || says("buried") || (from, to) != (0, last) {
+        } else if says("blind") || says("buried") || (from, to) != (0, self.reader.layers.len() - 1) {
             ViaKind::Blind
         } else {
             ViaKind::Through
@@ -225,19 +218,8 @@ impl<'a> Reading<'a> {
     }
 
     fn zone(&mut self, node: Node) {
-        let min_width = size(node, "min_thickness", 0);
-        let is_sharp = self.layout.version >= SHARP_FILLS || node.flag("filled_areas_thickness") == Some(false);
-        let pen = if is_sharp { 0.0 } else { min_width / 2.0 };
-        let layers = self.reader.layers_of(node);
-        let mut filled = Vec::new();
-        for area in node.children("filled_polygon") {
-            // before KiCad 6 a zone had one layer, written on the zone itself
-            let own = if area.child("layer").is_some() { self.reader.layers_of(area) } else { layers };
-            let shape = Shape::polygon(points(area), pen);
-            if own != 0 && !shape.is_empty() {
-                filled.push((own.trailing_zeros() as usize, shape));
-            }
-        }
+        let areas = self.reader.areas(node).into_iter().filter(|(layers, shape)| *layers != 0 && !shape.is_empty());
+        let filled = areas.map(|(layers, shape)| (layers.trailing_zeros() as usize, shape)).collect();
         let keepout = node.child("keepout").map(|rules| {
             let forbids = |what: &str| rules.text(what) == Some("not_allowed");
             Keepout {
@@ -254,10 +236,10 @@ impl<'a> Reading<'a> {
         self.layout.zones.push(Zone {
             name: node.text("name").unwrap_or_default().to_owned(),
             net,
-            layers,
+            layers: self.reader.layers_of(node),
             priority: size(node, "priority", 0) as u32,
             clearance: number(connect, "clearance"),
-            min_width,
+            min_width: size(node, "min_thickness", 0),
             joint: joint(connect.and_then(|connect| connect.arg(0))),
             thermal_gap: number(fill, "thermal_gap"),
             thermal_bridge: number(fill, "thermal_bridge_width"),
@@ -270,17 +252,14 @@ impl<'a> Reading<'a> {
 
     fn footprint(&mut self, node: Node<'a>) {
         let place = Place::of(node);
-        let old_style = |kind: &str| node.children("fp_text").find(|text| text.arg(0) == Some(kind))?.arg(1);
-        let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
-        let value = property("Value").or_else(|| old_style("value")).filter(|value| *value != "~");
         let words: Vec<&str> = node.children("attr").flat_map(Node::args).filter_map(Node::as_atom).collect();
         let says = |word: &str| words.contains(&word);
         let (index, first_pad) = (self.layout.parts.len(), self.layout.pads.len());
         self.layout.parts.push(Part {
-            reference: property("Reference").or_else(|| old_style("reference")).unwrap_or_default().to_owned(),
-            value: value.unwrap_or_default().to_owned(),
+            reference: text_of(node, "Reference").unwrap_or_default().to_owned(),
+            value: text_of(node, "Value").filter(|value| *value != "~").unwrap_or_default().to_owned(),
             footprint: node.arg(0).unwrap_or_default().to_owned(),
-            description: property("Description").or(node.text("descr")).unwrap_or_default().to_owned(),
+            description: text_of(node, "Description").or(node.text("descr")).unwrap_or_default().to_owned(),
             back: node.text("layer") == Some("B.Cu"),
             at: place.at,
             degrees: place.degrees,
@@ -328,9 +307,7 @@ impl<'a> Reading<'a> {
     }
 
     fn pad(&mut self, node: Node, part_place: &Place, part_margin: Option<f64>, part_joint: Option<ZoneJoint>) {
-        let own = Place::of(node);
-        // a pad's angle is stored absolute, its position relative to the footprint
-        let place = Place { at: part_place.apply(own.at), degrees: own.degrees };
+        let place = part_place.of_pad(node);
         let kind = node.arg(1).unwrap_or_default();
         let drill = node.child("drill");
         let hole = drill.and_then(|drill| {
@@ -340,13 +317,7 @@ impl<'a> Reading<'a> {
             let high = if is_oval { drill.number(2).unwrap_or(wide) } else { wide };
             Some(Hole { at: place.at, size: [wide, high], degrees: place.degrees, plated: kind != "np_thru_hole" })
         });
-        let offset = drill.and_then(|drill| point(drill, "offset")).unwrap_or_default();
-        let mut shapes = pad_shapes(node);
-        for corner in shapes.iter_mut().flat_map(|(points, ..)| points) {
-            *corner = corner.offset(offset);
-        }
-        let shapes: Vec<Shape> =
-            shapes.into_iter().map(|outline| placed(outline, &place)).filter(|shape| !shape.is_empty()).collect();
+        let shapes = pad_copper(node, &place);
         self.padstacks += usize::from(node.child("padstack").is_some());
         // a hole without plating has copper only if the pad is wider than the hole
         let pad_size = [size(node, "size", 0), size(node, "size", 1)];

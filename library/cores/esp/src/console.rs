@@ -1,4 +1,4 @@
-//! What the firmware prints on UART0 and over USB, watched for the lines that say why it does not run. Owner: espsoc.
+//! What the firmware prints on UART0 and over USB, watched for the lines that say why it does not run.
 //!
 //! The peripherals pass on every byte they send (`Soc::print`), whether or not anything is wired to them. The texts are
 //! those of the boot ROM and of ESP-IDF (`esp_system/panic.c`, `bootloader_support`).
@@ -17,22 +17,22 @@ pub(crate) enum Outlet {
 const LINES: usize = 40;
 const LINE_MAX: usize = 400;
 
-/// Part of a line, kind of the finding, and what to tell in front of the line.
-const SIGNS: [(&str, Kind, &str); 14] = [
-    ("Guru Meditation Error", Kind::Program, "the firmware crashed"),
-    ("abort() was called", Kind::Program, "the firmware gave up"),
-    ("assert failed", Kind::Program, "the firmware found itself in an impossible state"),
-    ("ESP_ERROR_CHECK failed", Kind::Program, "a driver call of the firmware failed"),
-    ("A stack overflow in task", Kind::Program, "a task of the firmware ran out of stack"),
-    ("Task watchdog got triggered", Kind::Program, "a task of the firmware blocks the others"),
-    ("Interrupt wdt timeout", Kind::Program, "the firmware blocks its interrupts"),
-    ("Brownout detector was triggered", Kind::Power, "the supply voltage is too low"),
-    ("invalid header", Kind::Program, "there is no bootloader in flash at address 0"),
-    ("flash read err", Kind::Program, "the boot ROM cannot read the flash"),
-    ("No bootable app partitions", Kind::Program, "the partition table names no program"),
-    ("partition table", Kind::Program, "the partition table is unusable"),
-    ("PSRAM ID read error", Kind::Program, "the firmware expects PSRAM"),
-    ("PSRAM chip is not connected", Kind::Program, "the firmware expects another kind of PSRAM, or the module has none"),
+/// Part of a line, kind of the finding, what it is about (a crash prints several of these lines), and what to tell in front of the line.
+const SIGNS: [(&str, Kind, &str, &str); 14] = [
+    ("Guru Meditation Error", Kind::Program, "crash", "the firmware crashed"),
+    ("abort() was called", Kind::Program, "crash", "the firmware gave up"),
+    ("assert failed", Kind::Program, "crash", "the firmware found itself in an impossible state"),
+    ("ESP_ERROR_CHECK failed", Kind::Program, "crash", "a driver call of the firmware failed"),
+    ("A stack overflow in task", Kind::Program, "crash", "a task of the firmware ran out of stack"),
+    ("Task watchdog got triggered", Kind::Program, "watchdog", "a task of the firmware blocks the others"),
+    ("Interrupt wdt timeout", Kind::Program, "crash", "the firmware blocks its interrupts"),
+    ("Brownout detector was triggered", Kind::Power, "VDD", "the supply voltage is too low"),
+    ("invalid header", Kind::Program, "flash", "there is no bootloader in flash at address 0"),
+    ("flash read err", Kind::Program, "flash", "the boot ROM cannot read the flash"),
+    ("No bootable app partitions", Kind::Program, "flash", "the partition table names no program"),
+    ("partition table", Kind::Program, "flash", "the partition table is unusable"),
+    ("PSRAM ID read error", Kind::Program, "PSRAM", "the firmware expects PSRAM"),
+    ("PSRAM chip is not connected", Kind::Program, "PSRAM", "the firmware expects another kind of PSRAM, or the module has none"),
 ];
 
 #[derive(Debug)]
@@ -111,13 +111,13 @@ impl Soc {
         }
         self.console.lines.push_back(Line { text: line.to_owned(), outlet, times: 1, twice: 0 });
         // "E (123) boot: No bootable app ..." names an error; an information about the partition table does not
-        let Some((_, kind, what)) = SIGNS.iter().find(|(sign, ..)| line.contains(sign)) else { return };
+        let Some((_, kind, about, what)) = SIGNS.iter().find(|(sign, ..)| line.contains(sign)) else { return };
         if line.starts_with("I (") || line.contains("\u{1b}[0;32m") {
             return;
         }
         let name = self.name.clone();
         self.console.reason = Some(line.to_owned());
-        self.fabric.report(Severity::Error, *kind, &[&name], || format!("{name}: {what}. It printed: {line}"));
+        self.fabric.report(Severity::Error, *kind, &[&name, about], || format!("{name}: {what}. It printed: {line}"));
     }
 }
 
@@ -140,6 +140,22 @@ mod tests {
         assert_eq!(findings.len(), 1);
         assert_eq!(findings[0].kind, Kind::Program);
         assert!(findings[0].message.contains("Core  1 panic'ed (LoadProhibited)"));
+    }
+
+    /// A crash prints several of these lines and is one trouble; that the module has no PSRAM is another.
+    #[test]
+    fn a_crash_does_not_hide_what_else_goes_wrong() {
+        let (mut soc, _) = bench::bare();
+        let lines = [
+            "E (9) quad_psram: PSRAM ID read error: 0x00ffffff",
+            "ESP_ERROR_CHECK failed: esp_err_t 0x105",
+            "abort() was called",
+        ];
+        for line in lines {
+            soc.print_line(Outlet::Uart0, line);
+        }
+        let told: Vec<_> = soc.fabric.findings().iter().map(|finding| (finding.about.as_deref(), finding.count)).collect();
+        assert_eq!(told, [(Some("PSRAM"), 1), (Some("crash"), 2)]);
     }
 
     /// USB is ahead of UART0 by some lines, and a program may print the same line again.

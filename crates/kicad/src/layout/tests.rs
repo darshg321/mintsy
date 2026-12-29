@@ -191,7 +191,7 @@ fn rules_of_a_project() {
         "netclass_patterns": [{"netclass": "Fast", "pattern": "USB*"}], "netclass_assignments": {"CLK": ["Fast"]}}}"#;
     let rules = Rules::parse(project).unwrap();
     assert_eq!((rules.min_clearance, rules.min_ring, rules.min_track), (Some(0.1), Some(0.05), None));
-    assert_eq!(rules.default_class().unwrap().clearance, Some(0.2));
+    assert_eq!(rules.classes[1].clearance, Some(0.2));
     assert_eq!(rules.ignored, ["silk_overlap"]);
     let pair = |net: &str, class: &str| (net.to_owned(), class.to_owned());
     assert_eq!(rules.patterns, [pair("USB*", "Fast"), pair("CLK", "Fast")]);

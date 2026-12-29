@@ -23,6 +23,8 @@ pub(crate) struct Round {
     fed: [bool; 2],
     feeds: [bool; 2],
     rhythms: [Option<Rhythm>; 2],
+    /// At this moment the blocks were still in these rhythms.
+    kept: Cycles,
     private: Private,
     /// `Soc::moves`
     moves: u64,
@@ -62,8 +64,10 @@ impl Soc {
         let round = &mut self.rounds[core];
         (round.asked, round.rested, round.pads) = (false, rested, pads);
         round.feeds = round.fed;
-        for (block, rhythm) in round.rhythms.iter_mut().enumerate() {
-            *rhythm = round.feeds[block].then(|| self.pio[block].rhythm(now));
+        if round.kept != now {
+            for (block, rhythm) in round.rhythms.iter_mut().enumerate() {
+                *rhythm = round.feeds[block].then(|| self.pio[block].rhythm(now));
+            }
         }
         // field by field: a rhythm is large, and this happens every few cycles of a short loop
         (round.began, round.private, round.moves) = (now, private, self.moves);
@@ -86,6 +90,8 @@ impl Soc {
                 return 0;
             }
         }
+        self.rounds[self.core].kept = now;
+        let round = &self.rounds[self.core];
         let asked = round.asked;
         if asked && !(round.rested && self.ssi_rests() && round.pads == self.gpio.flash_ctrl()) {
             return 0;
@@ -105,6 +111,7 @@ impl Soc {
 
     /// See `Bus::pass`.
     pub(crate) fn round_repeats(&mut self, cycles: Cycles) {
+        self.rounds[self.core].kept += cycles;
         for block in 0..2 {
             if self.rounds[self.core].fed[block] {
                 self.pio[block].pass(cycles);

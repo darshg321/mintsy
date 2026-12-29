@@ -1,5 +1,6 @@
 //! What a motor moves along a line: a carriage on a belt or screw between two ends, with a switch at each.
 use board::{Branch, Ctx, PartSpec, PinId};
+use kit::contact;
 use serde_json::Value;
 use std::f64::consts::TAU;
 
@@ -73,11 +74,7 @@ impl Axis {
             if switch.pressed.replace(pressed) == Some(pressed) {
                 continue;
             }
-            match switch.contact {
-                Some(contact) if pressed != self.opens => ctx.close_branch(contact, CONTACT_OHMS, 0.0),
-                Some(contact) => ctx.open_branch(contact),
-                None => {}
-            }
+            contact::set(ctx, switch.contact, pressed != self.opens, CONTACT_OHMS, 0.0);
         }
     }
     pub fn pressed(&self) -> [bool; 2] {

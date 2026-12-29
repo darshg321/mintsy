@@ -1,7 +1,7 @@
 //! BMP280 driven like Betaflight's `barometer_bmp280.c`, with a line-by-line port of its compensation.
 #![allow(clippy::unwrap_used)]
 use serde_json::json;
-use testbench::{Bench, MS, US, part, resistor};
+use testbench::{Bench, MS, US, by_edges, part, resistor};
 
 const PINS: [(&str, &str); 7] =
     [("VDD", "+3V3"), ("VDDIO", "+3V3"), ("GND", "GND"), ("CSB", "+3V3"), ("SCK", "SCK"), ("SDI", "MOSI"), ("SDO", "GND")];
@@ -218,4 +218,22 @@ fn a_3v3_bus_on_1v8_io_is_reported() {
     assert!(b.found("limits"), "{:?}", b.fabric.findings());
     b.drive("SCK", 3.3);
     assert!(b.found("limits"));
+}
+
+/// Asked too early at first, and later locked to SPI.
+#[test]
+fn one_silence_does_not_hide_the_other() {
+    if by_edges() {
+        return; // with the select low it takes the edges for SPI and says nothing
+    }
+    let mut pins = PINS;
+    pins[3].1 = "CS";
+    let mut b = i2c_bench(&pins);
+    b.wait(1500 * US);
+    assert_eq!(b.i2c_read(0x76, 0xD0, 1), None);
+    b.wait(20 * MS);
+    b.drive("CS", 0.0);
+    assert_eq!(b.i2c_read(0x76, 0xD0, 1), None);
+    let about: Vec<_> = b.fabric.findings().iter().take(2).map(|finding| finding.brief()).collect();
+    assert_eq!(about, ["silent U2 start-up", "silent U2 CSB"]);
 }

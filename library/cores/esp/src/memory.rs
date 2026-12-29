@@ -1,4 +1,4 @@
-//! The memories of the chip and the addresses they appear at (TRM 4.3). Owner: espsoc.
+//! The memories of the chip and the addresses they appear at (TRM 4.3).
 //!
 //! Peripherals reach them with `mem.read` and `mem.write` and the sized versions, at the addresses the firmware gives them.
 use crate::chips::Chip;

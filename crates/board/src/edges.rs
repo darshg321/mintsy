@@ -59,6 +59,10 @@ impl SpiBits {
             slips: 0,
         }
     }
+    /// What was told once these had come to a number is told again.
+    pub fn tell_again(&mut self) {
+        (self.strays, self.slips) = (0, 0);
+    }
 }
 
 /// How far an I2C chip has got.
@@ -87,6 +91,11 @@ pub(crate) struct I2cBits {
     pub told: bool,
 }
 
+impl I2cBits {
+    pub fn tell_again(&mut self) {
+        (self.let_go, self.told) = (0, false);
+    }
+}
 impl Default for I2cBits {
     fn default() -> Self {
         Self { step: Step::Idle, count: 0, byte: 0, active: false, off: false, conditions: 0, clocks: 0, let_go: 0, told: false }
@@ -112,6 +121,7 @@ impl Fabric {
     }
     /// Its supply came or went: whatever was under way is over.
     pub(crate) fn reset_bits(&mut self, part: usize) {
+        self.i2c_active.retain(|(_, active)| *active as usize != part);
         for link in self.spi.iter_mut().filter(|link| link.part as usize == part) {
             (link.bits.count, link.bits.driven, link.bits.strays, link.selected) = (0, 0, 0, false);
         }
@@ -463,10 +473,7 @@ impl Core {
     /// passes on levels and not bytes. `signals` are those of MOSI and MISO.
     pub fn behind_logic(&self, link: &SpiLink, [output, input]: [u32; 2]) -> bool {
         let own = PartId(link.part);
-        let hears = |signal: u32| {
-            let pins = self.paths.signal_pins.of(signal).iter();
-            pins.copied().any(|pin| self.pins[pin as usize].processor == NONE && self.pin_info[pin as usize].hears_bits())
-        };
+        let hears = |signal: u32| self.edge_pins_on.get(signal as usize).is_some_and(|[_, parts]| *parts > 0);
         let sent = !joined(output, link.input) && hears(output) && self.driver(link.input, own).is_some();
         sent || (input != NONE && !joined(input, link.output) && hears(link.output))
     }

@@ -119,6 +119,9 @@ pub struct Finding {
     /// Single pins, like "U2 pin 5 (SDI)", when it is about these and not about the whole part.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub pins: Vec<String>,
+    /// What tells it apart from others of its kind about the same parts and nets, like "clock" or an address. The sentence says it in words.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub about: Option<String>,
     /// One plain sentence for someone holding the board.
     pub message: String,
     pub evidence: Vec<Evidence>,
@@ -144,6 +147,7 @@ impl Finding {
             parts: list(parts),
             nets: list(nets),
             pins: Vec::new(),
+            about: None,
             message: sentence,
             evidence,
             first_ns: 0,
@@ -153,11 +157,14 @@ impl Finding {
             cause: None,
         }
     }
-    /// What is wrong where, in the fewest words: "conflict U1 U3 /SDA".
+    /// What is wrong where, in the fewest words: "conflict U1 U3 /SDA", "limits U2 clock".
     pub fn brief(&self) -> String {
-        let names = self.parts.iter().chain(&self.nets).map(String::as_str);
-        let what = crate::needs::is_about(self).then_some("capacitor");
-        std::iter::once(self.kind.name()).chain(names).chain(what).collect::<Vec<_>>().join(" ")
+        let names = self.parts.iter().chain(&self.nets).chain(&self.about).map(String::as_str);
+        std::iter::once(self.kind.name()).chain(names).collect::<Vec<_>>().join(" ")
+    }
+    /// It is about the same trouble, though perhaps told in other words, or at another pin of the part.
+    pub fn is_same(&self, other: &Self) -> bool {
+        (self.kind, &self.parts, &self.nets, &self.about) == (other.kind, &other.parts, &other.nets, &other.about)
     }
     /// The sentence and what was measured.
     pub fn text(&self) -> String {
@@ -178,17 +185,19 @@ impl Finding {
 }
 
 impl Core {
-    /// Sorts what a finding refers to: parts and nets by their names, a pin label ("U2 pin 13 (SCLK)") by its part.
+    /// Sorts what a finding refers to: parts and nets by their names, a pin label ("U2 pin 13 (SCLK)") by its part. Any other word is what
+    /// it is about.
     pub(crate) fn finding(&self, severity: Severity, kind: Kind, refs: &[&str], story: Story) -> Finding {
         let is_part = |name: &str| self.part_info.iter().any(|part| part.reference == name);
-        let (mut parts, mut nets): (Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new());
+        let (mut parts, mut nets, mut about): (Vec<&str>, Vec<&str>, Vec<&str>) = (Vec::new(), Vec::new(), Vec::new());
         for name in refs {
             let first = name.split(' ').next().unwrap_or(name);
             let (list, name) = match () {
                 () if is_part(name) => (&mut parts, *name),
                 () if self.nets.iter().any(|net| net.name == *name) => (&mut nets, *name),
                 () if is_part(first) => (&mut parts, first),
-                () => continue,
+                () if name.is_empty() => continue,
+                () => (&mut about, *name),
             };
             if !list.contains(&name) {
                 list.push(name);
@@ -196,6 +205,7 @@ impl Core {
         }
         let mut finding = Finding::new(severity, kind, &parts, &nets, story);
         let is_pin = |name: &&&str| name.split_once(" pin ").is_some_and(|(part, _)| is_part(part));
+        finding.about = (!about.is_empty()).then(|| about.join(" "));
         finding.pins = refs.iter().filter(is_pin).map(|name| (*name).to_owned()).collect();
         (finding.first_ns, finding.last_ns) = (self.now, self.now);
         finding

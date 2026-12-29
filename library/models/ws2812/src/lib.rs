@@ -4,6 +4,7 @@
 //! A part may be a whole strip: `count` LEDs that share supply and wire.
 use board::{Ctx, Kind, Level, Model, Ns, Part, PartSpec, PinId, Severity, Wave};
 use kit::electrical::{Consumer, rounded, wired};
+use kit::params::pair;
 use serde_json::{Value, json};
 use std::rc::Rc;
 
@@ -51,15 +52,10 @@ struct Pins {
 #[allow(clippy::unnecessary_wraps)] // what a module wants
 pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let number = |key: &str, fallback: f64| spec.param_f64(key, fallback);
-    let pair = |key: &str, fallback: [f64; 2]| {
-        let list = spec.params.get(key).and_then(Value::as_array);
-        let numbers: Option<Vec<f64>> = list.map(|list| list.iter().filter_map(Value::as_f64).collect());
-        numbers.and_then(|numbers| numbers.try_into().ok()).unwrap_or(fallback)
-    };
     let count = number("count", 1.0).clamp(1.0, 10_000.0) as usize;
-    let [short, long] = pair("high_ns", [400.0, 800.0]);
+    let [short, long] = pair(spec, "high_ns", [400.0, 800.0]);
     Some(Box::new(Ws2812 {
-        supply: pair("supply", [3.5, 5.3]),
+        supply: pair(spec, "supply", [3.5, 5.3]),
         one_ns: f64::midpoint(short, long) as Ns,
         least_ns: (short / 3.0) as Ns,
         reset_ns: (number("reset_us", 50.0) * 1e3) as Ns,

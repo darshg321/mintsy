@@ -1,6 +1,7 @@
 //! The pads of the die as pins on the board: which is which, what feeds them, and what each of them does right now.
 use crate::chipdb::{Device, Pio};
 use board::{Fabric, Level, PartId, PinId};
+use fpga::pins::Supplies;
 
 /// Output resistance. The data sheet promises 0.4 V at 8 mA (FPGA-DS-02008 table 4.13), which is 50 ohms; typical
 /// drivers do better.
@@ -63,8 +64,7 @@ pub struct Pins {
     first: u32,
     pub creset: Option<PinId>,
     pub cdone: Option<PinId>,
-    feeds: Vec<(usize, PinId)>,
-    volts: [f64; SUPPLIES.len()],
+    pub supplies: Supplies,
     ports: [Option<usize>; 4],
     /// Pins that choose the image of a cold boot.
     selectors: [Option<usize>; 2],
@@ -137,11 +137,7 @@ impl Pins {
         let x = first_port(device.name);
         let ports = [at(x + 1, 0), at(x, 1), at(x, 0), at(x + 1, 1)];
         let selectors = if matches!(device.name, "1k" | "8k") { [at(x - 1, 0), at(x - 1, 1)] } else { [None; 2] };
-        let feeds: Vec<(usize, PinId)> = SUPPLIES
-            .iter()
-            .enumerate()
-            .flat_map(|(index, role)| board.pins_of(part, role).into_iter().map(move |pin| (index, pin)))
-            .collect();
+        let supplies = Supplies::new(board, part, &SUPPLIES);
         for (pin, role) in &all {
             let (low, high) = if matches!(role.as_str(), "VCC" | "VCCPLL0" | "VCCPLL1") {
                 (-0.5, survives[0])
@@ -155,18 +151,15 @@ impl Pins {
         let [creset, cdone] = ["CRESET", "CDONE"].map(|role| board.pin_of(part, role));
         // what an output drives high comes from the supply of its bank
         for bank in 0..SUPPLIES.len() {
-            let supply = feeds
-                .iter()
-                .map(|(index, pin)| (*index, *pin))
-                .find(|(index, pin)| *index == bank && board.net_of(*pin).is_some());
+            let supply = supplies.pins(bank).find(|pin| board.net_of(*pin).is_some());
             let done = cdone.filter(|_| bank == SPI_VCC);
             let outputs: Vec<PinId> =
                 pads.iter().filter(|pad| pad.bank == bank && !pad.open_drain).map(|pad| pad.pin).chain(done).collect();
-            if let Some((_, supply)) = supply {
+            if let Some(supply) = supply {
                 board.feed(&outputs, supply);
             }
         }
-        Ok(Self { pads, pad_of, first, creset, cdone, feeds, volts: [0.0; SUPPLIES.len()], ports, selectors })
+        Ok(Self { pads, pad_of, first, creset, cdone, supplies, ports, selectors })
     }
 
     /// The pad behind a pin.
@@ -182,20 +175,9 @@ impl Pins {
     pub fn port_level(&self, port: Port) -> Level {
         self.ports[port as usize].map_or(Level::Floating, |pad| self.pads[pad].level)
     }
-    /// What an input makes of a voltage between low and high. The data sheet leaves that open, but the buffer does choose, near
-    /// the middle of its limits (0.8 V and 2.0 V at 3.3 V, table 4.13). A wire that two outputs fight over ends up there. One
-    /// that really floats has no voltage and stays undecided.
+    /// See `Supplies::decide`.
     pub fn decide(&self, board: &Fabric, place: usize, level: Level) -> Level {
-        if level != Level::Floating {
-            return level;
-        }
-        let pad = &self.pads[place];
-        let middle = (self.volts[pad.bank] / 2.0).min(1.4);
-        match board.volts(pad.pin) {
-            Some(volts) if volts > middle => Level::High,
-            Some(_) => Level::Low,
-            None => Level::Floating,
-        }
+        self.supplies.decide(board, self.pads[place].pin, self.pads[place].bank, level)
     }
     /// The present levels, whatever is still on its way as an event.
     pub fn refresh(&mut self, board: &Fabric) {
@@ -211,30 +193,11 @@ impl Pins {
     }
 
     // ---- supplies ------------------------------------------------------------------------------------------
-    /// Volts at a supply; the lowest when it has several pins. 0 when it is not there.
-    pub fn supply(&self, supply: usize) -> f64 {
-        self.volts[supply]
-    }
-    pub fn is_supply(&self, pin: PinId) -> bool {
-        self.feeds.iter().any(|(_, p)| *p == pin)
-    }
-    pub fn supply_pin(&self, supply: usize) -> Option<PinId> {
-        self.feeds.iter().find(|(index, _)| *index == supply).map(|(_, pin)| *pin)
-    }
-    pub fn has_supply(&self, supply: usize) -> bool {
-        self.feeds.iter().any(|(index, _)| *index == supply)
-    }
     /// Measures the supplies. Pads whose bank has changed follow.
     pub fn measure(&mut self, board: &mut Fabric) {
-        let mut volts = [f64::INFINITY; SUPPLIES.len()];
-        for (index, pin) in &self.feeds {
-            volts[*index] = volts[*index].min(board.volts(*pin).unwrap_or(0.0));
-        }
-        let volts = volts.map(|v| if v.is_finite() { v } else { 0.0 });
-        let old = std::mem::replace(&mut self.volts, volts);
+        let has_changed = self.supplies.measure(board);
         for index in 0..self.pads.len() {
-            let bank = self.pads[index].bank;
-            if (old[bank] - volts[bank]).abs() > 0.02 {
+            if has_changed[self.pads[index].bank] {
                 let pull = std::mem::replace(&mut self.pads[index].now, Pull::Open);
                 self.set(board, index, pull);
             }
@@ -242,7 +205,7 @@ impl Pins {
     }
     /// The pads whose bank has no supply worth the name.
     pub fn is_fed(&self, pad: usize) -> bool {
-        self.pads[pad].open_drain || self.volts[self.pads[pad].bank] > 1.0
+        self.pads[pad].open_drain || self.supplies.volts(self.pads[pad].bank) > 1.0
     }
     pub fn bank_name(&self, pad: usize) -> &'static str {
         SUPPLIES[self.pads[pad].bank]
@@ -256,7 +219,7 @@ impl Pins {
             return;
         }
         pad.now = pull;
-        let volts = self.volts[pad.bank];
+        let volts = self.supplies.volts(pad.bank);
         match pull {
             Pull::Low => board.drive(pad.pin, 0.0, OUTPUT_OHMS),
             Pull::High if volts > 0.0 => board.drive(pad.pin, volts, OUTPUT_OHMS),

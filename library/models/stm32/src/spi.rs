@@ -337,6 +337,10 @@ impl Soc {
         self.spi_kick(mem, n);
     }
 
+    /// Until when the registers read the same, but for the one with the data.
+    pub(crate) fn spi_steady(&self, n: usize) -> Cycles {
+        if self.spi[n].burst.is_some() || self.spi[n].shifting.is_some() { 0 } else { NEVER }
+    }
     pub(crate) fn spi_read(&mut self, mem: &mut Memory, n: usize, offset: u32) -> u32 {
         if self.spi[n].burst.is_some() || self.spi[n].shifting.is_some_and(|(_, end)| end <= self.now) {
             self.spi_kick(mem, n);
@@ -351,6 +355,7 @@ impl Soc {
                 if spi.overrun_read {
                     spi.sr &= !OVR;
                     spi.overrun_read = false;
+                    self.is_quiet = false;
                     self.spi_schedule(n);
                 }
                 status

@@ -5,6 +5,7 @@ use crate::clock::Instant;
 use crate::glance::quoted;
 use crate::link::{Asked, Link};
 use crate::palette::Palette;
+use crate::read::{list, text, texts};
 use crate::theme;
 use crate::widgets::{dim, link, mono, row, rule};
 use eframe::egui;
@@ -68,13 +69,6 @@ struct Draft {
     goes_to: Option<usize>,
     guide: Option<Asked>,
     explains: Option<String>,
-}
-
-fn words(value: &Value) -> String {
-    value.as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ")
-}
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
 }
 
 impl Draft {
@@ -163,7 +157,7 @@ impl Draft {
 /// Why a document did not come, in the answer of `parts fetch`.
 fn not_fetched(answer: &Value) -> Option<String> {
     let one = |entry: &Value| entry["trouble"].as_str().or_else(|| entry["error"].as_str()).map(str::to_owned);
-    answer["failed"].as_array().into_iter().flatten().chain([answer]).find_map(one)
+    list(&answer["failed"]).chain([answer]).find_map(one)
 }
 
 impl App {
@@ -227,7 +221,7 @@ pub fn catch_up(app: &mut App) {
                     open.title.clone_from(&entry);
                     open.step = Step::Entry(Box::new(Draft::new(&app.link, entry, None)));
                 }
-                Ok(answer) => *models = answer["models"].as_array().into_iter().flatten().map(Model::read).collect(),
+                Ok(answer) => *models = list(&answer["models"]).map(Model::read).collect(),
                 Err(why) => open.failed = Some(why),
             }
         }
@@ -251,7 +245,7 @@ impl Model {
         Self {
             name: text(&model["model"]),
             about: text(&model["about"]),
-            pins: words(&model["pins"]),
+            pins: texts(&model["pins"]).join(", "),
             known: model["knows_pins"].as_u64().unwrap_or(0),
             of: model["of"].as_u64().unwrap_or(0),
             fits: model["fits"] == true,
@@ -384,7 +378,7 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
     let Step::Entry(own) = step else { return true };
     let c = theme::of(ui);
     let mut stays = true;
-    let mut wrong: Vec<Wrong> = own.reads["wrong"].as_array().into_iter().flatten().map(Wrong::read).collect();
+    let mut wrong: Vec<Wrong> = list(&own.reads["wrong"]).map(Wrong::read).collect();
     // mistakes before what is only open
     wrong.sort_by_key(|wrong| (wrong.is_open, wrong.line));
     let is_known = own.reads.is_object();
@@ -401,7 +395,7 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
                 return;
             }
             let is_good = own.reads["good"] == true;
-            let missing: Vec<String> = own.reads["missing"].as_array().into_iter().flatten().map(text).collect();
+            let missing = texts(&own.reads["missing"]);
             let says = match () {
                 () if !is_known => "Reading it".to_owned(),
                 () if !is_good => {
@@ -438,11 +432,12 @@ fn entry(app: &mut App, ui: &mut Ui, open: &mut Describe) -> bool {
             let model = &own.reads["model"];
             if let Some(name) = model["name"].as_str() {
                 ui.label(RichText::new(format!("Model {name}")).font(theme::strong()));
-                for (what, list) in [("Pins", words(&model["pins"])), ("Figures it needs", words(&model["figures_it_needs"]))] {
+                for (what, list) in [("Pins", &model["pins"]), ("Figures it needs", &model["figures_it_needs"])] {
+                    let list = texts(list);
                     if !list.is_empty() {
                         let what = dim(ui, what);
                         ui.label(what);
-                        ui.add(Label::new(mono(list)).wrap());
+                        ui.add(Label::new(mono(list.join(", "))).wrap());
                     }
                 }
                 rule(ui);

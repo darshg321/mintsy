@@ -359,8 +359,9 @@ impl Soc {
             // where the whole chip is too fast that has been said
             if hz > limit && self.clock.hz() <= self.chip.limits.hclk {
                 let (name, hz, limit) = (self.mcu_name.clone(), hz as f64 / 1e6, limit as f64 / 1e6);
-                self.fabric.report(Severity::Warning, Kind::Limits, &[&name], || {
-                    format!("{name}: its APB{} bus runs at {hz:.0} MHz but is rated for {limit:.0} MHz", bus + 1)
+                let bus = format!("APB{}", bus + 1);
+                self.fabric.report(Severity::Warning, Kind::Limits, &[&name, &bus], || {
+                    format!("{name}: its {bus} bus runs at {hz:.0} MHz but is rated for {limit:.0} MHz")
                 });
             }
         }
@@ -370,7 +371,7 @@ impl Soc {
     pub(crate) fn check_clocks(&mut self) {
         let (r, hz) = (&self.rcc, self.clock.hz());
         let mhz = |hz: u64| hz as f64 / 1e6;
-        let mut mistakes: Vec<(Severity, Kind, String)> = Vec::new();
+        let mut mistakes: Vec<(Severity, &str, String)> = Vec::new();
         let limits = &self.chip.limits;
         if hz > limits.hclk {
             // Betaflight's own overclocking of a 168 MHz chip stops at 240 MHz
@@ -378,7 +379,7 @@ impl Soc {
                 if hz > limits.hclk / 7 * 10 { (Severity::Error, "; a real chip would crash") } else { (Severity::Warning, "") };
             let text =
                 format!("but is rated for {:.0} MHz; the crystal may not be the one the firmware expects", mhz(limits.hclk));
-            mistakes.push((severity, Kind::Limits, format!("it runs at {:.1} MHz {text}{end}", mhz(hz))));
+            mistakes.push((severity, "clock", format!("it runs at {:.1} MHz {text}{end}", mhz(hz))));
         } else {
             let (needed, set) = (
                 (hz - 1) / limits.wait_state,
@@ -387,7 +388,7 @@ impl Soc {
             if set < needed {
                 let text =
                     format!("it runs at {:.0} MHz with {set} flash wait states but needs {needed}; it will crash", mhz(hz));
-                mistakes.push((Severity::Error, Kind::Limits, text));
+                mistakes.push((Severity::Error, "wait states", text));
             }
         }
         if r.family == Family::F4
@@ -399,18 +400,18 @@ impl Soc {
             if vco > 540_000_000 {
                 // a quarter above its limit
                 let text = "but goes up to 432 MHz: on a real chip it never locks and the firmware does not start";
-                mistakes.push((Severity::Error, Kind::Limits, format!("its PLL is asked for {:.0} MHz {text}", mhz(vco))));
+                mistakes.push((Severity::Error, "PLL", format!("its PLL is asked for {:.0} MHz {text}", mhz(vco))));
             }
             if !(950_000..=2_100_000).contains(&input) {
                 let text = "outside its 1 to 2 MHz range";
-                mistakes.push((Severity::Warning, Kind::Limits, format!("its PLL input is {:.2} MHz, {text}", mhz(input))));
+                mistakes.push((Severity::Warning, "PLL input", format!("its PLL input is {:.2} MHz, {text}", mhz(input))));
             } else if !(100_000_000..=432_000_000).contains(&vco) {
                 let text = format!("its PLL runs at {:.0} MHz, outside its 100 to 432 MHz range", mhz(vco));
-                mistakes.push((Severity::Warning, Kind::Limits, text));
+                mistakes.push((Severity::Warning, "PLL", text));
             }
         }
-        for (severity, code, text) in mistakes {
-            self.fabric.report(severity, code, &[&self.mcu_name], || format!("{}: {text}", self.mcu_name));
+        for (severity, about, text) in mistakes {
+            self.fabric.report(severity, Kind::Limits, &[&self.mcu_name, about], || format!("{}: {text}", self.mcu_name));
         }
     }
 
@@ -441,7 +442,7 @@ impl Soc {
     #[cold]
     fn report_no_crystal(&mut self) {
         let name = self.mcu_name.clone();
-        self.fabric.report(Severity::Error, Kind::Silent, &[&name], || {
+        self.fabric.report(Severity::Error, Kind::Silent, &[&name, "crystal"], || {
             format!(
                 "the firmware switches on the external oscillator of {name}, but no crystal answers at its oscillator pins; \
                  it stays on its slow internal clock, and USB cannot work"

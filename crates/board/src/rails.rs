@@ -30,8 +30,9 @@ pub trait Supply {
     fn advance(&mut self, seconds: f64);
     /// Volts at a chip now, against what the direct currents alone would leave: negative while the supply sags.
     fn dip(&self, chip: usize) -> f64;
-    /// The deepest dip from here on, and after how many seconds. `None` if it is less than `worth`, which is found out quickly.
-    fn deepest(&self, chip: usize, worth: f64) -> Option<(f64, f64)>;
+    /// The deepest dip of each chip from here on, and after how many seconds. `None` where it is less than `worth`, which is found out
+    /// quickly.
+    fn deepest(&self, worth: &[f64]) -> Vec<Option<(f64, f64)>>;
     /// What a switching converter leaves on it at a chip: its frequency, and volts from peak to peak.
     fn ripple(&self, _chip: usize) -> Option<(f64, f64)> {
         None
@@ -156,25 +157,24 @@ impl Core {
         least.filter(|least| volts > *least).map(|least| (volts - least, least))
     }
     fn look_ahead(&mut self, rail: u32) {
-        let mut next: Option<(f64, usize, f64)> = None;
-        let mut worst = Vec::new();
         let entry = &self.wires.rails.list[rail as usize];
-        for (chip, pins) in entry.supply.chips().iter().enumerate() {
-            let margin = self.margin(pins);
-            let deepest = margin.and_then(|(worth, _)| entry.supply.deepest(chip, worth.max(SHOWN)));
-            worst.push(deepest.map_or(0.0, |(dip, _)| dip));
-            if let Some((dip, after)) = deepest
-                && next.is_none_or(|(first, ..)| after < first)
-            {
-                next = Some((after, chip, dip));
+        let minds = |pins: &Vec<PinId>| self.margin(pins).map_or(f64::INFINITY, |(worth, _)| worth.max(SHOWN));
+        let minds: Vec<f64> = entry.supply.chips().iter().map(minds).collect();
+        // only what is clearly deeper than before is worth noting
+        let deeper: Vec<f64> = entry.ever.iter().map(|ever| SHOWN.max(-1.05 * ever)).collect();
+        let worth: Vec<f64> = minds.iter().zip(&deeper).map(|(minds, deeper)| minds.min(*deeper)).collect();
+        let found = entry.supply.deepest(&worth);
+        let mut next: Option<(f64, usize, f64)> = None;
+        let mut worst = vec![0.0; found.len()];
+        for (chip, (dip, after)) in found.into_iter().enumerate().filter_map(|(chip, deepest)| Some((chip, deepest?))) {
+            if dip <= -minds[chip] {
+                worst[chip] = dip;
+                if next.is_none_or(|(first, ..)| after < first) {
+                    next = Some((after, chip, dip));
+                }
             }
-        }
-        let entry = &mut self.wires.rails.list[rail as usize];
-        for chip in 0..entry.ever.len() {
-            // only what is clearly deeper than before is worth working out
-            let worth = SHOWN.max(-1.05 * entry.ever[chip]);
-            if let Some((dip, _)) = entry.supply.deepest(chip, worth) {
-                entry.ever[chip] = dip;
+            if dip <= -deeper[chip] {
+                self.wires.rails.list[rail as usize].ever[chip] = dip;
             }
         }
         let Some((after, chip, dip)) = next else { return };
@@ -203,7 +203,7 @@ impl Core {
         let step = (after * 4.0).max(20e-9) / POINTS as f64;
         let course: Vec<f32> = supply.course(chip, step, POINTS).iter().map(|dip| (volts + dip) as f32).collect();
         let curve = Curve::new(self.label(pins[0]), step * 1e9, &course);
-        self.report(Severity::Error, Kind::Power, &[&part, &net], || {
+        self.report(Severity::Error, Kind::Power, &[&part, &net, "sag"], || {
             Story::new(format!("{net} sags at {part} when the currents on it change"))
                 .volts("for a moment", Some(volts + dip))
                 .volts("needed", Some(least))

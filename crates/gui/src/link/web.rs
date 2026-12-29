@@ -1,7 +1,8 @@
 //! The line between the window and the boards when both are in a browser. The simulation runs in a worker of the page, and
 //! everything between the two is a message (`control::parcel`, `crates/online/src/far.rs`). It takes the place of `link.rs`: the
 //! window sees the same functions, and as there it never waits.
-use crate::live::{Board, Now, Watcher};
+pub use crate::coming::{Answer, Asked, Drawn, Seen, Wake};
+use crate::live::{Board, Watcher};
 use crate::picture::Picture;
 use crate::plan;
 use crate::schematic;
@@ -14,65 +15,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, PoisonError};
-
-pub type Answer = Result<Value, String>;
-/// Has the window drawn again.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
-
-/// An answer that is on its way.
-#[derive(Debug)]
-struct Coming<T>(Arc<Mutex<Option<T>>>);
-
-impl<T> Default for Coming<T> {
-    fn default() -> Self {
-        Self(Arc::default())
-    }
-}
-impl<T> Clone for Coming<T> {
-    fn clone(&self) -> Self {
-        Self(self.0.clone())
-    }
-}
-impl<T> Coming<T> {
-    fn take(&self) -> Option<T> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner).take()
-    }
-    fn put(&self, value: T) {
-        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(value);
-    }
-}
-
-/// A command on its way.
-#[derive(Debug, Clone, Default)]
-pub struct Asked(Coming<Answer>);
-impl Asked {
-    /// The answer, once.
-    pub fn take(&self) -> Option<Answer> {
-        self.0.take()
-    }
-    pub fn is_there(&self) -> bool {
-        self.0.0.lock().unwrap_or_else(PoisonError::into_inner).is_some()
-    }
-}
-/// A small picture that is being made.
-#[derive(Debug, Clone, Default)]
-pub struct Drawn(Coming<ColorImage>);
-impl Drawn {
-    /// The picture, once.
-    pub fn take(&self) -> Option<ColorImage> {
-        self.0.take()
-    }
-}
-
-/// What was seen of the board last.
-#[derive(Debug, Default, Clone)]
-pub struct Seen {
-    pub board: Option<Arc<Board>>,
-    pub now: Arc<Now>,
-    /// Why the board cannot be shown.
-    pub trouble: Option<String>,
-}
+use std::sync::Arc;
 
 /// What the scripts of the page do for the window.
 pub trait Page {
@@ -162,18 +105,16 @@ pub fn note(text: String) {
 pub fn board() -> Option<String> {
     state(|state| state.seen.board.as_ref().map(|board| board.name.clone()))
 }
-/// What the simulation says while something takes long, like "Working out the copper of the board, 40 %".
+/// What the simulation says while something takes long.
 pub fn told(text: &str) {
     state(|state| {
         text.clone_into(&mut state.work);
         state.wake();
     });
 }
-/// The words, and how much of it is done if they say so.
+/// See `how_far`.
 pub fn work() -> Option<(String, Option<f32>)> {
-    let says = state(|state| state.work.clone());
-    let done = says.strip_suffix('%').and_then(|says| says.trim_end().rsplit(' ').next()?.parse::<f32>().ok());
-    (!says.is_empty()).then_some((says, done.map(|percent| percent / 100.0)))
+    crate::coming::how_far(state(|state| state.work.clone()))
 }
 /// The worker hears nothing before it is done.
 pub fn skip_work() {}
@@ -186,7 +127,7 @@ pub fn forget_work() {
 pub fn crashed(why: &str) {
     state(|state| {
         let why = format!("The simulation has stopped because of a mistake in BoardSim: {why}. Load this page again to go on.");
-        std::mem::take(&mut state.asked).into_values().for_each(|asked| asked.0.put(Err(why.clone())));
+        std::mem::take(&mut state.asked).into_values().for_each(|asked| asked.put(Err(why.clone())));
         state.seen = Seen { trouble: Some(why.clone()), ..Seen::default() };
         state.crashed = Some(why);
         state.wake();
@@ -223,7 +164,7 @@ impl State {
     }
     fn answer(&mut self, number: u64, answer: Answer) {
         if let Some(asked) = self.asked.remove(&number) {
-            asked.0.put(answer);
+            asked.put(answer);
             self.wake();
         }
     }
@@ -231,7 +172,7 @@ impl State {
         self.number += 1;
         let asked = Asked::default();
         match &self.crashed {
-            Some(why) => asked.0.put(Err(why.clone())),
+            Some(why) => asked.put(Err(why.clone())),
             None => _ = self.asked.insert(self.number, asked.clone()),
         }
         (self.number, asked)
@@ -250,7 +191,7 @@ impl State {
             Some("drawn") => {
                 let drawing = read::<Drawing>(&mut parcel, "drawing");
                 if let Some(((make, drawn), drawing)) = self.drawn.remove(&number).zip(drawing) {
-                    drawn.0.put(make(&Picture::new(&drawing)));
+                    drawn.put(make(&Picture::new(&drawing)));
                     self.wake();
                 }
             }

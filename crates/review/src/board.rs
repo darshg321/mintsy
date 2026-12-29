@@ -4,7 +4,7 @@ use crate::pieces::{Piece, Pieces};
 use crate::ties::{self, Tie};
 use crate::{Facts, Run};
 use kicad::Loaded;
-use kicad::layout::{Layout, NetId, Pad, Part, Point, Sheet, Stack, Track, Via};
+use kicad::layout::{Layout, NetId, Pad, Part, Point, Sheet, Track, Via};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// 1 oz of copper on a square foot, in millimetres.
@@ -72,11 +72,7 @@ impl Board {
     fn build(name: &str, mut layout: Layout, loaded: Option<&Loaded>) -> Self {
         // many leave a part out by its value, and draw it over the one that is there
         for part in &mut layout.parts {
-            let value = part.value.to_uppercase();
-            if matches!(value.trim(), "DNI" | "DNP" | "DNF" | "DO NOT INSTALL" | "DO NOT POPULATE" | "DO NOT FIT" | "NOT FITTED")
-            {
-                part.is_fitted = false;
-            }
+            part.is_fitted &= !kicad::is_dnp(&part.value);
         }
         // the schematic says it too, and the board file only after somebody has carried it over
         let left_out =
@@ -86,8 +82,7 @@ impl Board {
             part.is_fitted = false;
         }
         let mut assumed = layout.notes.clone();
-        let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
-        let unfilled = unfilled.count();
+        let unfilled = layout.zones.iter().filter(|zone| zone.is_unfilled()).count();
         if unfilled > 0 {
             assumed.push(format!("{unfilled} copper zones have no fill in the file and are not seen"));
         }
@@ -201,10 +196,6 @@ impl Board {
 
     pub fn has_blind_vias(&self) -> bool {
         self.layout.vias.iter().any(|via| via.kind != kicad::layout::ViaKind::Through)
-    }
-
-    pub fn has_copper_in_stackup(&self) -> bool {
-        self.layout.stackup.iter().any(|layer| matches!(layer.kind, Stack::Copper(_)))
     }
 
     pub(crate) fn drawn_on(&self, on: Sheet) -> impl Iterator<Item = (usize, &kicad::layout::Drawn)> {

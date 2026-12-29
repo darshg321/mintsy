@@ -1,15 +1,15 @@
-//! The full-speed USB device controller with a packet memory of its own (F1: RM0008 chapter 23). What happens on the bus is `otg::Wire`,
+//! The full-speed USB device controller with a packet memory of its own (F1: RM0008 chapter 23). What happens on the bus is `otg::wire`,
 //! as for the other controller. The pull-up at D+ is a part of the board here, not of the chip.
 //!
 //! Left out: double-buffered and isochronous endpoints.
 use crate::chip::line;
 use crate::events::{NEVER, slot};
 use crate::soc::Soc;
-use board::{Control, Ns, UsbFunction};
-use otg::wire::{Gadget, Token, Wire};
+use board::{Ns, UsbFunction};
+use otg::Port;
+use otg::wire::{FRAME_NS, Gadget, Token};
 
 const ENDPOINTS: usize = 8;
-const FRAME_NS: Ns = 1_000_000;
 
 // EPnR
 const CTR_RX: u32 = 1 << 15;
@@ -55,10 +55,7 @@ struct Device {
 }
 
 pub(crate) struct UsbDevice {
-    device: Device,
-    wire: Wire,
-    now: Ns,
-    next: Option<Ns>,
+    port: Port<Device>,
 }
 
 /// Where a transfer direction has its two bits of state.
@@ -69,6 +66,19 @@ enum Side {
 }
 
 impl Device {
+    fn new() -> Self {
+        Self {
+            endpoints: [0; ENDPOINTS],
+            cntr: FRES | PDWN,
+            istr: 0,
+            daddr: 0,
+            btable: 0,
+            memory: [0; 256],
+            is_pulled: false,
+            frames_from: None,
+            frames_seen: 0,
+        }
+    }
     fn state(&self, index: usize, side: Side) -> u32 {
         self.endpoints[index] >> side as u32 & 3
     }
@@ -183,107 +193,64 @@ impl Gadget for Device {
         self.set_state(index, Side::Rx, NAK);
         self.endpoints[index] = (self.endpoints[index] & !SETUP ^ DTOG_RX) | CTR_RX;
     }
+    fn follow_bus(&mut self, now: Ns, _driven: bool) {
+        let frame = self.frame(now);
+        if frame != self.frames_seen {
+            self.frames_seen = frame;
+            self.istr |= SOF;
+        }
+    }
+    fn next_event(&self) -> Option<Ns> {
+        self.frames_from.filter(|_| self.cntr & SOF != 0).map(|from| from + (self.frames_seen + 1) * FRAME_NS)
+    }
 }
 
 impl UsbDevice {
     pub fn new() -> Self {
-        let device = Device {
-            endpoints: [0; ENDPOINTS],
-            cntr: FRES | PDWN,
-            istr: 0,
-            daddr: 0,
-            btable: 0,
-            memory: [0; 256],
-            is_pulled: false,
-            frames_from: None,
-            frames_seen: 0,
-        };
-        Self { device, wire: Wire::new(), now: 0, next: None }
+        Self { port: Port::new(Device::new()) }
     }
     pub fn reset(&mut self) {
-        let device = Device { memory: self.device.memory, is_pulled: self.device.is_pulled, ..Self::new().device };
-        self.device = device;
-        self.settle();
+        let device = &mut self.port.device;
+        *device = Device { memory: device.memory, is_pulled: device.is_pulled, ..Device::new() };
+        self.port.settle();
     }
     /// D+ is pulled up on the board, and both lines reach a computer.
     pub fn set_cable(&mut self, connected: bool) {
-        self.device.is_pulled = connected;
-        self.wire.set_cable(connected);
-        self.next = Some(self.now);
+        self.port.device.is_pulled = connected;
+        self.port.set_cable(connected);
+        self.port.wake();
     }
     pub fn is_pulled(&self) -> bool {
-        self.device.pulled_up()
+        self.port.device.pulled_up()
     }
     pub fn is_configured(&self) -> bool {
-        self.wire.is_configured()
+        self.port.is_configured()
     }
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction {
-        self.now = self.now.max(now);
-        self
-    }
-    fn tick(&mut self, now: Ns) {
-        self.now = self.now.max(now);
-        self.wire.tick(self.now, &mut self.device);
-        self.settle();
-    }
-    fn settle(&mut self) {
-        let d = &mut self.device;
-        self.wire.follow(self.now, d);
-        let frame = d.frame(self.now);
-        if frame != d.frames_seen {
-            d.frames_seen = frame;
-            d.istr |= SOF;
-        }
-        let next_frame = d.frames_from.filter(|_| d.cntr & SOF != 0).map(|from| from + (frame + 1) * FRAME_NS);
-        self.next = [self.wire.next_event(), next_frame].into_iter().flatten().min();
+        self.port.at(now)
     }
     fn irq(&self) -> bool {
-        self.device.status() & self.device.cntr & 0xFF00 != 0 && self.device.cntr & FRES == 0
+        self.port.device.status() & self.port.device.cntr & 0xFF00 != 0 && self.port.device.cntr & FRES == 0
     }
 
     /// On the F1 the memory is 16 bits wide and shows up in every other halfword.
     pub fn memory_read(&self, address: u32) -> u32 {
-        u32::from(self.device.memory[(address >> 2 & 0xFF) as usize])
+        u32::from(self.port.device.memory[(address >> 2 & 0xFF) as usize])
     }
     pub fn memory_write(&mut self, address: u32, value: u32) {
-        self.device.memory[(address >> 2 & 0xFF) as usize] = value as u16;
-    }
-}
-
-/// `at` sets the time for these.
-impl UsbFunction for UsbDevice {
-    fn attached(&self) -> bool {
-        self.wire.is_attached()
-    }
-    fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
-        let answer = self.wire.control(self.now, &mut self.device, setup, data);
-        self.settle();
-        answer
-    }
-    fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize {
-        let count = self.wire.bulk_out(self.now, &mut self.device, endpoint, data);
-        self.settle();
-        count
-    }
-    fn bulk_in(&mut self, endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
-        let packet = self.wire.bulk_in(self.now, &mut self.device, endpoint);
-        self.settle();
-        packet
-    }
-    fn is_halted(&self, endpoint: u8) -> bool {
-        self.wire.is_halted(&self.device, endpoint)
+        self.port.device.memory[(address >> 2 & 0xFF) as usize] = value as u16;
     }
 }
 
 impl Soc {
     pub(crate) fn usb_device_event(&mut self) {
         let now = self.ns();
-        self.usb_device.tick(now);
+        self.usb_device.port.tick(now);
     }
 
     /// Next event and interrupt of this controller.
     pub(crate) fn usb_device_schedule(&mut self) {
-        let at = self.usb_device.next.map_or(NEVER, |ns| self.clock.cycles_at(ns));
+        let at = self.usb_device.port.next_event().map_or(NEVER, |ns| self.clock.cycles_at(ns));
         self.events.set(slot::USB, at);
         let on = self.usb_device.irq();
         self.set_irq(line::USB, on);
@@ -291,7 +258,7 @@ impl Soc {
 
     pub(crate) fn usb_device_read(&mut self, offset: u32) -> u32 {
         let now = self.ns();
-        let d = &self.usb_device.device;
+        let d = &self.usb_device.port.device;
         match offset {
             0x00..=0x1C => d.endpoints[(offset / 4) as usize],
             0x40 => d.cntr,
@@ -306,8 +273,7 @@ impl Soc {
 
     pub(crate) fn usb_device_write(&mut self, offset: u32, value: u32) {
         let now = self.ns();
-        self.usb_device.now = self.usb_device.now.max(now);
-        let d = &mut self.usb_device.device;
+        let d = &mut self.usb_device.port.at(now).device;
         match offset {
             0x00..=0x1C => {
                 let endpoint = &mut d.endpoints[(offset / 4) as usize];
@@ -331,7 +297,7 @@ impl Soc {
             0x50 => d.btable = value & 0xFFF8,
             _ => {}
         }
-        self.usb_device.settle();
+        self.usb_device.port.settle();
         self.schedule_usb();
     }
 }

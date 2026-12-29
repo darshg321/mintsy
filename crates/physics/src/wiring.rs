@@ -3,9 +3,10 @@
 //!
 //! Everything is linear and is computed for a step of one volt. A net that couples into another is taken to be not disturbed by it, which
 //! is right to about the square of the coupling (a tenth gives a hundredth).
-use crate::copper::{Copper, Graph, Kind, Stretch};
+use crate::copper::{Copper, Kind, Stretch};
 use crate::line::Lines;
 use crate::matter::{EPS_0, MM, MU_0};
+use crate::radiate::EdgeSpectrum;
 use crate::transient::{Circuit, Course, Element, Push, Ramp, Simplified, Wire};
 use kicad::layout::NetId;
 use serde::{Deserialize, Serialize};
@@ -82,10 +83,36 @@ pub struct Answer {
     pub pads: Vec<Arrival>,
     /// Pads of other nets that get something by coupling.
     pub victims: Vec<Arrival>,
-    /// Current out of the driver.
-    pub amps: Vec<f32>,
-    /// Magnetic moment of all current loops along x and y, A·m².
-    pub moment: Vec<[f32; 2]>,
+}
+
+/// An edge on the net of its driver.
+struct Sent {
+    group: usize,
+    circuit: Simplified,
+    course: Course,
+}
+
+/// How far a wave goes and how fast, which limits what can come over from it.
+struct Extent {
+    first: f64,
+    span: f64,
+    slope: f64,
+}
+
+impl Extent {
+    fn of(wave: &[f32]) -> Self {
+        let first = wave.first().copied().unwrap_or(0.0);
+        let (mut low, mut high, mut slope, mut before) = (0.0_f32, 0.0_f32, 0.0_f32, first);
+        for now in wave {
+            (low, high, slope) = (low.min(*now), high.max(*now), slope.max((now - before).abs()));
+            before = *now;
+        }
+        Self { first: f64::from(first.abs()), span: f64::from(high - low), slope: f64::from(slope) }
+    }
+    /// The most by which two moments differ that are so many steps apart.
+    fn change(&self, steps: f64) -> f64 {
+        self.span.min(self.first + self.slope * steps)
+    }
 }
 
 /// How a receiver sees an edge.
@@ -170,7 +197,7 @@ impl Wiring {
 
     fn add_net(&mut self, lines: &Lines, net: NetId, number: usize, laid: &mut Vec<Laid>) {
         let copper = lines.copper;
-        let graph = Graph::new(copper, net, false);
+        let graph = lines.graph(net);
         let group = &mut self.groups[number];
         let first = group.circuit.nodes;
         group.circuit.nodes += graph.joints.len();
@@ -323,47 +350,90 @@ impl Wiring {
     /// resistor is an edge that the resistor's pad sends, with a time of 0. `held` are pads of any net that hold their level just now, with
     /// their resistance, beside what `new` was told.
     pub fn answer(&self, driver: usize, ohms: f64, rise: f64, held: &[(usize, f64)]) -> Option<Answer> {
-        let (number, node) = *self.pads.get(&driver)?;
-        let ohms = ohms.max(LEAST_OHMS);
-        let active = self.groups[number].ready(rise, Some(driver), held);
-        let (charge, path) = active.circuit.slowness(ohms);
-        let (step, steps) = steps(rise, charge, path);
-        let course = active.circuit.run(Some(Ramp { node, ohms, rise }), &[], step, steps);
-        let arrival = |course: &Course, (pad, node): &(usize, usize)| {
-            Some(Arrival { pad: *pad, net: *self.nets.get(pad)?, volts: course.volts[*node].clone() })
-        };
-        let moment = active.circuit.wires.iter().zip(&course.waves).fold(
-            vec![[0.0_f32; 2]; steps],
-            |mut moment, (wire, [there, back])| {
-                let area = wire.area.map(|area| (area / wire.z0) as f32);
-                for (sum, (there, back)) in moment.iter_mut().zip(there.iter().zip(back)) {
-                    sum[0] += (there - back) * area[0];
-                    sum[1] += (there - back) * area[1];
-                }
-                moment
-            },
-        );
-        let mut answer = Answer {
-            step,
-            pads: self.groups[number].pads.iter().filter_map(|pad| arrival(&course, pad)).collect(),
-            victims: Vec::new(),
-            amps: course.amps.clone(),
-            moment,
-        };
-        let mut disturbed: Vec<usize> = self.coupled(number).map(|(_, other, _)| other.0).collect();
-        disturbed.sort_unstable();
-        disturbed.dedup();
-        for other in disturbed {
-            let quiet = self.groups[other].ready(rise, None, held);
-            let pushes = self.pushes(number, other, (&active, &course), &quiet);
-            let most =
-                pushes.iter().flat_map(|push| push.at_a.iter().chain(&push.at_b)).fold(0.0_f32, |most, v| most.max(v.abs()));
-            if most > NOTHING {
-                let course = quiet.circuit.run(None, &pushes, step, steps);
-                answer.victims.extend(self.groups[other].pads.iter().filter_map(|pad| arrival(&course, pad)));
+        let sent = self.send(driver, ohms, rise, held)?;
+        let [victims] = self.victims(&sent, rise, [held]);
+        Some(Answer { step: sent.course.step, pads: self.arrivals(sent.group, &sent.course), victims })
+    }
+
+    /// `answer`, and what the neighbours get while only `loose` holds them. The driver's own net is as it is with `held`.
+    pub fn answer_with(
+        &self,
+        driver: usize,
+        ohms: f64,
+        rise: f64,
+        held: &[(usize, f64)],
+        loose: &[(usize, f64)],
+    ) -> Option<(Answer, Vec<Arrival>)> {
+        let sent = self.send(driver, ohms, rise, held)?;
+        let [victims, free] = self.victims(&sent, rise, [held, loose]);
+        Some((Answer { step: sent.course.step, pads: self.arrivals(sent.group, &sent.course), victims }, free))
+    }
+
+    /// Such an edge over frequency, for what it radiates.
+    pub fn spectrum(&self, driver: usize, ohms: f64, rise: f64, hertz: &[f64]) -> Option<EdgeSpectrum> {
+        let Sent { circuit, course, .. } = self.send(driver, ohms, rise, &[])?;
+        // magnetic moment of all current loops along x and y, A·m²
+        let mut moment = vec![[0.0_f32; 2]; course.steps];
+        for (wire, [there, back]) in circuit.circuit.wires.iter().zip(&course.waves) {
+            let area = wire.area.map(|area| (area / wire.z0) as f32);
+            for (sum, (there, back)) in moment.iter_mut().zip(there.iter().zip(back)) {
+                sum[0] += (there - back) * area[0];
+                sum[1] += (there - back) * area[1];
             }
         }
-        Some(answer)
+        let (_, node) = self.pads.get(&driver)?;
+        Some(EdgeSpectrum::new(course.step, &course.volts[*node], &moment, hertz))
+    }
+
+    fn send(&self, driver: usize, ohms: f64, rise: f64, held: &[(usize, f64)]) -> Option<Sent> {
+        let (group, node) = *self.pads.get(&driver)?;
+        let ohms = ohms.max(LEAST_OHMS);
+        let circuit = self.groups[group].ready(rise, Some(driver), held);
+        let (charge, path) = circuit.circuit.slowness(ohms);
+        let (step, steps) = steps(rise, charge, path);
+        let course = circuit.circuit.run(Some(Ramp { node, ohms, rise }), &[], step, steps);
+        Some(Sent { group, circuit, course })
+    }
+    /// What every pad of a group gets.
+    fn arrivals(&self, group: usize, course: &Course) -> Vec<Arrival> {
+        let pads = self.groups[group].pads.iter();
+        pads.filter_map(|(pad, node)| Some(Arrival { pad: *pad, net: self.net_of(*pad)?, volts: course.volts[*node].clone() }))
+            .collect()
+    }
+    /// The net of a pad.
+    pub fn net_of(&self, pad: usize) -> Option<NetId> {
+        self.nets.get(&pad).copied()
+    }
+
+    /// What the other groups get from an edge, for each way in which they may be held.
+    fn victims<const WAYS: usize>(&self, sent: &Sent, rise: f64, held: [&[(usize, f64)]; WAYS]) -> [Vec<Arrival>; WAYS] {
+        let mut victims = [const { Vec::new() }; WAYS];
+        let mut disturbed: Vec<usize> = self.coupled(sent.group).map(|(_, other, _)| other.0).collect();
+        disturbed.sort_unstable();
+        disturbed.dedup();
+        if disturbed.is_empty() {
+            return victims;
+        }
+        let extents: Vec<[Extent; 2]> =
+            sent.course.waves.iter().map(|[there, back]| [Extent::of(there), Extent::of(back)]).collect();
+        for other in disturbed {
+            // whoever holds it does so at its pads, which are there in any case: the waves are the same
+            let mut quiet = self.groups[other].ready(rise, None, held[0]);
+            let pushes = self.pushes(sent, &extents, other, &quiet);
+            let most =
+                pushes.iter().flat_map(|push| push.at_a.iter().chain(&push.at_b)).fold(0.0_f32, |most, v| most.max(v.abs()));
+            if most <= NOTHING {
+                continue;
+            }
+            for (way, victims) in victims.iter_mut().enumerate() {
+                if way > 0 {
+                    quiet = self.groups[other].ready(rise, None, held[way]);
+                }
+                let course = quiet.circuit.run(None, &pushes, sent.course.step, sent.course.steps);
+                victims.extend(self.arrivals(other, &course));
+            }
+        }
+        victims
     }
 
     /// Couplings of a group: its own wire, the other wire, the coupling.
@@ -375,9 +445,10 @@ impl Wiring {
         })
     }
 
-    /// Waves that one group puts on another one: backward along the coupled length (Lm/Z + Cm·Z)/4T for its own duration, forward
-    /// (Cm·Z - Lm/Z)/2 times the slope (Johnson and Graham, High-Speed Digital Design, 5.7; Feller et al. 1965).
-    fn pushes(&self, from: usize, to: usize, (active, course): (&Simplified, &Course), quiet: &Simplified) -> Vec<Push> {
+    /// Waves that an edge puts on another group: backward along the coupled length (Lm/Z + Cm·Z)/4T for its own duration, forward
+    /// (Cm·Z - Lm/Z)/2 times the slope (Johnson and Graham, High-Speed Digital Design, 5.7; Feller et al. 1965). None if it cannot be
+    /// more than `NOTHING`.
+    fn pushes(&self, sent: &Sent, extents: &[[Extent; 2]], to: usize, quiet: &Simplified) -> Vec<Push> {
         /// Between a wire of the one circuit and a wire of the other.
         #[derive(Default)]
         struct Together {
@@ -385,52 +456,81 @@ impl Wiring {
             henry: f64,
             delay: f64,
         }
+        let Sent { group, circuit: active, course } = sent;
         let places = |made: &Simplified| -> BTreeMap<usize, (usize, bool)> {
             let wires = made.made_of.iter().enumerate();
             wires.flat_map(|(now, parts)| parts.iter().map(move |(before, turned)| (*before, (now, *turned)))).collect()
         };
         let (own, others) = (places(active), places(quiet));
         let mut together: BTreeMap<(usize, usize, bool), Together> = BTreeMap::new();
-        for (wire, (_, other), coupling) in self.coupled(from).filter(|(_, other, _)| other.0 == to) {
+        for (wire, (_, other), coupling) in self.coupled(*group).filter(|(_, other, _)| other.0 == to) {
             let (Some((a, turned_a)), Some((b, turned_b))) = (own.get(&wire), others.get(&other)) else { continue };
             let sum = together.entry((*a, *b, coupling.turned ^ turned_a ^ turned_b)).or_default();
             sum.farad += coupling.farad;
             sum.henry += coupling.henry;
             sum.delay += coupling.delay;
         }
-        let steps = course.amps.len();
+        // both wires, the delay in steps, and the shares that run backward and forward
+        let coupled: Vec<(usize, usize, bool, f64, f64, f64)> = together
+            .into_iter()
+            .map(|((a, b, turned), sum)| {
+                let z0 = (active.circuit.wires[a].z0 * quiet.circuit.wires[b].z0).sqrt();
+                let (inductive, capacitive) = (sum.henry / z0, sum.farad * z0);
+                let backward = (inductive + capacitive) / 4.0 / sum.delay;
+                let forward = (capacitive - inductive) / 2.0 / course.step;
+                (a, b, turned, sum.delay / course.step, backward, forward)
+            })
+            .collect();
+        let mut most: BTreeMap<usize, f64> = BTreeMap::new();
+        for (a, b, _, delay, backward, forward) in &coupled {
+            let change = |steps: f64| extents[*a].iter().map(|wave| wave.change(steps)).sum::<f64>();
+            *most.entry(*b).or_default() += backward.abs() * change(2.0 * delay) + forward.abs() * change(1.0);
+        }
+        // a little less, because the sums below are rounded
+        if most.values().all(|most| *most < 0.99 * f64::from(NOTHING)) {
+            return Vec::new();
+        }
+        let steps = course.steps;
         let mut pushes: BTreeMap<usize, Push> = BTreeMap::new();
-        for ((a, b, turned), sum) in together {
-            let z0 = (active.circuit.wires[a].z0 * quiet.circuit.wires[b].z0).sqrt();
-            let (inductive, capacitive) = (sum.henry / z0, sum.farad * z0);
-            let delay = sum.delay / course.step;
-            let backward = (inductive + capacitive) / 4.0 / sum.delay;
-            let forward = (capacitive - inductive) / 2.0 / course.step;
+        for (a, b, turned, delay, backward, forward) in coupled {
             let push = pushes.entry(b).or_insert_with(|| Push { wire: b, at_a: vec![0.0; steps], at_b: vec![0.0; steps] });
             let (near, far) = if turned { (&mut push.at_b, &mut push.at_a) } else { (&mut push.at_a, &mut push.at_b) };
-            let [there, back] = &course.waves[a];
-            let at = |wave: &[f32], when: f64| {
-                if when < 0.0 {
-                    return 0.0;
-                }
-                let index = when as usize;
-                let next = wave.get(index + 1).or(wave.last()).copied().unwrap_or(0.0);
-                f64::from(wave.get(index).copied().unwrap_or(0.0)) * (1.0 - when.fract()) + f64::from(next) * when.fract()
-            };
+            let [there, back] = [0, 1].map(|way| {
+                [0.0, 2.0 * delay, delay, delay + 1.0].map(|by| Late {
+                    wave: &course.waves[a][way],
+                    whole: by.ceil() as usize,
+                    part: by.ceil() - by,
+                })
+            });
             for now in 0..steps {
-                let time = now as f64;
-                let ends = |wave: &[f32]| {
-                    let first = backward * (at(wave, time) - at(wave, time - 2.0 * delay));
-                    let last = forward * (at(wave, time - delay) - at(wave, time - delay - 1.0));
-                    (first as f32, last as f32)
+                let ends = |[first, twice, once, after]: &[Late; 4]| {
+                    let near = backward * (first.at(now) - twice.at(now));
+                    let far = forward * (once.at(now) - after.at(now));
+                    (near as f32, far as f32)
                 };
                 // what runs back sees the ends the other way round
-                let ((near_there, far_there), (far_back, near_back)) = (ends(there), ends(back));
+                let ((near_there, far_there), (far_back, near_back)) = (ends(&there), ends(&back));
                 near[now] += near_there + near_back;
                 far[now] += far_there + far_back;
             }
         }
         pushes.into_values().collect()
+    }
+}
+
+/// A wave that arrives so many steps later.
+struct Late<'a> {
+    wave: &'a [f32],
+    whole: usize,
+    /// How far on it is towards the next value.
+    part: f64,
+}
+
+impl Late<'_> {
+    fn at(&self, now: usize) -> f64 {
+        let Some(index) = now.checked_sub(self.whole) else { return 0.0 };
+        let next = self.wave.get(index + 1).or(self.wave.last()).copied().unwrap_or(0.0);
+        f64::from(self.wave.get(index).copied().unwrap_or(0.0)) * (1.0 - self.part) + f64::from(next) * self.part
     }
 }
 

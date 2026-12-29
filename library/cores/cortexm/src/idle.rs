@@ -8,7 +8,7 @@
 //! "Everything as it was" is checked, not guessed. The outer loop now and then watches the core for a few hundred instructions
 //! from wherever it happens to be. When it comes back to the same place
 //! - all registers have to hold what they held (`State`);
-//! - every word in memory that was stored to has to hold its old value again;
+//! - every word in memory that was stored to has to hold its old value again, and nobody else may have written (`Memory::writes`);
 //! - every load from the bus has to be one the bus calls steady, and only until then (`Bus::steady`);
 //! - the bus has to say that the stores to it have left it as it was, and until when they would do so again (`Bus::came_round`):
 //!   a lock is taken and given back, a FIFO gets the same word and somebody takes it out;
@@ -19,8 +19,9 @@
 
 use crate::cpu::Cpu;
 use crate::exec::{Flow, Local};
-use crate::op::{FLAG1, Kind, Op};
-use crate::{Arch, Bus, Cycles, Memory};
+use crate::op::{FLAG0, FLAG1, Kind, Op};
+use crate::slow::is_private;
+use crate::{Arch, Bus, Cycles, Memory, Width};
 
 /// Instructions that are watched in vain before it is given up. Two rounds and the way to the first one have to fit.
 const BUDGET: u32 = 1_500;
@@ -40,8 +41,9 @@ struct State {
     r: [u32; 15],
     flags: u32,
     other_sp: u32,
-    /// PRIMASK, CONTROL, the event register.
-    modes: [bool; 4],
+    /// PRIMASK, FAULTMASK, CONTROL, the event register, the exclusive monitor, and whether the FPU is ready.
+    modes: [bool; 8],
+    basepri: u8,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -75,6 +77,10 @@ pub(crate) struct Idle {
     since: Cycles,
     instructions: u64,
     state: State,
+    /// The registers of the FPU and FPSCR, if the program uses them.
+    fp: ([u32; 32], [u32; 2]),
+    /// `Memory::writes`
+    writes: u64,
     /// Address and old value of the words stored to in this round.
     stores: Vec<(u32, u32)>,
 }
@@ -101,8 +107,10 @@ impl<A: Arch> Cpu<A> {
     fn state(&self) -> State {
         let mut r = [0; 15];
         r.copy_from_slice(&self.r[..15]);
-        let modes = [self.primask, self.use_psp, self.unprivileged, self.event];
-        State { r, flags: self.apsr(), other_sp: self.other_sp, modes }
+        let control = [self.use_psp, self.unprivileged, self.fp_context];
+        let [use_psp, unprivileged, fp_context] = control;
+        let modes = [self.primask, self.faultmask, use_psp, unprivileged, fp_context, self.event, self.exclusive, self.fp_ready];
+        State { r, flags: self.apsr(), other_sp: self.other_sp, modes, basepri: self.basepri }
     }
 
     pub(crate) fn run_watched<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) -> Flow {
@@ -118,7 +126,11 @@ impl<A: Arch> Cpu<A> {
         flow
     }
 
-    fn begin_round<B: Bus>(&mut self, bus: &mut B, local: Local) {
+    fn begin_round<B: Bus>(&mut self, mem: &Memory, bus: &mut B, local: Local) {
+        if self.fp_context {
+            self.idle.fp = (self.s, [self.fpscr, self.fp_flags]);
+        }
+        self.idle.writes = mem.writes();
         let (state, now) = (self.state(), self.now(local));
         let instructions = self.instructions + (now - self.cycles).wrapping_sub(self.extra_cycles);
         let idle = &mut self.idle;
@@ -143,7 +155,7 @@ impl<A: Arch> Cpu<A> {
                 self.idle.seeks -= 1;
                 return true;
             }
-            self.begin_round(bus, *local);
+            self.begin_round(mem, bus, *local);
         } else if local.pc == self.idle.start {
             self.idle.idling = self.is_the_same(mem, bus, self.now(*local));
             if self.idle.idling {
@@ -164,7 +176,7 @@ impl<A: Arch> Cpu<A> {
                     return true;
                 }
             }
-            self.begin_round(bus, *local);
+            self.begin_round(mem, bus, *local);
         }
         let (low, high) = self.idle.range;
         self.idle.range = (low.min(local.pc), high.max(local.pc));
@@ -175,7 +187,9 @@ impl<A: Arch> Cpu<A> {
     /// The round that is over has left everything as it was, and the next one will find it so.
     fn is_the_same<B: Bus>(&mut self, mem: &Memory, bus: &mut B, now: Cycles) -> bool {
         let same = !self.idle.spoilt
+            && self.idle.writes == mem.writes()
             && self.state() == self.idle.state
+            && (!self.fp_context || self.idle.fp == (self.s, [self.fpscr, self.fp_flags]))
             && self.idle.stores.iter().all(|&(address, old)| mem.read_u32(address) == Ok(old));
         self.idle.alike = same;
         if same && self.idle.used_bus {
@@ -227,18 +241,42 @@ impl<A: Arch> Cpu<A> {
         }
     }
 
-    /// The same for PUSH and STM.
+    /// The same for those that store several words, see `Cpu::multiple`.
     #[allow(clippy::trivially_copy_pass_by_ref)]
     pub(crate) fn watch_multiple(&mut self, mem: &Memory, op: &Op) {
         let count = op.imm.count_ones();
         let base = self.r[usize::from(op.b & 15)];
-        let bottom = match op.kind {
-            Kind::Push => self.r[13].wrapping_sub(count * 4),
-            Kind::Stm if op.b & FLAG1 == 0 => base,
-            _ => return self.idle.spoil(),
+        let before = op.b & FLAG1 != 0;
+        let (bottom, count) = match op.kind {
+            Kind::Push => (self.r[13].wrapping_sub(count * 4), count),
+            Kind::Stm => (if before { base.wrapping_sub(count * 4) } else { base }, count),
+            Kind::Strd => (if op.b & FLAG0 != 0 { base.wrapping_add(op.imm) } else { base }, 2),
+            Kind::VfpBlock if op.b & FLAG0 == 0 => (base.wrapping_add(op.imm as i16 as u32), op.imm >> 16),
+            _ => return,
         };
         for index in 0..count {
             self.watch_store(mem, bottom.wrapping_add(index * 4));
+        }
+    }
+
+    /// ARMv7-M: a load that the fast path left to `read_slow`, after it.
+    pub(crate) fn watch_slow_load<B: Bus>(&mut self, mem: &Memory, bus: &B, address: u32, now: Cycles) {
+        // SysTick and the cycle counter; the rest of the private registers only changes when the program or an exception does it
+        if matches!(address, 0xE000_E010..=0xE000_E01F | 0xE000_1000..=0xE000_1FFF) {
+            self.idle.spoil();
+        } else if !is_private(address) && mem.read_u8(address).is_err() {
+            self.watch_load(bus.steady(address, now));
+        }
+    }
+
+    /// ARMv7-M: a store that the fast path left to `write_slow`, before it.
+    pub(crate) fn watch_slow_store(&mut self, mem: &Memory, address: u32, width: Width) {
+        if is_private(address) {
+            self.idle.spoil();
+        } else if mem.is_writable(address) {
+            self.watch_store(mem, address.wrapping_add(width.bytes() - 1)); // not aligned
+        } else {
+            self.watch_bus_store();
         }
     }
 }

@@ -1,7 +1,8 @@
 //! What the Sensirion sensors share: words with a checksum, answers that can be read once, and what is said to programs in a
 //! hurry.
 use super::shell::Io;
-use board::{Kind, Ns, Severity, Story};
+use super::warn::warn_about;
+use board::{Kind, Ns, Story};
 
 /// CRC-8, polynomial 0x31, start 0xFF (SHT40 datasheet, table 7).
 pub fn crc(bytes: &[u8]) -> u8 {
@@ -63,7 +64,7 @@ impl Wait {
     pub fn begin(&mut self, io: &mut Io, longest: Ns) {
         if let (Some(at), false) = (self.refused, self.served) {
             let (waited, needed) = (ms(at - self.since), ms(self.longest));
-            io.tell(Severity::Warning, Kind::Silent, |name| {
+            warn_about(io, Kind::Silent, "its result", |name| {
                 Story::new(format!("{name} is asked for its result before it is ready, and not again: it gives none"))
                     .shows("asked after", format!("{waited} ms"))
                     .shows("may measure for", format!("{needed} ms"))
@@ -85,7 +86,7 @@ impl Wait {
         self.served = true;
         if self.refused.is_none() && waited < self.longest {
             let (waited, needed) = (ms(waited), ms(self.longest));
-            io.tell(Severity::Warning, Kind::Silent, |name| {
+            warn_about(io, Kind::Silent, "its time", |name| {
                 Story::new(format!("{name} is read before every chip of its type is ready"))
                     .shows("asked after", format!("{waited} ms"))
                     .shows("may measure for", format!("{needed} ms"))
@@ -100,7 +101,7 @@ fn ms(time: Ns) -> f64 {
 
 /// A serial number for the part called `reference`, the same in every run.
 pub fn serial(reference: &str) -> [u16; 3] {
-    let hash = reference.bytes().fold(0xCBF2_9CE4_8422_2325, |h: u64, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01B3));
+    let hash = crate::random::hash(reference);
     [(hash >> 32) as u16, (hash >> 16) as u16, hash as u16]
 }
 

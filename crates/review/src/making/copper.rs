@@ -42,8 +42,7 @@ fn not_connected(check: &mut Check) {
     let open = &check.board.in_pieces;
     let Some((_, words)) = open.first() else { return };
     // an area without its filling in the file is filled when the files for the maker are written
-    let is_unfilled =
-        check.board.layout.zones.iter().any(|own| own.keepout.is_none() && own.layers != 0 && own.filled.is_empty());
+    let is_unfilled = check.board.layout.zones.iter().any(kicad::layout::Zone::is_unfilled);
     let mut why = format!("{words}.");
     if is_unfilled {
         why += " Some areas have no filling in the file, so it may be only that: fill them (B) and look again.";

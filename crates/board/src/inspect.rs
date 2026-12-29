@@ -61,13 +61,17 @@ impl Fabric {
             if info.external || info.pins.len() > 100 {
                 continue;
             }
-            let Some(reading) = self.estimate(index).filter(|reading| reading.coolest() > TOO_HOT) else { continue };
+            let (watts, heat) = self.estimate(index);
+            let [coolest, hottest] = heat.range;
+            if coolest <= TOO_HOT {
+                continue;
+            }
             let name = self.core.part_info[index].reference.clone();
+            // no word of its own: that a part carries too much current, as its model may say already, is the same trouble
             self.core.report(Severity::Error, Kind::Limits, &[&name], || {
-                Story::new(format!("{name} gets far too hot")).shows("power", format!("{:.2} W", reading.watts)).shows(
-                    "temperature, estimated",
-                    format!("{:.0} °C to {:.0} °C", reading.celsius_range[0], reading.celsius_range[1]),
-                )
+                Story::new(format!("{name} gets far too hot"))
+                    .shows("power", format!("{watts:.2} W"))
+                    .shows("temperature, estimated", format!("{coolest:.0} °C to {hottest:.0} °C"))
             });
         }
     }

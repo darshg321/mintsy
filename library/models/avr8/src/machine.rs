@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 /// How often the supply is looked at. The reset pin is heard at once.
 const HOUSEKEEPING: Ns = 500_000;
+/// A button, a supervisor or a programmer holds a chip in reset for less than this. Whatever does so for longer keeps it from working.
+const PATIENCE: Ns = 500_000_000;
 /// The supply current is averaged over this long.
 const METER_WINDOW: Ns = 10_000_000;
 /// So many restarts by the watchdog in this time are a loop.
@@ -103,7 +105,7 @@ impl Avr8 {
         let own = soc.chip.signature;
         if let Some(other) = firmware.and_then(Firmware::signature).filter(|other| *other != own) {
             let (name, chip) = (soc.name.clone(), soc.chip.name.clone());
-            board.report(Severity::Error, Kind::Program, &[&name], || {
+            board.report(Severity::Error, Kind::Program, &[&name, "signature"], || {
                 format!(
                     "the program of {name} says that it is for a chip with the signature {other:02X?}; the {chip} has {own:02X?}"
                 )
@@ -423,6 +425,7 @@ impl Avr8 {
                     Held::NoClock,
                     Severity::Error,
                     Kind::Silent,
+                    "clock",
                     &format!("the fuses (low byte {low:02X}) ask for {what}, so it does not start"),
                 );
             }
@@ -448,7 +451,7 @@ impl Avr8 {
         let part = self.soc.part;
         self.soc.fabric.loads(part, false);
         if self.firmware.is_none() && self.flash.words().iter().all(|word| *word == 0xFFFF) {
-            self.hold(Held::Empty, Severity::Warning, Kind::Program, "it has no program, so it does nothing");
+            self.hold(Held::Empty, Severity::Warning, Kind::Program, "program", "it has no program, so it does nothing");
             return;
         }
         self.held = Held::Running;
@@ -493,15 +496,15 @@ impl Avr8 {
         if let Some(first) = self.restarts[0].filter(|first| now - first < RESTART_WINDOW) {
             let name = self.soc.name.clone();
             let seconds = (now - first) as f64 / 1e9;
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "restarts"], || {
                 format!("the program of {name} restarted {RESTARTS} times in {seconds:.1} s because its watchdog expires: it never gets going")
             });
         }
     }
-    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, message: &str) {
+    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, about: &str, message: &str) {
         self.held = held;
         let name = self.soc.name.clone();
-        self.soc.fabric.report(severity, kind, &[&name], || format!("{name}: {message}"));
+        self.soc.fabric.report(severity, kind, &[&name, about], || format!("{name}: {message}"));
     }
 
     // ---- supply ------------------------------------------------------------------------------------------
@@ -552,7 +555,7 @@ impl Avr8 {
         }
         if vcc > VCC_MAX {
             let name = self.soc.name.clone();
-            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name, "VCC"], || {
                 format!("{name} gets {vcc:.2} V; more than {VCC_MAX} V destroys it")
             });
         }
@@ -584,9 +587,7 @@ impl Avr8 {
             }
         }
         let low = self.reset_pin.is_some_and(|pin| self.soc.fabric.level(pin) == Level::Low);
-        if !low {
-            self.low_since = None;
-        }
+        self.low_since = low.then(|| self.low_since.unwrap_or(now));
         match self.held {
             Held::NoPower | Held::BrownOut if low => self.held = Held::ResetPin,
             Held::NoPower => self.reset(Cause::PowerOn),
@@ -594,7 +595,7 @@ impl Avr8 {
             Held::ResetPin if !low => self.reset(Cause::External),
             Held::ResetPin => {}
             _ if low => {
-                let since = *self.low_since.get_or_insert(now);
+                let since = self.low_since.unwrap_or(now);
                 if now >= since + RESET_PULSE {
                     self.enter_reset();
                     self.held = Held::ResetPin;
@@ -608,6 +609,12 @@ impl Avr8 {
         }
         if let Held::Starting(at) = self.held {
             self.check_at = self.check_at.min(at);
+        }
+        if self.low_since.is_some_and(|since| now - since >= PATIENCE) {
+            let name = self.soc.name.clone();
+            self.soc.fabric.report(Severity::Error, Kind::Silent, &[&name, "RESET"], || {
+                format!("{name}: RESET is low, so the chip does not run")
+            });
         }
         self.meter_supply();
         self.check_cable();

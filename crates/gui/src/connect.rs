@@ -3,6 +3,7 @@ use crate::app::App;
 use crate::glance::plain;
 use crate::link::{Asked, Link};
 use crate::live::{Board, Now, Plug};
+use crate::read::{list, text};
 use crate::theme;
 use crate::tools::feed;
 use crate::widgets::{caption, dim};
@@ -63,11 +64,10 @@ impl Connect {
         self.asked = None;
         match answer {
             Ok(reads) => {
-                let text = |value: &Value| value.as_str().map(str::to_owned);
-                let contacts = reads["contacts"].as_array().into_iter().flatten();
-                self.wires = contacts.map(|own| (text(&own["contact"]).unwrap_or_default(), text(&own["pin"]))).collect();
+                let wire = |own: &Value| (text(&own["contact"]), own["pin"].as_str().map(str::to_owned));
+                self.wires = list(&reads["contacts"]).map(wire).collect();
                 let plus = self.wires.first().and_then(|(_, pin)| pin.as_deref());
-                let net = reads["pins"].as_array().into_iter().flatten().find(|own| own["pin"].as_str() == plus);
+                let net = list(&reads["pins"]).find(|own| own["pin"].as_str() == plus);
                 let named = net.and_then(|own| feed::volts_of(own["net"].as_str()?));
                 // the value of a connector is often what goes in there
                 let usual = || reads["figures"]["volts"].as_f64();
@@ -90,9 +90,8 @@ fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: 
     if ui.memory(|memory| memory.focused().is_none()) {
         field.request_focus();
     }
-    let text = |thing: &Value, key: &str| thing[key].as_str().unwrap_or_default().to_owned();
     let is_found = |thing: &&Value| {
-        let words = ["is", "model"].map(|key| text(thing, key)).join(" ").to_lowercase();
+        let words = ["is", "model"].map(|key| text(&thing[key])).join(" ").to_lowercase();
         search.to_lowercase().split_whitespace().all(|word| words.contains(word))
     };
     let [fits, others] = [fits, others].map(|things| things.iter().filter(is_found).collect::<Vec<_>>());
@@ -100,11 +99,11 @@ fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: 
         let says = dim(ui, "Nothing here is called that");
         ui.label(says);
     }
-    let mut wanted = fits.iter().chain(&others).next().filter(|_| goes).map(|thing| text(thing, "model"));
+    let mut wanted = fits.iter().chain(&others).next().filter(|_| goes).map(|thing| text(&thing["model"]));
     let mut list = |ui: &mut Ui, things: &[&Value]| {
         for thing in things {
-            let model = text(thing, "model");
-            if ui.selectable_label(model == now, text(thing, "is")).clicked() {
+            let model = text(&thing["model"]);
+            if ui.selectable_label(model == now, text(&thing["is"])).clicked() {
                 wanted = Some(model);
             }
         }
@@ -121,10 +120,7 @@ fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     let Some(mut own) = app.detail.connect.take() else { return };
     own.catch_up(board);
-    let pins: Vec<(&str, String)> = own.reads["pins"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let pins: Vec<(&str, String)> = list(&own.reads["pins"])
         .filter_map(|pin| {
             let (place, net) = (pin["pin"].as_str()?, pin["net"].as_str()?);
             let number = place.rsplit_once('.').map_or(place, |(_, number)| number);

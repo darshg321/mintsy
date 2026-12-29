@@ -1,11 +1,11 @@
 //! MOSFETs as switches: channel, body diode, gate limits.
 use crate::passive::Junction;
-use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Severity};
+use kit::electrical::PATIENCE;
 use serde_json::{Value, json};
 
 /// A gate floats until the firmware has set up its pins, and passes every voltage on its way up behind a capacitor. Only what lasts is worth
 /// a word.
-const PATIENCE: Ns = 1_000_000_000;
 const LOOK_AGAIN: u32 = 0;
 
 /// What is wrong with the voltage at the gate, if it stays like that.
@@ -142,7 +142,8 @@ impl Part for Mosfet {
         let doubt = match self.vgs {
             None if in_use => Some(Doubt::Floats),
             Some(vgs) if vgs.abs() > limit => {
-                ctx.report(Severity::Error, Kind::Limits, &[&name], || {
+                // not to be taken for the same as too much current
+                ctx.report(Severity::Error, Kind::Limits, &[&name, "its gate"], || {
                     format!(
                         "{name} has {:.1} V between gate and source but is rated for {limit} V: the gate breaks down",
                         vgs.abs()
@@ -170,7 +171,8 @@ impl Part for Mosfet {
     fn on_timer(&mut self, ctx: &mut Ctx, _token: u32) {
         let (Some((pins, ..)), Some(doubt)) = (&self.wiring, self.doubt) else { return };
         let (name, gate, vgs) = (ctx.reference(), ctx.net_name(pins.gate), self.vgs.unwrap_or(0.0).abs());
-        ctx.report(Severity::Warning, Kind::Level, &[&name], || match doubt {
+        let what = if doubt == Doubt::Floats { "its open gate" } else { "its weak gate" };
+        ctx.report(Severity::Warning, Kind::Level, &[&name, what], || match doubt {
             Doubt::Floats => format!("the gate of {name} ({gate}) floats, so nothing decides whether the FET is on or off"),
             Doubt::Weak => {
                 format!("{name} is only just switched on ({vgs:.1} V gate drive): expect high resistance and heat")

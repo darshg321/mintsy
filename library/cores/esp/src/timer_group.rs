@@ -1,7 +1,7 @@
 //! Timer groups 0 and 1 (TRM chapter 12): two 54-bit timers each, the main system watchdog (chapter 13), and the counter
-//! that measures the slow RTC clock against the crystal. Owner: espsoc.
+//! that measures the slow RTC clock against the crystal.
 use crate::clock::{Ticks, XTAL, ticks_of};
-use crate::counter::{Bite, Counter, Watchdog};
+use crate::counter::{Bite, Counter, Watchdog, half, put_half};
 use crate::events::{NEVER, slot};
 use crate::interrupt::source;
 use crate::reset::ResetCause;
@@ -91,9 +91,11 @@ impl TimerGroup {
         }
     }
 
-    /// Length of a watchdog stage. Its clock is the APB clock through a prescaler.
+    /// Length of a watchdog stage. Its clock is the APB clock through a prescaler, or with `WDT_USE_XTAL`, which only the ESP32-C3 has,
+    /// the crystal (C3 TRM 12.2.2.1).
     fn hold(&self, stage: usize, apb: Ticks) -> Ticks {
-        Ticks::from(self.dog[2 + stage]).saturating_mul(Ticks::from((self.dog[1] >> 16).max(1)) * apb)
+        let clock = if self.dog[0] >> 21 & 1 != 0 { XTAL } else { apb };
+        Ticks::from(self.dog[2 + stage]).saturating_mul(Ticks::from((self.dog[1] >> 16).max(1)) * clock)
     }
     fn bite(&self, stage: usize) -> Bite {
         Bite::from_bits(self.dog[0] >> (29 - 2 * stage) & 3)
@@ -102,13 +104,6 @@ impl TimerGroup {
     fn guards_boot(&self) -> bool {
         self.dog[0] >> 14 & 1 != 0
     }
-}
-
-const fn half(value: u64, high: bool) -> u32 {
-    if high { (value >> 32) as u32 } else { value as u32 }
-}
-const fn put(old: u64, value: u32, high: bool) -> u64 {
-    if high { old & 0xFFFF_FFFF | ((value & 0x3F_FFFF) as u64) << 32 } else { old & !0xFFFF_FFFF | value as u64 }
 }
 
 impl Soc {
@@ -263,8 +258,8 @@ impl Soc {
                         timer.shown = timer.value(now);
                         return;
                     }
-                    r @ 4..=5 => timer.alarm = put(timer.alarm, value, r == 5),
-                    r @ 6..=7 => timer.load = put(timer.load, value, r == 7),
+                    r @ 4..=5 => timer.alarm = put_half(timer.alarm, value, r == 5) & MASK,
+                    r @ 6..=7 => timer.load = put_half(timer.load, value, r == 7) & MASK,
                     8 => timer.set(now, timer.load),
                     _ => {}
                 }

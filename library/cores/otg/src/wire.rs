@@ -46,6 +46,14 @@ pub trait Gadget {
     /// The size of the packets of an OUT endpoint, and the data toggle that it expects.
     fn out_size(&self, endpoint: usize) -> usize;
     fn expects_odd(&self, endpoint: usize) -> bool;
+
+    /// Runs after every change: whether the computer drives the bus, by resetting it or by sending frames.
+    fn follow_bus(&mut self, _now: Ns, _driven: bool) {}
+    /// What the device does by itself, and when next.
+    fn tick(&mut self, _now: Ns) {}
+    fn next_event(&self) -> Option<Ns> {
+        None
+    }
 }
 
 const MS: Ns = 1_000_000;

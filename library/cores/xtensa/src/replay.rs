@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use crate::cpu::Cpu;
-use crate::{Access, Bus, BusError, Cycles, Memory, Stop, Width, sr};
+use crate::{Access, Bus, BusError, Core, Cycles, Memory, Stop, Width, sr};
 
 pub(crate) const VECTORS: u32 = 0x4037_8000;
 pub(crate) const EXIT: u32 = 0x4037_8800;

@@ -1,4 +1,4 @@
-//! GDMA, five pairs of channels between peripherals and memory (TRM chapter 3). Owner: espio.
+//! GDMA, five pairs of channels between peripherals and memory (TRM chapter 3).
 //!
 //! A channel is a cursor into a linked list of buffers. The peripheral decides when bytes move: it takes or gives as many
 //! as fit into one of its events, and the channel follows the list and raises its interrupts. Nothing here takes time,
@@ -13,7 +13,6 @@ use crate::soc::Soc;
 pub(crate) mod dma_peripheral {
     /// SPI2, SPI3.
     pub const SPI: usize = 0;
-    pub const UHCI: usize = 2;
     pub const I2S: usize = 3;
     pub const LCD_CAM: usize = 5;
     pub const AES: usize = 6;
@@ -139,18 +138,10 @@ impl Gdma {
     fn channel(links: &[Link; CHANNELS], peripheral: usize) -> Option<usize> {
         links.iter().position(|l| l.peripheral as usize == peripheral)
     }
-    /// The out channel of a peripheral has something for it.
-    pub fn has_data(&self, peripheral: usize) -> bool {
-        Self::channel(&self.tx, peripheral).is_some_and(|c| self.tx[c].running)
-    }
-    /// The in channel of a peripheral takes something from it.
-    pub fn has_room(&self, peripheral: usize) -> bool {
-        Self::channel(&self.rx, peripheral).is_some_and(|c| self.rx[c].running)
-    }
 }
 
 impl Soc {
-    pub(crate) fn gdma_reset(&mut self, _mem: &mut Memory) {
+    pub(crate) fn gdma_reset(&mut self) {
         self.gdma = Gdma::default();
         for channel in 0..CHANNELS {
             self.events.set(slot::GDMA + channel, NEVER);
@@ -330,7 +321,7 @@ impl Soc {
         self.gdma_copy(mem, channel);
     }
 
-    pub(crate) fn gdma_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn gdma_read(&mut self, offset: u32) -> u32 {
         let (channel, register) = ((offset / 0xC0) as usize, offset % 0xC0);
         if channel >= CHANNELS {
             return match offset {

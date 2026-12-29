@@ -1,5 +1,4 @@
 //! Wi-Fi and Bluetooth: a radio that does what it is told but never hears anybody, like a chip in a sealed metal box.
-//! Owner: espio.
 //!
 //! The registers of radio, baseband and MAC are not documented. They read back what was written, and the bits that the boot
 //! ROM and the libraries of ESP-IDF 6.1 wait for say that the work is done. Which ones was found by running the start-up and

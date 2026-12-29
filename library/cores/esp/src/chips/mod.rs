@@ -39,6 +39,8 @@ pub struct Chip {
     pub(crate) direct_input: fn(usize) -> bool,
     /// The IO MUX register of a pad after a reset.
     pub(crate) mux_after_reset: fn(usize) -> u32,
+    /// Pads for which the drive strengths 1 and 2 mean the opposite.
+    pub(crate) swapped_strengths: u64,
     /// Pads of USB: D- and D+.
     pub(crate) usb_pads: [usize; 2],
     /// Pad and bit of `GPIO_STRAP`.
@@ -103,6 +105,7 @@ pub static S3: Chip = Chip {
     direct_output: signal::direct_output,
     direct_input: signal::direct_input,
     mux_after_reset: gpio::mux_after_reset,
+    swapped_strengths: 1 << 17 | 1 << 18, // TRM register 6.36
     usb_pads: [19, 20],
     straps: &[(46, 2), (0, 3), (45, 4), (3, 5)],
     boot_pad: 0,

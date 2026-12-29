@@ -14,7 +14,7 @@ use crate::cpu::cause;
 use crate::pie::{encode, transfer};
 use crate::pie_table::TABLE;
 use crate::replay::{CODE, DATA, EXIT, NoBus, VECTORS, jump, memory};
-use crate::{Bus, BusError, Cpu, Cycles, Memory, Width, sr};
+use crate::{Bus, BusError, Core, Cpu, Cycles, Memory, Width, sr};
 
 /// Room for a load or store at every place a test uses.
 const ADDRESS: u32 = DATA + 64;

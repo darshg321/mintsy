@@ -130,7 +130,11 @@ impl Core {
         }
         for index in self.solver.net_pins.range(net) {
             let pin = PinId(self.solver.net_pins.at(index));
-            let Some((min, max)) = self.survives(pin).filter(|(min, max)| volts < *min || volts > *max) else { continue };
+            let is_beyond = |(min, max): &(f64, f64)| volts < *min || volts > *max;
+            let Some((min, max)) = self.survives(pin).filter(is_beyond) else { continue };
+            if self.net(pin) != net {
+                continue; // of a plug-in that is pulled out
+            }
             let (name, label, net_name) = (self.reference(pin).to_string(), self.label(pin), self.net_name(net).to_string());
             // through a resistor the protection diode of the pin copes, though nobody should count on that
             let severity = if strong { Severity::Error } else { Severity::Warning };
@@ -203,7 +207,7 @@ impl Core {
             }
             _ => {
                 let cause = self.where_current_goes(net, pin);
-                self.report(Severity::Error, Kind::Limits, &[&name, &net_name], || {
+                self.report(Severity::Error, Kind::Limits, &[&name, &net_name, "current"], || {
                     fight(Story::new(format!("{label} has to deliver more current than a logic output can{cause}")))
                 });
             }

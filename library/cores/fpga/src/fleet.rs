@@ -110,11 +110,7 @@ impl<M: Model> Member<M> {
     fn plan(&mut self, before: &[Self], now: Ns) {
         let known = self.feeds.iter().map(|(from, _)| before[*from].horizon).min().unwrap_or(Ns::MAX);
         let waves = &self.waves;
-        let is_moved = |(from, list): &(usize, Vec<(Signal, Signal)>)| {
-            let theirs = &before[*from].waves;
-            list.iter().any(|(there, here)| theirs.moves(*there) || theirs.now(*there) != waves.now(*here))
-        };
-        let is_moved = self.feeds.iter().any(is_moved);
+        let is_moved = self.feeds.iter().any(|(from, list)| before[*from].waves.has_news_for(waves, list));
         self.sources.pass(now);
         let feeds = &self.feeds;
         let planned = self.sources.plan_ahead(&mut self.waves, known, is_moved, |waves| {
@@ -189,17 +185,28 @@ impl<M: Model> Fleet<M> {
         if !self.members.iter().any(is_new) {
             return;
         }
+        // what hangs on a clock takes what the others had before it moved
+        let is_clock = self.members.iter().any(|member| member.waves.is_clock(input));
         let mut reached = 0_u64;
         for index in 0..self.members.len() {
             let (before, rest) = self.members.split_at_mut(index);
             let member = &mut rest[0];
-            if is_new(member) || member.feeds.iter().any(|(from, _)| reached >> from & 1 == 1) {
-                reached |= 1 << index;
-                member.refresh(before);
-                member.horizon = self.now;
+            let is_behind = member.feeds.iter().any(|(from, _)| reached >> from & 1 == 1);
+            let is_new = is_new(member);
+            if !is_behind && !is_new {
+                continue;
             }
+            if is_behind || is_clock || !member.waves.can_turn(input) {
+                member.refresh(before);
+            }
+            if !is_clock && is_new {
+                member.waves.set(input, level);
+            }
+            reached |= u64::from(is_clock || is_behind || member.waves.is_taken()) << index;
+            // what is left of its block, if it goes on with it
+            member.horizon = member.waves.next_event().and(member.waves.last_time()).unwrap_or(self.now);
         }
-        for member in self.members.iter_mut().filter(|member| !member.waves.is_unused(input)) {
+        for member in self.members.iter_mut().filter(|member| is_clock && !member.waves.is_unused(input)) {
             member.waves.set(input, level);
         }
         self.look();

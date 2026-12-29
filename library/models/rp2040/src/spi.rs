@@ -93,7 +93,7 @@ impl Soc {
         let spi = &mut self.spi[index];
         if spi.frame.is_none() && spi.is_on() && peri > 0.0 && !spi.tx.is_empty() {
             if spi.control[1] & 4 != 0 {
-                self.complain("an SPI controller is a slave, which is not simulated: it hears nothing");
+                self.complain("SPI slave", "an SPI controller is a slave, which is not simulated: it hears nothing");
                 return;
             }
             let value = spi.tx.pop_front().unwrap_or(0);
@@ -151,9 +151,10 @@ impl Soc {
             return value & (u16::MAX >> (16 - bits));
         }
         if !matches!(bits, 8 | 16) {
-            self.complain(&format!(
-                "SPI frames of {bits} bits are not simulated, only 8 and 16: the other side hears whole bytes"
-            ));
+            self.complain(
+                "SPI frames",
+                &format!("SPI frames of {bits} bits are not simulated, only 8 and 16: the other side hears whole bytes"),
+            );
         }
         self.at_board();
         let hz = (self.clocks.hz(clocks::PERI) / f64::from(self.spi[index].divider())) as u32;

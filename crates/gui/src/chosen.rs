@@ -5,6 +5,7 @@ use crate::glance::{amps, count, hand_name, is_supply, level, plain, volts, watt
 use crate::hands::Finger;
 use crate::icons::{self, Icon};
 use crate::live::{Board, Grip, Now};
+use crate::read::{self, list, texts};
 use crate::stage::Thing;
 use crate::theme;
 use crate::tools::Tool;
@@ -232,8 +233,7 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
             app.carry_out(crate::menus::turn_picture(now, name));
         }
     }
-    let reads =
-        app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
+    let reads = app.detail.part.look(&app.link, &app.now, EVERY, "part", || json!({ "part": name })).cloned();
     let reads = reads.unwrap_or_default();
     let mut lines = Vec::new();
     // a chip whose own need is not known seems to give what its pins do
@@ -371,9 +371,7 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
     let c = theme::of(ui);
     let mut to = None;
     let spec = board.part(name)?;
-    let amps_of = |pin: &str| {
-        reads["pins"].as_array().into_iter().flatten().find(|read| read["pin"] == pin).and_then(|read| read["amps"].as_f64())
-    };
+    let amps_of = |pin: &str| list(&reads["pins"]).find(|read| read["pin"] == pin).and_then(|read| read["amps"].as_f64());
     let used = &now.status(name)["pins"];
     let wide = ui.available_width();
     let names = spec
@@ -513,20 +511,17 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
 
 /// What this computer sees of the board through a USB cable.
 fn usb(app: &mut App, ui: &mut Ui) {
-    let reads = app.detail.usb.look(&app.link, EVERY * 2, "usb", || json!({})).cloned().unwrap_or_default();
+    let reads = app.detail.usb.look(&app.link, &app.now, EVERY * 2, "usb", || json!({})).cloned().unwrap_or_default();
     rule(ui);
     ui.label(RichText::new("USB devices of the board").font(theme::strong()));
-    let devices = reads["devices"].as_array().map_or(&[][..], Vec::as_slice);
-    if devices.is_empty() {
+    let devices = list(&reads["devices"]);
+    if devices.len() == 0 {
         let text = dim(ui, "Nothing answers so far.");
         ui.label(text);
     }
     for device in devices {
         let name = device["name"].as_str().or_else(|| device["part"].as_str()).unwrap_or_default();
-        let words = |value: &Value| {
-            value.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect::<Vec<_>>()
-        };
-        let files = if device["files"].is_array() { words(&device["files"]) } else { words(&device["serial_ports"]) };
+        let files = texts(&device[if device["files"].is_array() { "files" } else { "serial_ports" }]);
         let more: Vec<String> = [&device["id"], &device["trouble"]]
             .into_iter()
             .filter_map(|value| value.as_str().map(str::to_owned))
@@ -578,10 +573,7 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
         shown.push(format!("Not simulated: {leaves}"));
     }
     // with the address, and what there is to say about it
-    let sheets: Vec<(&str, &str, String)> = library["datasheets"]
-        .as_array()
-        .into_iter()
-        .flatten()
+    let sheets: Vec<(&str, &str, String)> = list(&library["datasheets"])
         .filter_map(|sheet| {
             let url = sheet["url"].as_str().filter(|url| url.starts_with("http"))?;
             Some((
@@ -614,16 +606,12 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
         }
     }
     let Some(figures) = figures.filter(|figures| !figures.is_empty()) else { return };
-    let title = if figures.len() == 1 {
-        "1 figure from the datasheet".to_owned()
-    } else {
-        format!("{} figures from the datasheet", figures.len())
-    };
+    let title = format!("{} from the datasheet", count(figures.len(), "figure"));
     egui::CollapsingHeader::new(title).id_salt("figures").show(ui, |ui| {
         for (name, figure) in figures {
             let value = match &figure["value"] {
                 Value::String(text) => text.clone(),
-                Value::Number(value) => number(value.as_f64().unwrap_or(0.0)),
+                value @ Value::Number(_) => number(read::number(value)),
                 other => other.to_string(),
             };
             line(ui, &name.replace('_', " "), &value);

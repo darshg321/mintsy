@@ -653,3 +653,84 @@ fn a_held_bus_changes_nothing() {
         assert_eq!(run(Some(step)), alone, "{step}");
     }
 }
+
+/// Now and then changes its register, or a word in memory as a DMA does, and tells nobody.
+struct Quiet {
+    next: Cycles,
+    register: u32,
+    is_quiet: bool,
+    reads: u32,
+    seen: Vec<(Cycles, u32)>,
+}
+impl Bus for Quiet {
+    fn read(&mut self, _: &mut Memory, _: u32, _: Width, _: Cycles) -> Result<u32, BusError> {
+        self.reads += 1;
+        Ok(self.register)
+    }
+    fn write(&mut self, _: &mut Memory, _: u32, _: Width, value: u32, now: Cycles) -> Result<(), BusError> {
+        self.seen.push((now, value));
+        Ok(())
+    }
+    fn deadline(&self) -> Cycles {
+        self.next
+    }
+    fn tick(&mut self, mem: &mut Memory, now: Cycles) {
+        self.is_quiet = false;
+        self.next = now + 1 + u64::from((now as u32).wrapping_mul(0x9E37_79B9) >> 17);
+        match self.next % 3 {
+            0 => self.register += 2,
+            1 => mem.write_u32(RAM, now as u32 & !1).unwrap(),
+            _ => {}
+        }
+    }
+    fn steady(&self, _: u32, _: Cycles) -> Cycles {
+        Cycles::MAX
+    }
+    fn begin_round(&mut self, _: Cycles) {
+        self.is_quiet = true;
+    }
+    fn came_round(&mut self, stored: bool, _: Cycles) -> Cycles {
+        if stored || !self.is_quiet { 0 } else { Cycles::MAX }
+    }
+    fn irq_lines(&self) -> [u32; 4] {
+        [0; 4]
+    }
+}
+
+/// A loop that waits for a word in memory and a register at once is not gone through again and again, and still sees every change in
+/// the cycle in which it would have without that.
+#[test]
+fn waiting_is_skipped_and_nothing_is_missed() {
+    fn check<A: Arch>(read: u16, work: &[u16]) {
+        // r0 = 0x4000_0000, r1 = RAM; loop: ldr r2,[r1]; `read`; adds r4,r2,r3; push {r4,r5}; pop {r4,r5}; ...
+        let mut program = vec![0x2001, 0x0780, 0x2101, 0x0749, 0x680A, read, 0x18D4, 0xB430, 0xBC30];
+        program.extend(work);
+        // cmp r4,r6; beq loop; mov r6,r4; str r6,[r0,#4]; b loop
+        let back = |at: usize| (4 - at as i32 - 2) as u32;
+        let at = program.len();
+        program.extend([0x42B4, 0xD000 | back(at + 1) as u16 & 0xFF, 0x4626, 0x6046, 0xE000 | back(at + 4) as u16 & 0x7FF]);
+        let run = |plain: bool| {
+            let (mut cpu, mut mem) = machine_of::<A>(&program, &[0xE7FE]);
+            cpu.scs.cpacr = 0xF0_0000;
+            cpu.set_plain(plain);
+            let mut bus = Quiet { next: 900, register: 1, is_quiet: false, reads: 0, seen: Vec::new() };
+            assert_eq!(cpu.run(&mut mem, &mut bus, 3_000_000), Stop::Deadline);
+            assert_eq!(cpu.exception, 0);
+            ((cpu.cycles(), cpu.pc(), cpu.instructions(), cpu.r, cpu.s, bus.seen), bus.reads)
+        };
+        let ((plain, all), (skipped, some)) = (run(true), run(false));
+        assert!(plain.5.len() > 40 && some * 3 <= all, "{} changes, {some} of {all} reads", plain.5.len());
+        assert_eq!(skipped, plain);
+    }
+    // ldr r3,[r0], or movs r3,#1: a program that only looks into its memory
+    let (bus, memory) = (0x6803, 0x2301);
+    check::<V6m>(bus, &[]);
+    check::<V6m>(memory, &[]);
+    check::<V7m>(memory, &[]);
+    check::<V7m>(bus, &[0xE9C1, 0x4504]); // strd r4,r5,[r1,#16]
+    // cmp r4,r6; ite eq; addeq r5,r4,#1; subne r5,r4,#1; vmov s0,r4; vadd.f32 s1,s0,s0; vstr s1,[r1,#8]; vpush {s0,s1}; vpop {s2,s3}
+    check::<V7em>(
+        bus,
+        &[0x42B4, 0xBF0C, 0x1C65, 0x1E65, 0xEE00, 0x4A10, 0xEE70, 0x0A00, 0xEDC1, 0x0A02, 0xED2D, 0x0A02, 0xECBD, 0x1A02],
+    );
+}

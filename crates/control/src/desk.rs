@@ -390,7 +390,7 @@ fn target(args: &Args) -> Result<Target, String> {
     let (project, is_new) = match (known.find(board)?, args.text("project")) {
         (Some(project), None) => (project, false),
         (_, Some(folder)) => {
-            let (board, folder) = (kicad::expand_home(board), kicad::expand_home(folder));
+            let (board, folder) = (crate::file::expand(board), crate::file::expand(folder));
             let place = known.plan(&board, &folder, wanted.as_deref())?;
             (known.make(&board, &folder, wanted.as_deref())?, place.is_new)
         }
@@ -427,7 +427,7 @@ fn target_again(target: &Target) -> Option<String> {
 fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target) -> Result<String, String> {
     let board = match target {
         Target::Project { project, .. } => project.folder().to_owned(),
-        _ => host::fs::absolute(kicad::expand_home(given["board"].as_str().unwrap_or_default()))
+        _ => host::fs::absolute(crate::file::expand(given["board"].as_str().unwrap_or_default()))
             .map_err(|error| error.to_string())?,
     };
     let folder = if host::fs::is_dir(&board) { Some(board.as_path()) } else { board.parent() };

@@ -2,15 +2,17 @@
 //!
 //! There is one model for all of them. What a chip does is written in its entry in `library/logic/` the way its
 //! datasheet writes it, as function tables; what its pins need and deliver comes from the entry of its family.
+mod bytes;
+
 use crate::passive::Junction;
 use board::{Clock, Ctx, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Story, Wave};
+use bytes::Bytes;
+use kit::electrical::PATIENCE;
 use library::logic::{Out, Row};
 use library::{Cell as CellText, Library};
 use serde_json::{Map, Value, json};
 use std::rc::Rc;
 
-/// Time a floating or half-way input gets before it is reported: firmware has to set up its pins first.
-const PATIENCE: Ns = 1_000_000_000;
 /// SN74HC14 datasheet: 1.6 V and 2.5 V typical at 4.5 V, as shares of the supply.
 const SCHMITT: [f64; 2] = [0.36, 0.56];
 /// The diode between an input and the supply in a family without `input_max`: SN74HC08 datasheet, absolute maximum
@@ -89,22 +91,50 @@ impl Family {
 
 // ---- cells, compiled --------------------------------------------------------------------------------------------
 
+/// The rows of a function table, and which of them applies.
+#[derive(Debug)]
+struct Table {
+    rows: Vec<Row>,
+    inputs: usize,
+    /// Number of the row by the levels now and before, side by side. Empty for a cell with many inputs, where the rows are searched.
+    by_levels: Vec<u8>,
+}
+
+impl Table {
+    /// Up to so many inputs the list is worth its place.
+    const FEW: usize = 5;
+    const NONE: usize = u8::MAX as usize;
+
+    fn new(rows: Vec<Row>, inputs: usize) -> Self {
+        let levels = if inputs <= Self::FEW && rows.len() < Self::NONE { 1 << (2 * inputs) } else { 0 };
+        let row = |levels: u32| {
+            let (now, before) = (levels >> inputs, levels & ((1 << inputs) - 1));
+            rows.iter().position(|row| row.fits(now, before)).unwrap_or(Self::NONE) as u8
+        };
+        let by_levels = (0..levels).map(row).collect();
+        Self { rows, inputs, by_levels }
+    }
+    fn row(&self, now: u32, before: u32) -> Option<&Row> {
+        if self.by_levels.is_empty() {
+            return self.rows.iter().find(|row| row.fits(now, before));
+        }
+        self.rows.get(usize::from(self.by_levels[(now << self.inputs | before) as usize]))
+    }
+}
+
 #[derive(Debug)]
 struct Cell {
     inputs: Vec<usize>,
     outputs: Vec<usize>,
-    rows: Rc<Vec<Row>>,
+    table: Rc<Table>,
     /// Inputs that act on an edge in some row.
     clocks: u32,
 }
 
 impl Cell {
-    fn row(&self, now: u32, before: u32) -> Option<&Row> {
-        self.rows.iter().find(|row| row.fits(now, before))
-    }
     /// What an output does while the inputs rest: low, high, open, or `Keep` when it depends on the past.
     fn at_rest(&self, inputs: u32, output: usize) -> Out {
-        let Some(row) = self.row(inputs, inputs) else { return Out::Keep };
+        let Some(row) = self.table.row(inputs, inputs) else { return Out::Keep };
         let level = |high| if high { Out::High } else { Out::Low };
         match row.outputs[output] {
             Out::Copy => level(inputs & row.data != 0),
@@ -156,11 +186,7 @@ pub(crate) struct Logic {
     clocks_out: Vec<(usize, Clock)>,
     /// Which cells look at a node, one bit for each. Only as long as there are no more than 64.
     users: Vec<u64>,
-    /// Nodes that have moved within a step, and what the outputs drove before a byte.
-    moved: Vec<usize>,
-    was_driven: Vec<Option<bool>>,
-    /// The pins that this clock moves.
-    moves_with: Option<(usize, Vec<PinId>)>,
+    bytes: Bytes,
     fresh: bool,
     on: bool,
     waiting: bool,
@@ -203,9 +229,7 @@ pub(crate) fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         clocks_in: Vec::new(),
         clocks_out: Vec::new(),
         users: Vec::new(),
-        moved: Vec::new(),
-        was_driven: Vec::new(),
-        moves_with: None,
+        bytes: Bytes::default(),
         fresh: true,
         on: false,
         waiting: false,
@@ -241,8 +265,8 @@ impl Logic {
         for text in &std::mem::take(&mut self.text) {
             let rows: Result<Vec<Row>, String> =
                 text.rows.iter().map(|row| Row::parse(row, text.inputs.len(), text.outputs.len())).collect();
-            let rows = Rc::new(rows?);
-            let clocks = rows.iter().fold(0, |all, row| all | row.rising | row.falling);
+            let table = Rc::new(Table::new(rows?, text.inputs.len()));
+            let clocks = table.rows.iter().fold(0, |all, row| all | row.rising | row.falling);
             let letters = |letters: &str| if letters.is_empty() { vec![None] } else { letters.chars().map(Some).collect() };
             let mut before = '0';
             for unit in letters(&text.units) {
@@ -263,7 +287,7 @@ impl Logic {
                     for node in &outputs {
                         self.nodes[*node].is_output = true;
                     }
-                    self.cells.push(Cell { inputs, outputs, rows: rows.clone(), clocks });
+                    self.cells.push(Cell { inputs, outputs, table: table.clone(), clocks });
                 }
                 before = unit.unwrap_or(before);
             }
@@ -333,7 +357,7 @@ impl Logic {
                 if now == before && !self.fresh {
                     continue;
                 }
-                let Some(row) = cell.row(now, before) else { continue };
+                let Some(row) = cell.table.row(now, before) else { continue };
                 for (out, node) in row.outputs.iter().zip(&cell.outputs) {
                     let level = Self::level(*out, self.driven[*node], now & row.data != 0);
                     self.next.push((*node, level));
@@ -362,64 +386,6 @@ impl Logic {
         }
     }
 
-    /// The same for a change of one input within a byte: only the cells that it reaches, and the pins stay as they are until the end.
-    /// `false` when it does not come to rest.
-    fn step(&mut self, input: usize, level: bool) -> bool {
-        if self.now[input] == level {
-            return true;
-        }
-        self.now[input] = level;
-        self.moved.clear();
-        self.moved.push(input);
-        for _ in 0..STEPS_MAX {
-            let mut look = self.moved.iter().fold(0, |all, node| all | self.users[*node]);
-            while look != 0 {
-                let cell = &self.cells[look.trailing_zeros() as usize];
-                look &= look - 1;
-                let (now, before) = (Self::bits(&self.now, &cell.inputs), Self::bits(&self.before, &cell.inputs));
-                let Some(row) = cell.row(now, before) else { continue };
-                for (out, node) in row.outputs.iter().zip(&cell.outputs) {
-                    let level = Self::level(*out, self.driven[*node], now & row.data != 0);
-                    if level != self.driven[*node] {
-                        self.next.push((*node, level));
-                    }
-                }
-            }
-            for node in self.moved.drain(..) {
-                self.before[node] = self.now[node];
-            }
-            for (node, level) in self.next.drain(..) {
-                self.driven[node] = level;
-                if self.nodes[node].pin.is_none() && self.now[node] != (level == Some(true)) {
-                    self.now[node] = level == Some(true);
-                    self.moved.push(node);
-                }
-            }
-            if self.moved.is_empty() {
-                return true;
-            }
-        }
-        false
-    }
-
-    /// Outputs that a clock can change: through flip-flops that it clocks itself and through everything without a clock.
-    fn moved_by(&self, clock: usize) -> Vec<PinId> {
-        let mut reached = vec![clock];
-        let mut at = 0;
-        while let Some(node) = reached.get(at).copied() {
-            at += 1;
-            for cell in &self.cells {
-                let Some(place) = cell.inputs.iter().position(|input| *input == node) else { continue };
-                if cell.clocks == 0 || cell.clocks & (1 << place) != 0 {
-                    let new = cell.outputs.iter().filter(|output| !reached.contains(output));
-                    let new: Vec<usize> = new.copied().collect();
-                    reached.extend(new);
-                }
-            }
-        }
-        reached[1..].iter().filter_map(|node| self.nodes[*node].pin).collect()
-    }
-
     /// What a row makes of an output that drives this now.
     fn level(out: Out, is: Option<bool>, data: bool) -> Option<bool> {
         let is = is.unwrap_or(false); // flip-flops start low
@@ -438,7 +404,7 @@ impl Logic {
     fn goes_high(&self, node: usize) -> bool {
         self.cells.iter().any(|cell| {
             let outputs = cell.outputs.iter().enumerate().filter(|(_, output)| **output == node);
-            outputs.into_iter().any(|(at, _)| cell.rows.iter().any(|row| !matches!(row.outputs[at], Out::Low | Out::Open)))
+            outputs.into_iter().any(|(at, _)| cell.table.rows.iter().any(|row| !matches!(row.outputs[at], Out::Low | Out::Open)))
         })
     }
 
@@ -690,57 +656,10 @@ impl Part for Logic {
     }
 
     fn takes_bits(&mut self, _ctx: &mut Ctx, clock: PinId, mode: u8, moving: &mut Vec<PinId>) -> bool {
-        // the first byte after a change of the mode goes edge by edge
-        let rests = self.now == self.before && self.clocks_in.is_empty() && !self.users.is_empty();
-        let clock = self.node_at(clock).filter(|node| self.nodes[*node].by_edge && self.now[*node] == (mode & 2 != 0));
-        let Some(clock) = clock.filter(|_| rests) else { return false };
-        if self.moves_with.as_ref().is_none_or(|(known, _)| *known != clock) {
-            self.moves_with = Some((clock, self.moved_by(clock)));
-        }
-        moving.extend(self.moves_with.iter().flat_map(|(_, pins)| pins));
-        true
+        self.takes_byte(clock, mode, moving)
     }
     fn on_bits(&mut self, ctx: &mut Ctx, clock: PinId, data: &[(PinId, u8)], mode: u8, out: &mut Vec<(PinId, u8)>) {
-        let Some(clock) = self.node_at(clock) else { return };
-        let (idle, late) = (mode & 2 != 0, mode & 1 != 0);
-        self.was_driven.clone_from(&self.driven);
-        let first = out.len();
-        out.extend(self.moves_with.iter().flat_map(|(_, pins)| pins).map(|pin| (*pin, 0)));
-        let mut is_quiet = true;
-        for bit in 0..8 {
-            if late {
-                is_quiet &= self.step(clock, !idle);
-            }
-            for (pin, bits) in data {
-                if let Some(node) = self.node_at(*pin) {
-                    is_quiet &= self.step(node, bits << bit & 0x80 != 0);
-                }
-            }
-            for (pin, bits) in &mut out[first..] {
-                let level = self.node_at(*pin).and_then(|node| self.driven[node]);
-                *bits = *bits << 1 | u8::from(level != Some(false));
-            }
-            is_quiet &= self.step(clock, late == idle);
-            if !late {
-                is_quiet &= self.step(clock, idle);
-            }
-        }
-        // the wires are at rest between the bytes
-        for (pin, _) in data {
-            if let Some(node) = self.node_at(*pin) {
-                is_quiet &= self.step(node, ctx.level(*pin) == Level::High);
-            }
-        }
-        if !is_quiet {
-            self.fresh = true;
-            self.run(ctx);
-        }
-        for index in 0..self.nodes.len() {
-            let (node, level) = (&self.nodes[index], self.driven[index]);
-            if let (Some(pin), true) = (node.pin, level != self.was_driven[index]) {
-                self.drive(ctx, pin, node.side, level);
-            }
-        }
+        self.byte(ctx, clock, data, mode, out);
     }
 
     fn on_timer(&mut self, ctx: &mut Ctx, token: u32) {

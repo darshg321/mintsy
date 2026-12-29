@@ -1,6 +1,7 @@
 //! A recording as lines on the screen. Several edges on one pixel become one bar, so that long ones are drawn as fast as short ones.
 use super::signals::{AXIS, ROW};
 use crate::glance::volts;
+use crate::read::{list, number, text};
 use crate::theme::{self, Colours};
 use eframe::egui;
 use egui::{Align2, Color32, Painter, Pos2, Rect, Shape, Stroke, pos2, vec2};
@@ -43,15 +44,14 @@ pub struct Trace {
 impl Trace {
     /// From the full result of `capture` or `scope`.
     pub fn read(result: &Value, is_volts: bool) -> Self {
-        let number = |value: &Value| value.as_f64().unwrap_or(0.0);
         let level = |value: &Value| match (value.as_u64(), value.as_str()) {
             (Some(1), _) | (_, Some("high")) => Level::High,
             (Some(0), _) | (_, Some("low")) => Level::Low,
             _ => Level::Between,
         };
         let step = number(&result["step_nanoseconds"]);
-        let rows = result["nets"].as_array().into_iter().flatten().map(|row| {
-            let list = |key: &str| row[key].as_array().into_iter().flatten();
+        let rows = list(&result["nets"]).map(|row| {
+            let list = |key: &str| list(&row[key]);
             let what = if is_volts {
                 let volts = |key: &str| number(&row[key]) as f32;
                 What::Volts {
@@ -64,12 +64,10 @@ impl Trace {
                 What::Levels {
                     first: level(&row["starts"]),
                     edges: list("edge_list").map(|edge| (number(&edge[0]), level(&edge[1]))).collect(),
-                    bytes: list("byte_list")
-                        .map(|byte| (number(&byte[0]), number(&byte[1]), byte[2].as_str().unwrap_or_default().to_owned()))
-                        .collect(),
+                    bytes: list("byte_list").map(|byte| (number(&byte[0]), number(&byte[1]), text(&byte[2]))).collect(),
                 }
             };
-            Row { net: row["net"].as_str().unwrap_or_default().to_owned(), what }
+            Row { net: text(&row["net"]), what }
         });
         let length = if is_volts { step * number(&result["samples"]) } else { number(&result["nanoseconds"]) };
         Self { rows: rows.collect(), length: length.max(1.0) }

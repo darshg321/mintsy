@@ -266,6 +266,22 @@ impl<A: Arch> Cpu<A> {
         self.sleep != Sleep::Awake
     }
 
+    /// The core sleeps, and these interrupts do not wake it: until `next_alarm`, `run` would only let the time go by.
+    #[inline]
+    pub fn sleeps_on(&self, lines: [u32; crate::IRQ_WORDS]) -> bool {
+        self.sleep != Sleep::Awake && !self.check_exceptions && lines == self.scs.lines
+    }
+
+    /// The time that such a core has slept.
+    #[inline]
+    pub fn sleep_until(&mut self, now: Cycles) {
+        if now > self.cycles {
+            self.idle.spoil();
+            self.slept += now - self.cycles;
+            self.cycles = now;
+        }
+    }
+
     /// When SysTick next reaches zero.
     pub fn next_alarm(&self) -> Cycles {
         self.scs.systick.next_event()
@@ -332,7 +348,7 @@ impl<A: Arch> Cpu<A> {
                 }
                 self.limit = self.cycles + 1;
             }
-            let watch = A::V6M && self.idle.is_due(self.cycles);
+            let watch = self.idle.is_due(self.cycles);
             let flow = if watch { self.run_watched(mem, bus) } else { self.run_instructions::<B, false>(mem, bus) };
             let handled = match flow {
                 // an IT block left halfway resumes from `it`

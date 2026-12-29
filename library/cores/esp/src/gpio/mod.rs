@@ -1,4 +1,4 @@
-//! Pins: GPIO matrix with sigma delta (TRM chapter 6), IO MUX and RTC IO. The only place that drives pads. Owner: espio.
+//! Pins: GPIO matrix with sigma delta (TRM chapter 6), IO MUX and RTC IO. The only place that drives pads.
 //!
 //! A peripheral says what its output signals do (`gpio_drive`) and asks which pad carries a signal (`output_pad`,
 //! `input_pad`). What that means for the board, with matrix, IO MUX, RTC IO, open drain, inversion, pull resistors and
@@ -144,7 +144,7 @@ impl Gpio {
             usb: None,
             vdd: 3.3,
             dedicated: VecDeque::new(),
-            dedicated_out: (0, if chip.sources.is_some() { 0 } else { 0xFF }),
+            dedicated_out: (0, 0),
         };
         gpio.reset();
         gpio
@@ -197,13 +197,6 @@ impl Gpio {
             _ => false,
         };
         level != self.regs.input_inverted(number)
-    }
-    pub fn input_inverted(&self, number: usize) -> bool {
-        self.regs.input_inverted(number)
-    }
-    pub fn output_inverted(&self, number: usize) -> bool {
-        let pad = usize::from(self.routes[number]);
-        pad < PADS && self.regs.output_inverted(pad)
     }
     /// The pad of this output signal pulls low only.
     pub fn is_open_drain(&self, number: usize) -> bool {
@@ -266,7 +259,7 @@ impl Gpio {
     }
 
     /// What the pad does to its wire, from everything that has a say in it.
-    fn state(&self, pad: usize) -> Pad {
+    pub fn state(&self, pad: usize) -> Pad {
         if self.vdd < 1.0 {
             return Pad::Floats;
         }
@@ -281,8 +274,8 @@ impl Gpio {
             (self.digital(pad), self.regs.open_drain(pad), self.regs.strength(pad), self.regs.pulls(pad))
         };
         if line.enabled {
-            // the drive strengths 1 and 2 are swapped on these two (TRM register 6.36)
-            let strength = if matches!(pad, 17 | 18) { [0, 2, 1, 3][strength] } else { strength };
+            let swapped = self.chip.swapped_strengths >> pad & 1 != 0;
+            let strength = if swapped { [0, 2, 1, 3][strength] } else { strength };
             match line.drive {
                 Drive::Low => return Pad::Drives(0.0, DRIVE_OHMS[strength]),
                 Drive::High if !open_drain => return Pad::Drives(self.vdd, DRIVE_OHMS[strength]),
@@ -599,6 +592,17 @@ impl Soc {
         let place = self.gpio.dedicated.iter().rposition(|(before, ..)| *before <= at).map_or(0, |index| index + 1);
         self.gpio.dedicated.insert(place, (at, core, levels));
         self.events.set(slot::GPIO, self.gpio.dedicated.front().map_or(NEVER, |(at, ..)| *at));
+    }
+    /// The registers behind them belong to the cores and are zero after their reset. Only the ESP32-C3 has one that switches them on.
+    pub(crate) fn gpio_dedicated_reset(&mut self, mem: &mut Memory, cores: [bool; 2]) {
+        let on = self.chip.sources.is_none();
+        self.gpio.dedicated_out = (0, if on { 0xFF } else { 0 });
+        self.gpio.dedicated.retain(|(_, core, _)| !cores[*core]);
+        for (numbers, _) in signal::DEDICATED.into_iter().zip(cores).filter(|(_, concerned)| *concerned) {
+            for number in numbers {
+                self.gpio_drive(mem, number, on.then_some(Drive::Low));
+            }
+        }
     }
     /// What was last written to the dedicated outputs, and which are on.
     pub(crate) fn gpio_dedicated_outputs(&self) -> (u8, u8) {

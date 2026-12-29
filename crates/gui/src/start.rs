@@ -6,11 +6,12 @@ use crate::link::{Asked, Link};
 use crate::live::Board;
 use crate::palette::Palette;
 use crate::place::{self, Decision, Question};
+use crate::read::list;
 use crate::shelf::{self, expand};
 use crate::theme;
 use crate::thumbs::{Paper, Thumbs};
 use crate::title::short_path;
-use crate::widgets::{cut_label, dim, link};
+use crate::widgets::{cut_label, dim, link, menu_line, sign};
 use eframe::egui;
 use egui::{Align, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, StrokeKind, Ui, vec2};
 use serde_json::{Value, json};
@@ -164,8 +165,8 @@ pub fn catch_up(app: &mut App) {
     if let Some((projects, running)) = app.start.listing.take_if(|(projects, running)| projects.is_there() && running.is_there())
     {
         match projects.take().unwrap_or(Ok(Value::Null)) {
-            Ok(list) => {
-                app.start.projects = list["projects"].as_array().into_iter().flatten().map(Project::read).collect();
+            Ok(found) => {
+                app.start.projects = list(&found["projects"]).map(Project::read).collect();
                 let running = running.take().and_then(Result::ok).unwrap_or_default();
                 let others = without_project(&app.link, &app.start.projects, &running);
                 app.start.projects.splice(0..0, others);
@@ -183,7 +184,7 @@ pub fn catch_up(app: &mut App) {
 }
 /// Boards that other programs run and keep nothing of.
 fn without_project(link: &Link, projects: &[Project], sessions: &Value) -> Vec<Project> {
-    let sessions = sessions["sessions"].as_array().into_iter().flatten().filter(|session| session["trouble"].is_null());
+    let sessions = list(&sessions["sessions"]).filter(|session| session["trouble"].is_null());
     let names = sessions.filter_map(|session| session["name"].as_str());
     let is_new = |name: &&str| !link.has(name) && projects.iter().all(|project| project.running.as_deref() != Some(name));
     names.filter(is_new).map(|name| Project::read(&json!({ "name": name, "running": name }))).collect()
@@ -408,8 +409,7 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
     } else if let Some(failed) = &app.start.failed {
         ui.add_space(4.0);
         ui.horizontal_top(|ui| {
-            let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-            icons::draw(ui.painter(), field, Icon::Error, c.error);
+            sign(ui, Icon::Error, c.error);
             ui.add(egui::Label::new(crate::glance::sentence(failed)).wrap().selectable(true));
         });
     }
@@ -508,7 +508,7 @@ fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
     response.context_menu(|ui| {
         ui.set_min_width(230.0);
         let mut entry = |ui: &mut Ui, says: &str, does: Wish| {
-            if ui.add_sized(vec2(ui.available_width(), theme::ROW), Button::new(says).right_text("")).clicked() {
+            if menu_line(ui, says, "") {
                 wish = Some(does);
             }
         };

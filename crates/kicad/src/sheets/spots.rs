@@ -152,9 +152,7 @@ pub fn find(sheet: &mut SheetDrawing) {
     {
         taken.take(text.bounds());
     }
-    let drawn =
-        sheet.notes.paints.iter().filter(|paint| paint.width > 0.0).flat_map(|paint| crate::drawing::straight_pieces(&paint.d));
-    drawn.chain(pieces(&sheet.frame.paints)).for_each(|piece| taken.take(boxed(piece, 0.0)));
+    pieces(&sheet.notes.paints).chain(pieces(&sheet.frame.paints)).for_each(|piece| taken.take(boxed(piece, 0.0)));
     for picture in &sheet.pictures {
         let (x, y) = (picture.width / 2.0, picture.height / 2.0);
         taken.take([picture.x - x, picture.y - y, picture.x + x, picture.y + y]);

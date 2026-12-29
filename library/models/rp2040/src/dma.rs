@@ -281,7 +281,10 @@ impl Soc {
         let channel = &mut self.dma.channels[index];
         channel.ctrl = (channel.ctrl | error) & !EN; // it stays busy and does nothing any more
         let what = if error == READ_ERROR { "read from" } else { "wrote to" };
-        self.complain(&format!("DMA channel {index} {what} {address:#010x}, where nothing answers, and stopped"));
+        self.complain(
+            &format!("DMA {index}"),
+            &format!("DMA channel {index} {what} {address:#010x}, where nothing answers, and stopped"),
+        );
         1
     }
 

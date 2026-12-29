@@ -92,7 +92,7 @@ impl Part for PtcFuse {
         let volts = pins.iter().filter_map(|pin| ctx.volts(*pin)).fold(0.0, |most: f64, volts| most.max(volts.abs()));
         if volts > self.sheet.volts_max {
             let (name, limit) = (ctx.reference(), self.sheet.volts_max);
-            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name, "its voltage"], || {
                 format!("{name} is at {volts:.1} V but only withstands {limit} V once it has tripped: it can burn then")
             });
         }
@@ -120,7 +120,8 @@ impl Part for PtcFuse {
         self.warm_until(ctx.now());
         let (name, amps, hold, trip) = (ctx.reference(), self.amps, self.sheet.hold_amps, self.sheet.trip_amps);
         if self.warmth < 0.999 {
-            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
+            // the voltage that it does not stand is another thing
+            ctx.report(Severity::Warning, Kind::Limits, &[&name, "its current"], || {
                 format!(
                     "{name} carries {amps:.2} A for a while but only promises to let {hold} A pass: when it is warm it switches off, \
                      and from {trip} A on it always does"

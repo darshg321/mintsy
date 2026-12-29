@@ -1,5 +1,5 @@
 //! SYSTEM registers (TRM chapter 17) with the clock tree (chapter 7): CPU and APB frequency, clock gates and resets of the
-//! peripherals, interrupts between the cores, and the control of core 1. Owner: espsoc.
+//! peripherals, interrupts between the cores, and the control of core 1.
 use crate::chips::{Chip, Values};
 use crate::clock::{Clocks, PLL_F80M, Source, TICK_HZ, XTAL};
 use crate::interrupt::source;
@@ -52,6 +52,11 @@ impl System {
             regs[offset / 4] = *value;
         }
         Self { regs, clk_en: chip.gates.0, rst_en: chip.gates.1 }
+    }
+
+    /// The clock with this register and bit is on, and the reset next to it off.
+    pub fn runs(&self, (register, bit): (usize, u32)) -> bool {
+        self.clk_en[register] >> bit & 1 != 0 && self.rst_en[register] >> bit & 1 == 0
     }
 
     /// Core 1 has its clock, is out of reset and is not stalled here (the RTC part can stall it too).
@@ -113,7 +118,7 @@ impl Soc {
         self.system.regs[MEM_CRC_CONF as usize / 4 + 1] = !crc;
     }
 
-    pub(crate) fn system_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn system_read(&mut self, offset: u32) -> u32 {
         match offset {
             CLK_EN | 0x1C => self.system.clk_en[(offset - CLK_EN) as usize / 4],
             RST_EN | 0x24 => self.system.rst_en[(offset - RST_EN) as usize / 4],
@@ -135,11 +140,10 @@ impl Soc {
                 let set = value & !self.system.rst_en[register];
                 self.system.rst_en[register] = value;
                 self.gates_changed();
-                for bit in (0..32).filter(|b| set >> b & 1 != 0) {
-                    for unit in self.chip.map {
-                        if (self.chip.clock_bit)(unit) == Some((register, bit)) {
-                            self.reset_unit(mem, unit);
-                        }
+                for index in 0..self.gates.len() {
+                    let (block, gate) = self.gates[index];
+                    if gate.0 == register && set >> gate.1 & 1 != 0 {
+                        self.reset_unit(mem, self.chip.map[block]);
                     }
                 }
             }

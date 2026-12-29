@@ -1,6 +1,6 @@
 //! `Boost`: step-up converters, with their rectifier inside (a VOUT pin) or as a diode at SW. With `steps_down` one that holds its
 //! output from inputs above it as well: a buck-boost converter.
-use crate::regulator::LowInput;
+use crate::regulator::{FEEDBACK, LowInput, too_low};
 use board::{Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
 use kit::electrical::{Consumer, rounded, wired};
 use kit::output::{Mode, Output, regulated};
@@ -113,7 +113,7 @@ impl Boost {
 #[cold]
 fn broke_down(ctx: &mut Ctx, pins: &Pins, least: f64) {
     let (name, input, net) = (ctx.reference(), ctx.net_name(pins.input), ctx.net_name(pins.out));
-    ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+    ctx.report(Severity::Error, Kind::Power, &[&name, &net, "its restarts"], || {
         format!(
             "{net} breaks down: what hangs on it draws more than comes in at {input}, which falls below the {least:.1} V that \
              {name} needs. {name} switches off, starts again and breaks down again, and everything on {net} restarts with it"
@@ -214,7 +214,7 @@ impl Part for Boost {
             self.settle(ctx);
         } else if token == LowInput::LOOK_AGAIN {
             self.settle(ctx);
-            self.low.look_again(ctx, self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts));
+            self.low.look_again(ctx, too_low(self.running, self.vin, self.start_volts));
             self.check(ctx);
         } else if self.output.as_mut().is_some_and(Output::retry) {
             self.settle(ctx);
@@ -225,10 +225,10 @@ impl Part for Boost {
         let name = ctx.reference();
         let (input, net) = (ctx.net_name(pins.input), ctx.net_name(pins.out));
         output.check(ctx, self.target.unwrap_or(0.0), pins.input);
-        let low = self.vin.filter(|volts| !self.running && *volts > 0.5 && *volts < self.start_volts);
+        let low = too_low(self.running, self.vin, self.start_volts);
         if let (Some(vin), true) = (low, self.low.is_wrong(ctx, low)) {
             let needed = self.start_volts;
-            ctx.report(Severity::Error, Kind::Power, &[&name], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, "its start"], || {
                 format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")
             });
         }
@@ -236,13 +236,13 @@ impl Part for Boost {
         let runaway = self.vref > 0.0 && self.target.is_some_and(|volts| volts >= self.out_max) && output.mode == Mode::Holding;
         if runaway && sensed < self.vref * 0.99 {
             let volts = self.out_max;
-            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net, FEEDBACK], || {
                 format!("{net} goes up to the limit of {name}, {volts:.1} V, because of what arrives at its feedback pin")
             });
         }
         if self.passing && self.target.is_some_and(|wanted| ctx.volts(pins.out).is_some_and(|out| out > wanted * 1.05)) {
             let (out, wanted) = (ctx.volts(pins.out).unwrap_or(0.0), self.target.unwrap_or(0.0));
-            ctx.report(Severity::Warning, Kind::Power, &[&name, &net], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name, &net, "its input"], || {
                 format!("{input} is higher than the {wanted:.2} V that {name} is set to, and a boost converter cannot step down: {net} is at {out:.2} V")
             });
         }

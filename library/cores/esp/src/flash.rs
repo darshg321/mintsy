@@ -1,5 +1,5 @@
 //! SPI0 and SPI1, the memory controllers of the flash and the PSRAM (TRM 4.3.3 names them; the manual does not describe their
-//! registers, `soc/spi_mem_reg.h` and `hal/spimem_flash_ll.h` of ESP-IDF do). Owner: espsoc.
+//! registers, `soc/spi_mem_reg.h` and `hal/spimem_flash_ll.h` of ESP-IDF do).
 //!
 //! SPI0 serves the cache, which reads memory directly here (`cache.rs`), so its registers only keep their values. SPI1 sends
 //! the commands of the firmware: single bits of `SPI_MEM_CMD` for the usual ones, `USR` for any.

@@ -197,17 +197,9 @@ impl Direct<'_> {
 
     /// Resistances seen from the reference: entry (i, j) is the voltage at pad i for an ampere into pad j.
     pub fn matrix(&self, pads: &[usize]) -> Vec<Vec<f64>> {
-        let nodes: Vec<Option<usize>> =
-            pads.iter().map(|pad| self.network.node(*pad).filter(|n| self.factor.reaches(*n))).collect();
-        let mut rows = vec![vec![0.0; pads.len()]; pads.len()];
-        for (column, node) in nodes.iter().enumerate() {
-            let Some(node) = node else { continue };
-            let volts = self.factor.solve(&[(*node, 1.0)]);
-            for (row, other) in nodes.iter().enumerate() {
-                rows[row][column] = other.map_or(0.0, |other| volts[other]);
-            }
-        }
-        rows
+        // the node at zero stands for pads without a connection
+        let nodes = pads.iter().map(|pad| self.network.node(*pad).filter(|n| self.factor.reaches(*n)).unwrap_or(self.from));
+        self.factor.between(&nodes.collect::<Vec<_>>())
     }
 
     /// Currents in amperes into the copper at pads, negative where a load takes it out. The reference pad takes the rest.

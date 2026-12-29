@@ -121,7 +121,8 @@ impl StepperMotor {
         }
         if self.rotor.lost_steps().abs() >= LOST {
             let (name, lost) = (ctx.reference(), self.rotor.lost_steps().abs());
-            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
+            // too much current is another trouble
+            ctx.report(Severity::Warning, Kind::Limits, &[&name, "its steps"], || {
                 format!("{name} does not follow its driver: it has lost {lost} full steps")
             });
         }
