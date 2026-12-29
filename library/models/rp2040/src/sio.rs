@@ -279,7 +279,7 @@ impl Soc {
         match offset {
             0x10..=0x4C => self.sio_pins(offset, value),
             0x50 => {
-                self.sio.status[core] = 0;
+                self.sio.status[core] &= !value;
                 self.irq_changed();
             }
             0x54 => {
