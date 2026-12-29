@@ -203,10 +203,15 @@ fn look(library: &Library, component: &Component, broken: &mut Option<(String, S
     unmodelled(component, why)
 }
 
-pub fn is_dnp(value: &str) -> bool {
-    value
-        .split(|c: char| !c.is_ascii_alphanumeric())
-        .any(|word| ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| word.eq_ignore_ascii_case(mark)))
+/// Whether a value or the name of a field says that the part is not put on: "10k DNP", "do not populate".
+pub fn is_dnp(text: &str) -> bool {
+    let words = || text.split(|c: char| !c.is_ascii_alphanumeric()).filter(|word| !word.is_empty());
+    let has = |mark: &str| words().any(|word| word.eq_ignore_ascii_case(mark));
+    let is_told = ["DO NOT INSTALL", "DO NOT POPULATE", "DO NOT FIT", "NOT FITTED"].iter().any(|told| {
+        let told: Vec<&str> = told.split(' ').collect();
+        words().collect::<Vec<_>>().windows(told.len()).any(|own| own.iter().zip(&told).all(|(a, b)| a.eq_ignore_ascii_case(b)))
+    });
+    is_told || ["DNP", "DNF", "DNI", "DNM", "NOFIT"].iter().any(|mark| has(mark))
 }
 
 /// Many projects mark such parts with a field of their own instead of the attribute that `KiCad` has since version 7.
@@ -776,6 +781,16 @@ mod tests {
         let identified = identify(&library, &component);
         std::fs::remove_dir_all(folder).unwrap();
         identified
+    }
+
+    #[test]
+    fn what_is_not_put_on() {
+        for text in ["DNP", "10k dnp", "Do not populate", "100n (not fitted)", "DNI"] {
+            assert!(is_dnp(text), "{text}");
+        }
+        for text in ["", "10k", "DNP2", "not", "FITTED", "do not touch"] {
+            assert!(!is_dnp(text), "{text}");
+        }
     }
 
     /// The symbol of a button with four legs calls them by their numbers. That says nothing about which of them are one side of the

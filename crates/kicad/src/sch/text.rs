@@ -4,6 +4,8 @@ use std::fmt::Write;
 
 /// How often a text may contain variables that contain variables.
 const MAX_DEPTH: u32 = 20;
+/// No text of a drawing is as long; one that contains itself twice would be.
+const LONGEST: usize = 100_000;
 
 const ESCAPES: [(&str, &str); 14] = [
     ("slash", "/"),
@@ -70,7 +72,7 @@ pub fn expand(text: &str, lookup: &mut dyn FnMut(&str) -> Option<String>) -> Str
             break;
         }
         let next = expand_once(&text, lookup, 0);
-        if next == text {
+        if next == text || next.len() > LONGEST {
             break;
         }
         text = next;
@@ -81,7 +83,7 @@ pub fn expand(text: &str, lookup: &mut dyn FnMut(&str) -> Option<String>) -> Str
 fn expand_once(text: &str, lookup: &mut dyn FnMut(&str) -> Option<String>, depth: u32) -> String {
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
-    while let Some(at) = rest.find(['$', '@']) {
+    while let Some(at) = rest.find(['$', '@']).filter(|_| out.len() <= LONGEST) {
         let is_variable = rest[at..].starts_with('$');
         out.push_str(&rest[..at]);
         let tail = &rest[at + 1..];
@@ -263,6 +265,9 @@ mod tests {
         ] {
             assert_eq!(expand(text, &mut lookup), expanded, "{text}");
         }
+        // ten of itself in each: a damaged file must not take all of the memory
+        let mut twins = |_: &str| Some("${TWIN}".repeat(10));
+        assert!(expand("${TWIN}", &mut twins).len() <= LONGEST);
     }
 
     #[test]
