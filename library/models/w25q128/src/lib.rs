@@ -13,6 +13,8 @@ use std::ops::Range;
 /// W25Q128JV, where an entry does not say otherwise.
 const SIZE_KB: f64 = 16384.0;
 const SECTOR: usize = 4096;
+/// To compare with as a whole: byte by byte a chip of 16 MB takes a moment.
+static ERASED: [u8; SECTOR] = [0xFF; SECTOR];
 const PAGE: usize = 256;
 const BLOCK: u32 = 64 << 10;
 
@@ -300,7 +302,7 @@ impl W25q128 {
         self.filled = false;
         self.data.resize(self.size as usize, 0xFF);
         for (used, sector) in self.used.iter_mut().zip(self.data.chunks(SECTOR)) {
-            *used = sector.iter().any(|b| *b != 0xFF);
+            *used = *sector != ERASED[..sector.len()];
         }
     }
 
