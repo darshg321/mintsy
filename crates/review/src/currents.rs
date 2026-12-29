@@ -114,7 +114,7 @@ impl Numbers<'_, '_> {
         on_the_way.push(net);
         let mut demand = self.chips(net);
         for (fed, own) in self.board.circuit.nets.iter().enumerate().filter(|(id, own)| *id != net && own.role == Role::Supply) {
-            let Some(way) = self.fed_through(fed).as_ref().filter(|way| way.net == net) else { continue };
+            let Some(way) = self.fed_through(fed).filter(|way| way.net == net) else { continue };
             if on_the_way.contains(&fed) || on_the_way.len() >= DEEP {
                 is_cut = true;
                 continue;
@@ -322,9 +322,9 @@ impl Numbers<'_, '_> {
     }
 
     /// Through which part another supply feeds this one.
-    pub(crate) fn fed_through(&self, net: NetId) -> &Option<Fed> {
+    pub(crate) fn fed_through(&self, net: NetId) -> Option<&Fed> {
         let find = || (0..self.board.circuit.nets.len()).map(|net| self.find_feed(net)).collect();
-        &self.shared.feeds.get_or_init(find)[net]
+        self.shared.feeds.get_or_init(find)[net].as_ref()
     }
 
     fn find_feed(&self, net: NetId) -> Option<Fed> {

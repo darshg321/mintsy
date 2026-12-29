@@ -304,11 +304,6 @@ impl Text {
         font::write(&self.text, style).into_iter().map(|stroke| stroke.into_iter().map(place).collect()).collect()
     }
 
-    /// Whether our strokes have all its letters. Chinese ones, for example, are missing.
-    pub fn has_strokes(&self) -> bool {
-        font::knows(&self.text)
-    }
-
     /// Left, top, right and bottom of the space it takes.
     pub fn bounds(&self) -> [f64; 4] {
         let lines = self.text.split('\n').count().max(1);

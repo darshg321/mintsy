@@ -18,8 +18,10 @@ pub fn each<T: Sync, R: Send>(items: &[T], work: impl Fn(&T) -> R + Sync) -> Vec
     let mut done = host::thread::scope(|scope| {
         let others: Vec<_> = (1..hands).map(|_| scope.spawn(take)).collect();
         let mut done = take();
-        // what one has lost is made up for below
-        others.into_iter().for_each(|other| done.extend(other.join().unwrap_or_default()));
+        for other in others {
+            // what one has lost is made up for below
+            done.extend(other.join().unwrap_or_default());
+        }
         done
     });
     done.sort_unstable_by_key(|(index, _)| *index);

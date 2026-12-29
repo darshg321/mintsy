@@ -111,7 +111,9 @@ impl Grid {
             found.extend(ys.flat_map(|y| xs.clone().map(move |x| ((y * columns + x) as u32, index as u32))));
         }
         grid.starts = vec![0; columns * rows + 1];
-        found.iter().for_each(|(square, _)| grid.starts[*square as usize + 1] += 1);
+        for (square, _) in &found {
+            grid.starts[*square as usize + 1] += 1;
+        }
         for square in 0..columns * rows {
             grid.starts[square + 1] += grid.starts[square];
         }

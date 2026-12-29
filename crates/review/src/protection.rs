@@ -103,7 +103,7 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
             };
             if classes().any(|class| class == Class::Protector) {
                 guarded.insert(index);
-            } else if classes().any(|class| class.is_chip()) {
+            } else if classes().any(Class::is_chip) {
                 let names = open.entry(index).or_default();
                 let name = board.net(pad.net).unwrap_or_default();
                 if !names.contains(&name) {

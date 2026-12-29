@@ -239,7 +239,7 @@ impl Reader {
         Ok(Self { version, layers, nets: nets.collect() })
     }
 
-    /// `KiCad` 10 calls it "net", earlier versions have a number there and repeat the name of a zone in "net_name".
+    /// `KiCad` 10 calls it "net", earlier versions have a number there and repeat the name of a zone in "`net_name`".
     pub fn net(&self, node: Node) -> String {
         node.text("net_name").map_or_else(
             || {

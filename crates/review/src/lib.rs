@@ -582,6 +582,11 @@ fn decide(board: &Board, remarks: &[Remark], open: &[Open], wish: &Wish) -> Deci
     }
 }
 
+fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
+
 /// The first few of them, and how many more.
 fn few(mut names: Vec<String>) -> String {
     const NAMED: usize = 5;

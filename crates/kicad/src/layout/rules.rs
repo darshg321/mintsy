@@ -130,8 +130,4 @@ impl Rules {
             custom: Vec::new(),
         })
     }
-
-    pub fn default_class(&self) -> Option<&NetClass> {
-        self.classes.iter().find(|class| class.name == "Default").or(self.classes.first())
-    }
 }

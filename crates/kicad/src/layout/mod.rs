@@ -265,6 +265,13 @@ pub struct Zone {
     pub filled: Vec<(usize, Shape)>,
 }
 
+impl Zone {
+    /// It should have copper, and nobody has filled it before the file was written.
+    pub fn is_unfilled(&self) -> bool {
+        self.keepout.is_none() && self.layers != 0 && self.filled.is_empty()
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Keepout {
     pub tracks: bool,

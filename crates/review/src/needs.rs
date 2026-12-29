@@ -58,7 +58,7 @@ fn holder(numbers: &Numbers, net: NetId) -> Option<usize> {
         if numbers.board.circuit.classes[part] == Class::Chip {
             return Some(part);
         }
-        let fed = numbers.fed_through(net).as_ref()?;
+        let fed = numbers.fed_through(net)?;
         let part = layout.pads[*fed.pads.first()?].part;
         if numbers.board.circuit.classes[part] == Class::Chip {
             return Some(part);
