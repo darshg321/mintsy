@@ -213,6 +213,8 @@ pub struct Waves<M> {
     /// Signals that are not the same at all positions, or were computed to be so at some time in this block.
     is_active: Vec<bool>,
     active: Vec<u32>,
+    /// Empty, kept to avoid allocating.
+    spare: Vec<u32>,
     /// Any signal may be, as nobody kept a list.
     all_active: bool,
     dirty: Vec<u64>,
@@ -630,7 +632,7 @@ impl<M: Model> Waves<M> {
         let before = self.evaluations;
         let past = Wave::first(self.here);
         // from here on the list has the signals that change now
-        let mut active = std::mem::take(&mut self.active);
+        let mut active = std::mem::replace(&mut self.active, std::mem::take(&mut self.spare));
         active.iter().for_each(|signal| self.is_active[*signal as usize] = false);
         self.store(signal, self.wave[signal as usize] & past | Wave::splat(level) & !past);
         self.propagate();
@@ -645,6 +647,7 @@ impl<M: Model> Waves<M> {
                 self.active.push(signal);
             }
         }
+        self.spare = active;
         let evaluations = self.evaluations - before;
         self.turned = self.turned - self.turned / 8 + evaluations;
         // they say nothing about how much goes on in a block by itself

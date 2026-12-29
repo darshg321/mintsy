@@ -268,6 +268,7 @@ pub(crate) fn compile_part<M: Model>(
         wave,
         is_active: vec![false; count],
         active: Vec::new(),
+        spare: Vec::new(),
         dirty: vec![0; words],
         summary: vec![0; words.div_ceil(64)],
         units,
