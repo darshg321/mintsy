@@ -226,7 +226,7 @@ impl Soc {
             attached = live && reaches(plus, "DP") && reaches(minus, "DM");
             if live && reaches(plus, "DM") && reaches(minus, "DP") {
                 let name = self.name.clone();
-                self.fabric.report(Severity::Error, Kind::Silent, &[&name], || {
+                self.fabric.report(Severity::Error, Kind::Silent, &[&name, "USB"], || {
                     format!(
                         "the USB lines of {name} do not reach the same lines of the computer, which does not recognise the board"
                     )

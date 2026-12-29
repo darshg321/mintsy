@@ -10,6 +10,7 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
 mod events;
+pub mod float;
 mod memory;
 mod poll;
 pub mod program;

@@ -45,7 +45,7 @@ impl Core {
             return; // it is not even there
         }
         let name = self.part_name(part);
-        if self.known(severity, Kind::Silent, &[&name]) {
+        if self.known(severity, Kind::Silent, &[&name, "supply"]) {
             return;
         }
         let rail = self.part_info[part.0 as usize].rails.iter().find(|rail| !self.rail_ok(rail)).copied();
@@ -57,7 +57,7 @@ impl Core {
                 story = story.volts(self.label(ground), self.volts(ground));
             }
         }
-        self.report(severity, Kind::Silent, &[&name], || story);
+        self.report(severity, Kind::Silent, &[&name, "supply"], || story);
     }
     /// The bus pins of a part and those of the port that addresses it are not on the same wires.
     #[cold]
@@ -107,7 +107,7 @@ impl Core {
     #[cold]
     pub(crate) fn spi_disagrees(&mut self, part: PartId, how: impl FnOnce() -> [String; 2]) {
         let name = self.part_name(part);
-        self.report(Severity::Error, Kind::Signal, &[&name], || {
+        self.report(Severity::Error, Kind::Signal, &[&name, "SPI"], || {
             let [port, chip] = how();
             Story::new(format!("{name} and the port that talks to it use SPI in different ways, so both read garbage"))
                 .shows("the port", port)

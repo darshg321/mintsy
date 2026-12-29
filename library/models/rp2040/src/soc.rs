@@ -84,7 +84,6 @@ pub(crate) struct Soc {
     pub events: [Option<Cycles>; 2],
     /// Pin events of the board that lie ahead.
     ahead: board::Ahead,
-    heard: Vec<PinEvent>,
     board_event: Option<board::Ns>,
     complaints: Vec<String>,
     /// The watchdog bites, or the program asked for it.
@@ -156,7 +155,6 @@ impl Soc {
             waited: 1,
             events: [None; 2],
             ahead: board::Ahead::default(),
-            heard: Vec::new(),
             board_event: None,
             complaints: Vec::new(),
             wants_reset: false,
@@ -352,24 +350,11 @@ impl Soc {
 
     /// What the board did to our pins.
     pub fn pump(&mut self) {
-        while self.ahead.next().is_some() || self.fabric.has_events(self.part) {
-            let now = self.line.ns(self.now);
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(&event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard);
-            heard.clear();
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(event) }
-            }
-            self.heard = heard;
+        let now = self.line.ns(self.now);
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(&event);
         }
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             self.set_due(slot::BOARD, next.map_or(NEVER, |at| self.line.cycle(at)));

@@ -825,6 +825,9 @@ version = "0.2.1"
 [[package]]
 name = "cortexm"
 version = "0.2.1"
+dependencies = [
+ "corekit",
+]
 
 [[package]]
 name = "cpufeatures"

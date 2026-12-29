@@ -67,6 +67,7 @@ impl Fabric {
                 continue;
             }
             let name = self.core.part_info[index].reference.clone();
+            // no word of its own: that a part carries too much current, as its model may say already, is the same trouble
             self.core.report(Severity::Error, Kind::Limits, &[&name], || {
                 Story::new(format!("{name} gets far too hot"))
                     .shows("power", format!("{watts:.2} W"))

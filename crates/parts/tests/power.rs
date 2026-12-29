@@ -284,6 +284,16 @@ fn a_buck_outside_its_ratings_is_reported() {
     assert!(fabric.findings()[0].message.contains("pin 7"), "{}", fabric.findings()[0].message);
 }
 
+/// A battery that is empty keeps the buck off; one that is nearly empty lets it work without a reserve.
+#[test]
+fn a_buck_with_too_little_at_its_input_has_two_troubles() {
+    let mut fabric = mini_air(&["BAT1 Battery POS=/VBAT_IN NEG=GND volts:3.7 ohms:0.02"]);
+    fabric.advance_to(1_000_000_000);
+    fabric.set("BAT1", "volts", &json!(4.6)).expect("setting");
+    let told: Vec<_> = fabric.findings().iter().map(|finding| finding.brief()).collect();
+    assert!(["power U5 its start", "power U5 its voltage"].iter().all(|one| told.iter().any(|own| own == one)), "{told:?}");
+}
+
 #[test]
 fn an_enable_divider_must_be_clear() {
     let divider = |ohms: &str| {

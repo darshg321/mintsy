@@ -167,7 +167,7 @@ impl PdmMic {
         }
         let name = ctx.reference();
         let ranges: Vec<String> = self.clocks.iter().map(|[low, high]| format!("{} to {}", low / 1e6, high / 1e6)).collect();
-        ctx.report(Severity::Warning, Kind::Silent, &[&name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[&name, "clock"], || {
             let effect = if hz <= self.sleep_hz { "it sleeps and says nothing" } else { "what it says then is not specified" };
             format!("{name} is clocked at {} MHz but works from {} MHz: {effect}", hz / 1e6, ranges.join(" and from "))
         });
@@ -264,14 +264,14 @@ impl I2sMic {
         let rate = f64::from(frame.rate);
         if frame.slot != 32 {
             let clocks = u32::from(frame.slot) * 2;
-            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name, "frame"], || {
                 format!("{name} gets {clocks} bit clocks per frame but needs 64: it does not work")
             });
             return false;
         }
         if !self.rates.iter().any(|[low, high]| (low * 0.97..=high * 1.03).contains(&rate)) {
             let ranges: Vec<String> = self.rates.iter().map(|[low, high]| format!("{} to {}", low / 1e3, high / 1e3)).collect();
-            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[&name, "rate"], || {
                 format!("{name} is read at {} kHz, but it only works from {} kHz", rate / 1e3, ranges.join(" and from "))
             });
             return false;

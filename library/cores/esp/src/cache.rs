@@ -248,7 +248,7 @@ impl Soc {
         };
         let verb = if write { "writes to" } else { "reads" };
         let name = self.name.clone();
-        self.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+        self.fabric.report(Severity::Error, Kind::Program, &[&name, "cache"], || {
             format!("the firmware of {name} {verb} 0x{address:08X} on core {core}, {what}; it will crash")
         });
         self.cache_interrupts();

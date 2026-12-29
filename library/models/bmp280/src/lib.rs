@@ -312,7 +312,7 @@ impl Bmp280 {
     #[cold]
     fn too_early(&self, ctx: &mut Ctx) {
         let name = &self.reference;
-        ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[name, "start-up"], || {
             format!("{name} was addressed within 2 ms of power-up or a reset, when it does not answer yet")
         });
     }
@@ -526,7 +526,7 @@ impl I2cTarget for Bmp280 {
         }
         let name = &self.reference;
         if self.spi_only {
-            ctx.report(Severity::Error, Kind::Silent, &[name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[name, "CSB"], || {
                 format!("{name} is addressed over I2C, but CSB is or was low, so it listens to SPI")
             });
             return false;

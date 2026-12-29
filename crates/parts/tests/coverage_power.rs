@@ -218,6 +218,17 @@ fn a_relay_needs_its_transistor() {
 }
 
 #[test]
+fn a_relay_can_get_too_little_and_too_much() {
+    let mut fabric = board(&[
+        "B1 Battery POS=/COIL NEG=GND volts:7",
+        "K1 Relay COIL1=/COIL COIL2=GND COM=GND NO=/NO NC=/NC coil:5 watts:0.36",
+    ]);
+    fabric.set("B1", "volts", &json!(0.0)).expect("setting");
+    fabric.set("B1", "volts", &json!(2.0)).expect("setting");
+    assert_eq!(codes(&fabric), ["limits"; 2], "{:#?}", fabric.findings());
+}
+
+#[test]
 fn a_buck_with_only_a_switch_pin() {
     let fabric = board(&[
         "B1 Battery POS=/VIN NEG=GND volts:12 ohms:0.01",

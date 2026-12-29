@@ -175,4 +175,8 @@ fn a_program_that_does_not_wait_long_enough() {
     b.quiet();
     assert!(b.i2c_write(0x59, &PLAIN), "and again without the result");
     assert!(found(&b) == ["silent"] && b.fabric.findings()[0].message.contains("gives none"));
+    // that it was lucky some other time is told too
+    b.wait(26 * MS);
+    assert!(b.i2c_receive(0x59, 3).is_some());
+    assert_eq!(found(&b), ["silent"; 2]);
 }

@@ -3,6 +3,10 @@
 //!
 //! The hot path uses the host's floats; this handles whatever that cannot, and defines the right answer.
 
+use corekit::float::{
+    DEFAULT_NAN, Finite, INFINITY, QUIET, Rounding, SIGN, is_infinite, is_nan, is_signalling, is_zero, normalize, quotient, root,
+    shift_right_jam, signed, unpack,
+};
 use std::cmp::Ordering;
 
 /// Cumulative flag bits of the FPSCR.
@@ -18,69 +22,10 @@ pub(crate) const FZ: u32 = 1 << 24;
 pub(crate) const DN: u32 = 1 << 25;
 pub(crate) const AHP: u32 = 1 << 26;
 
-const SIGN: u32 = 1 << 31;
-const INFINITY: u32 = 0x7F80_0000;
-const DEFAULT_NAN: u32 = 0x7FC0_0000;
-const QUIET: u32 = 1 << 22;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum Rounding {
-    Nearest,
-    Up,
-    Down,
-    Zero,
-}
-
 /// The FPSCR while an operation runs: modes in, flags out.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Env {
     pub fpscr: u32,
-}
-
-/// A finite operand: magnitude `sig * 2^exp`, with `sig` below 2^24.
-#[derive(Clone, Copy)]
-struct Finite {
-    sign: bool,
-    exp: i32,
-    sig: u32,
-}
-
-impl Finite {
-    /// Shift the significand up so that bit 23 is set. Not for zero.
-    fn normalized(self) -> Self {
-        let shift = self.sig.leading_zeros() - 8;
-        Self { sig: self.sig << shift, exp: self.exp - shift as i32, ..self }
-    }
-}
-
-const fn is_nan(bits: u32) -> bool {
-    bits & !SIGN > INFINITY
-}
-
-const fn is_signalling(bits: u32) -> bool {
-    is_nan(bits) && bits & QUIET == 0
-}
-
-const fn is_infinite(bits: u32) -> bool {
-    bits & !SIGN == INFINITY
-}
-
-const fn signed(sign: bool, magnitude: u32) -> u32 {
-    if sign { magnitude | SIGN } else { magnitude }
-}
-
-/// Shift right, or-ing what falls out into the lowest bit so that rounding still sees it.
-fn shift_right_jam(value: u128, amount: u32) -> u128 {
-    match amount {
-        0 => value,
-        1..=127 => (value >> amount) | u128::from(value << (128 - amount) != 0),
-        _ => u128::from(value != 0),
-    }
-}
-
-fn unpack(bits: u32) -> Finite {
-    let (sign, exp, fraction) = (bits & SIGN != 0, ((bits >> 23) & 0xFF) as i32, bits & 0x7F_FFFF);
-    if exp == 0 { Finite { sign, exp: -149, sig: fraction } } else { Finite { sign, exp: exp - 150, sig: fraction | (1 << 23) } }
 }
 
 impl Env {
@@ -121,81 +66,21 @@ impl Env {
         Some(if self.fpscr & DN != 0 { DEFAULT_NAN } else { nan | QUIET })
     }
 
-    /// Whether to add one to a truncated magnitude. `rest` is what was cut off, compared with one half.
-    fn round_up(rounding: Rounding, sign: bool, odd: bool, rest: Ordering, exact: bool) -> bool {
-        match rounding {
-            Rounding::Nearest => rest == Ordering::Greater || rest == Ordering::Equal && odd,
-            Rounding::Up => !exact && !sign,
-            Rounding::Down => !exact && sign,
-            Rounding::Zero => false,
-        }
-    }
-
-    /// Round `sig * 2^exp` (sig not zero, its lowest bit possibly sticky) to a float.
-    fn round_pack(&mut self, sign: bool, exp: i32, sig: u128) -> u32 {
-        let shift = sig.leading_zeros();
-        let sig = sig << shift;
-        // now 1.xxx * 2^(exp - shift + 127)
-        let biased = exp - shift as i32 + 127 + 127;
-        let tiny = biased <= 0;
+    /// Tininess is detected before rounding.
+    fn pack(&mut self, value: Finite) -> u32 {
+        let result = self.rounding().round(value);
+        let tiny = result.tiny[0];
         if tiny && self.fpscr & FZ != 0 {
             self.raise(UFC);
-            return signed(sign, 0);
+            return signed(value.0, 0);
         }
-        let sig = if tiny { shift_right_jam(sig, (1 - biased) as u32) } else { sig };
-        let mantissa = (sig >> 104) as u32;
-        let rest = sig << 24;
-        let exact = rest == 0;
-        let up = Self::round_up(self.rounding(), sign, mantissa & 1 != 0, rest.cmp(&(1 << 127)), exact);
-        // Adding the hidden bit bumps the exponent, also when rounding carries into it.
-        let magnitude = ((biased.max(1) as u32 - 1) << 23).wrapping_add(mantissa).wrapping_add(up.into());
-        if !exact {
+        if result.inexact {
             self.raise(if tiny { UFC | IXC } else { IXC });
         }
-        if biased >= 255 || magnitude >= INFINITY {
-            self.raise(OFC | IXC);
-            let to_infinity = match self.rounding() {
-                Rounding::Nearest => true,
-                Rounding::Up => !sign,
-                Rounding::Down => sign,
-                Rounding::Zero => false,
-            };
-            return signed(sign, if to_infinity { INFINITY } else { INFINITY - 1 });
+        if result.overflow {
+            self.raise(OFC);
         }
-        signed(sign, magnitude)
-    }
-
-    /// Exact sum of two finite numbers given as wide significands, rounded once.
-    fn add_finite(&mut self, a: (bool, i32, u128), b: (bool, i32, u128)) -> u32 {
-        if a.2 == 0 && b.2 == 0 {
-            // -0 only from two negative zeros, or when rounding down
-            let sign = if a.0 == b.0 { a.0 } else { self.rounding() == Rounding::Down };
-            return signed(sign, 0);
-        }
-        if a.2 == 0 {
-            return self.round_pack(b.0, b.1, b.2);
-        }
-        if b.2 == 0 {
-            return self.round_pack(a.0, a.1, a.2);
-        }
-        // Line both up with their top bit at 125: room for a carry, and far more low bits than needed.
-        let align = |(sign, exp, sig): (bool, i32, u128)| {
-            let shift = sig.leading_zeros() - 2;
-            (sign, exp - shift as i32, sig << shift)
-        };
-        let (mut a, mut b) = (align(a), align(b));
-        if a.1 < b.1 {
-            (a, b) = (b, a);
-        }
-        let small = shift_right_jam(b.2, (a.1 - b.1) as u32);
-        if a.0 == b.0 {
-            return self.round_pack(a.0, a.1, a.2 + small);
-        }
-        match a.2.cmp(&small) {
-            Ordering::Greater => self.round_pack(a.0, a.1, a.2 - small),
-            Ordering::Less => self.round_pack(b.0, a.1, small - a.2),
-            Ordering::Equal => signed(self.rounding() == Rounding::Down, 0),
-        }
+        result.bits
     }
 
     pub fn add(&mut self, a: u32, b: u32) -> u32 {
@@ -207,10 +92,7 @@ impl Env {
             (true, true) if a != b => self.invalid(),
             (true, _) => a,
             (_, true) => b,
-            _ => {
-                let (a, b) = (unpack(a), unpack(b));
-                self.add_finite((a.sign, a.exp, a.sig.into()), (b.sign, b.exp, b.sig.into()))
-            }
+            _ => self.pack(self.rounding().add(unpack(a), unpack(b))),
         }
     }
 
@@ -225,7 +107,7 @@ impl Env {
             return nan;
         }
         let sign = (a ^ b) & SIGN != 0;
-        let zero = a & !SIGN == 0 || b & !SIGN == 0;
+        let zero = is_zero(a) || is_zero(b);
         if is_infinite(a) || is_infinite(b) {
             return if zero { self.invalid() } else { signed(sign, INFINITY) };
         }
@@ -233,13 +115,13 @@ impl Env {
             return signed(sign, 0);
         }
         let (a, b) = (unpack(a), unpack(b));
-        self.round_pack(sign, a.exp + b.exp, u128::from(a.sig) * u128::from(b.sig))
+        self.pack((sign, a.1 + b.1, a.2 * b.2))
     }
 
     /// `addend + a * b`, rounded once.
     pub fn mul_add(&mut self, addend: u32, a: u32, b: u32) -> u32 {
         let (addend, a, b) = (self.flush(addend), self.flush(a), self.flush(b));
-        let zero = a & !SIGN == 0 || b & !SIGN == 0;
+        let zero = is_zero(a) || is_zero(b);
         let infinite = is_infinite(a) || is_infinite(b);
         if is_nan(addend) && !is_signalling(addend) && infinite && zero {
             return self.invalid();
@@ -255,11 +137,8 @@ impl Env {
         if is_infinite(addend) {
             return addend;
         }
-        let (addend, a, b) = (unpack(addend), unpack(a), unpack(b));
-        self.add_finite(
-            (addend.sign, addend.exp, addend.sig.into()),
-            (sign, a.exp + b.exp, u128::from(a.sig) * u128::from(b.sig)),
-        )
+        let (a, b) = (unpack(a), unpack(b));
+        self.pack(self.rounding().add(unpack(addend), (sign, a.1 + b.1, a.2 * b.2)))
     }
 
     pub fn div(&mut self, a: u32, b: u32) -> u32 {
@@ -268,7 +147,7 @@ impl Env {
             return nan;
         }
         let sign = (a ^ b) & SIGN != 0;
-        let (a_zero, b_zero) = (a & !SIGN == 0, b & !SIGN == 0);
+        let (a_zero, b_zero) = (is_zero(a), is_zero(b));
         match (is_infinite(a), is_infinite(b)) {
             (true, true) => return self.invalid(),
             (true, _) => return signed(sign, INFINITY),
@@ -281,10 +160,7 @@ impl Env {
             }
             _ => {}
         }
-        let (a, b) = (unpack(a).normalized(), unpack(b).normalized());
-        let (wide, divisor) = (u64::from(a.sig) << 40, u64::from(b.sig));
-        let quotient = ((wide / divisor) << 1) | u64::from(wide % divisor != 0);
-        self.round_pack(sign, a.exp - b.exp - 41, quotient.into())
+        self.pack(quotient(unpack(a), unpack(b)))
     }
 
     pub fn sqrt(&mut self, a: u32) -> u32 {
@@ -292,19 +168,13 @@ impl Env {
         if let Some(nan) = self.propagate(&[a]) {
             return nan;
         }
-        if a & !SIGN == 0 || a == INFINITY {
+        if is_zero(a) || a == INFINITY {
             return a;
         }
         if a & SIGN != 0 {
             return self.invalid();
         }
-        let a = unpack(a).normalized();
-        // Make the exponent even, with 62 or 63 significant bits for a 31-bit root.
-        let shift = if a.exp % 2 == 0 { 38 } else { 39 };
-        let wide = u64::from(a.sig) << shift;
-        let root = wide.isqrt();
-        let sticky = (root << 1) | u64::from(root * root != wide);
-        self.round_pack(false, (a.exp - shift) / 2 - 1, sticky.into())
+        self.pack(root(unpack(a)))
     }
 
     /// N, Z, C, V in bits 31:28. `signal_quiet` is VCMPE.
@@ -336,17 +206,17 @@ impl Env {
             return if a & SIGN != 0 { min as u32 } else { max as u32 };
         }
         let rounding = if truncate { Rounding::Zero } else { self.rounding() };
-        let a = unpack(a);
-        let exp = a.exp + fraction as i32;
+        let (sign, exp, sig) = unpack(a);
+        let exp = exp + fraction as i32;
         // Two more bits than an integer: one for the half and one sticky.
         let scaled = match exp + 2 {
-            up @ 0.. => u128::from(a.sig) << up.min(100),
-            down => shift_right_jam(a.sig.into(), down.unsigned_abs()),
+            up @ 0.. => sig << up.min(100),
+            down => shift_right_jam(sig, down.unsigned_abs()),
         };
         let rest = (scaled & 3) as u32;
-        let up = Self::round_up(rounding, a.sign, (scaled >> 2) & 1 != 0, rest.cmp(&2), rest == 0);
+        let up = rounding.goes_up(sign, (scaled >> 2) & 1 != 0, rest.cmp(&2), rest == 0);
         let magnitude = (scaled >> 2) as i128 + i128::from(up);
-        let value = if a.sign { -magnitude } else { magnitude };
+        let value = if sign { -magnitude } else { magnitude };
         let result = value.clamp(min, max);
         if result != value {
             self.raise(IOC);
@@ -358,14 +228,11 @@ impl Env {
 
     /// FixedToFP. Fixed point conversions always round to nearest, integer ones as the FPSCR says.
     pub fn fixed_to_float(&mut self, value: i64, fraction: u32, nearest: bool) -> u32 {
-        if value == 0 {
-            return 0;
-        }
         let modes = self.fpscr;
         if nearest {
             self.fpscr &= !(3 << RMODE_SHIFT);
         }
-        let result = self.round_pack(value < 0, -(fraction as i32), value.unsigned_abs().into());
+        let result = self.pack((value < 0, -(fraction as i32), value.unsigned_abs().into()));
         self.fpscr |= modes;
         result
     }
@@ -417,19 +284,18 @@ impl Env {
             }
             return sign_bit | 0x7C00;
         }
-        if a & !SIGN == 0 {
+        if is_zero(a) {
             return sign_bit;
         }
-        let a = unpack(a).normalized();
+        let (sign, exp, sig) = normalize(unpack(a));
         // 1.xxx * 2^(exp + 23), half precision bias 15
-        let biased = a.exp + 23 + 15;
+        let biased = exp + 23 + 15;
         let shift = 13 + if biased <= 0 { (1 - biased) as u32 } else { 0 };
-        let wide = u128::from(a.sig) << 40;
-        let cut = shift_right_jam(wide, shift);
+        let cut = shift_right_jam(sig << 40, shift);
         let mantissa = (cut >> 40) as u32;
         let rest = cut & ((1 << 40) - 1);
         let exact = rest == 0;
-        let up = Self::round_up(self.rounding(), a.sign, mantissa & 1 != 0, rest.cmp(&(1 << 39)), exact);
+        let up = self.rounding().goes_up(sign, mantissa & 1 != 0, rest.cmp(&(1 << 39)), exact);
         let magnitude = ((biased.max(1) as u32 - 1) << 10) + mantissa + u32::from(up);
         if biased <= 0 && !exact {
             self.raise(UFC);
@@ -441,13 +307,7 @@ impl Env {
                 return sign_bit | 0x7FFF;
             }
             self.raise(OFC | IXC);
-            let to_infinity = match self.rounding() {
-                Rounding::Nearest => true,
-                Rounding::Up => !a.sign,
-                Rounding::Down => a.sign,
-                Rounding::Zero => false,
-            };
-            return sign_bit | if to_infinity { 0x7C00 } else { 0x7BFF };
+            return sign_bit | if self.rounding().overflows(sign) { 0x7C00 } else { 0x7BFF };
         }
         if !exact {
             self.raise(IXC);

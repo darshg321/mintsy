@@ -573,7 +573,7 @@ and bit-banging firmware move single pins. The fabric translates both ways, so t
 - Bytes and characters are handed over when they end, so their edges come one byte late, at the pace of the bus, and what the
   same chip does next (raise a chip select) comes behind them. `PinEvent::at` may therefore lie ahead, by a byte or, when a
   master hands over many at once, more. **Keep such events and take them in the order of `at`**, not of their arrival.
-  `board::Ahead` is a queue for them.
+  `board::Ahead` hands them out in that order.
   `Fabric::spi_by_edges` tells a master that its bytes should come one by one, and `i2c_rate` takes the speed of an I2C bus.
 - A chip that answers has to know its next byte before the present one is complete: `SpiTarget::next_out` must return what
   the next `exchange` will, and change nothing. `crates/parts/tests/chips_by_edges.rs` runs the tests of all SPI and I2C chips a

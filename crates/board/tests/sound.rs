@@ -163,7 +163,7 @@ fn a_chip_that_is_not_on_all_wires_is_silent() {
         assert_eq!(exchange(&mut fabric), [[0; 2]; 4]);
         exchange(&mut fabric);
         assert_eq!(state(&fabric, "U2", "heard"), json!([]));
-        assert_eq!(found(&fabric), [if index < 5 { "silent U2 wiring" } else { "silent U2" }]);
+        assert_eq!(found(&fabric), [if index < 5 { "silent U2 wiring" } else { "silent U2 supply" }]);
     }
     // the same half of the frame twice, and a bus that has nothing to do with the chip
     let both = ["U2", "U3"].map(|name| chip(name, &sends, ["BCK", "LRCK", "DIN"], "VCC"));

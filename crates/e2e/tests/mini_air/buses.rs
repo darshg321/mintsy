@@ -62,6 +62,6 @@ fn a_25_mhz_crystal_makes_every_clock_wrong() {
     assert_eq!(board.mcu["hclk_hz"], 525_000_000);
     assert_eq!(board.part("ESC1")["motors"][0]["signal"], serde_json::Value::Null, "the ESC understands nothing");
     assert_eq!(boards::healthy().unwrap().part("ESC1")["motors"][0]["signal"], "DShot600");
-    let blamed = board.findings.iter().any(|f| f.brief() == "limits U4");
+    let blamed = board.findings.iter().any(|f| f.brief() == "limits U4 clock");
     assert!(blamed, "{:#?}", board.findings);
 }

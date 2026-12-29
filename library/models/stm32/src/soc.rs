@@ -80,7 +80,6 @@ pub struct Soc {
     reported: Vec<Unit>,
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<PinEvent>,
     ahead: Ahead,
     /// Something happened at a pin that is no GPIO: a supply, the reset or the boot pin.
     pub(crate) disturbed: bool,
@@ -130,7 +129,6 @@ impl Soc {
             reported: Vec::new(),
             chip,
             board_event: None,
-            heard: Vec::new(),
             ahead: Ahead::default(),
             disturbed: false,
         }
@@ -234,22 +232,10 @@ impl Soc {
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub(crate) fn pump(&mut self, mem: &mut Memory) {
         let now = self.ns();
-        loop {
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(mem, &event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(mem, event) }
-            }
-            self.heard = heard;
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(mem, &event);
         }
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             let at = next.map_or(NEVER, |ns| self.clock.cycles_at(ns));
@@ -274,7 +260,7 @@ impl Soc {
     /// The core clock changed, so moments kept in nanoseconds fall on other cycles.
     pub(crate) fn clock_moved(&mut self) {
         self.board_event = None;
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         self.events.set(slot::BOARD, next.map_or(NEVER, |ns| self.clock.cycles_at(ns)));
         self.schedule_usb();
         self.rtc_clock_changed();
