@@ -2,7 +2,7 @@
 use super::blocks::{Log, Rows};
 use super::plan::{Build, Plan, Planned};
 use super::wave::Wave;
-use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, STEPS, TRUST, Unit, Waves};
+use super::{BlockState, ClockInput, Derived, Domain, Gate, Input, Loop, NONE, Node, PortState, STEPS, TRUST, Unit, Waves, bits};
 use crate::circuit::{Circuit, HIGH, LOW, Port, Role, Signal};
 use crate::model::Model;
 use crate::streams::Streams;
@@ -170,6 +170,14 @@ pub(crate) fn compile_part<M: Model>(
         }
     }
 
+    let is_tried = |rank: u32| in_tried_loop[(rank >> 6) as usize] >> (rank & 63) & 1 == 1;
+    for domain in &mut domains.list {
+        let has_tried = |unit: &u32| bits(units[*unit as usize].used).any(|at| is_tried(ff_rank[(*unit as usize) << 6 | at]));
+        let (tried, others): (Vec<u32>, Vec<u32>) = domain.units.iter().partition(|unit| has_tried(unit));
+        domain.tried = tried.len();
+        domain.units = [tried, others].concat();
+    }
+
     // From here on every signal has another number: first the constants and what comes from outside, then the others as they are
     // made, and at the end those of which the optimiser has left nothing. The wires that only `dense` knows do the same among themselves.
     let mut names = vec![NONE; count + dense.inner as usize];
@@ -204,8 +212,7 @@ pub(crate) fn compile_part<M: Model>(
     let mut spans = [vec![(0, 0); count], vec![(0, 0); count]];
     for (signal, list) in listeners_of.iter().enumerate() {
         let start = listeners.len() as u32;
-        let is_tried = |rank: &&u32| in_tried_loop[(**rank >> 6) as usize] >> (**rank & 63) & 1 == 1;
-        let (tried, others): (Vec<u32>, Vec<u32>) = list.iter().partition(is_tried);
+        let (tried, others): (Vec<u32>, Vec<u32>) = list.iter().partition(|rank| is_tried(**rank));
         listeners.extend(&tried);
         listeners.extend(&others);
         let own = names[signal] as usize;
