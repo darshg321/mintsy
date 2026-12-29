@@ -816,6 +816,11 @@ impl Other {
             }
             self.cpu.send_event();
         }
+        // The other core sleeps in most programs, and is asked at every access of this one.
+        let end = until.min(soc.held_from);
+        if soc.loud >= end && self.cpu.sleep_on(soc.irq_lines(), end) {
+            return (end < until).then_some(end);
+        }
         match self.cpu.run(mem, soc, until) {
             Stop::Deadline => {}
             Stop::Held { at } => return Some(at),

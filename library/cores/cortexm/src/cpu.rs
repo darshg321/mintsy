@@ -266,6 +266,19 @@ impl<A: Arch> Cpu<A> {
         self.sleep != Sleep::Awake
     }
 
+    /// What `run` does with a core that sleeps and that nothing wakes before `until`. False, and nothing done, if it has to run.
+    #[inline]
+    pub fn sleep_on(&mut self, lines: [u32; crate::IRQ_WORDS], until: Cycles) -> bool {
+        let wakes = self.check_exceptions || lines != self.scs.lines || self.next_alarm() < until;
+        if self.sleep == Sleep::Awake || wakes || self.cycles >= until {
+            return false;
+        }
+        self.idle.spoil();
+        self.slept += until - self.cycles;
+        self.cycles = until;
+        true
+    }
+
     /// When SysTick next reaches zero.
     pub fn next_alarm(&self) -> Cycles {
         self.scs.systick.next_event()
