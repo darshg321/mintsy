@@ -299,9 +299,11 @@ impl Soc {
         }
     }
 
-    /// The supply is gone or `CHIP_PU` is low: everything goes back to its reset state and stays there, watchdogs included.
+    /// The supply is gone or `CHIP_PU` is low: everything goes back to its reset state and stays there, watchdogs included, and the
+    /// computer at the other end of the USB cable sees the device leave.
     pub fn switch_off(&mut self, mem: &mut Memory) {
         self.reset(mem, ResetCause::Chip, [true; 2]);
+        self.gpio_usb(mem, None);
         self.reset_request = None;
         self.events = Events::new();
         self.board_event = None;

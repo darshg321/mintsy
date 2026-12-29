@@ -431,12 +431,17 @@ impl<K: Core> Esp<K> {
         self.soc.fabric.report(severity, kind, &[&name], || format!("{name}: {message}"));
     }
 
+    /// It has no supply, or its enable pin does not let it run.
+    fn is_off(&self) -> bool {
+        matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined)
+    }
     /// Nothing in the chip goes on from here, and its pads let go.
-    fn switch_off(&mut self, held: Held) {
-        self.held = held;
-        self.lockup = None;
-        self.soc.console.forget();
-        self.soc.switch_off(&mut self.mem);
+    fn switch_off(&mut self) {
+        if !self.is_off() {
+            self.lockup = None;
+            self.soc.console.forget();
+            self.soc.switch_off(&mut self.mem);
+        }
     }
 
     /// Volts between the worst supply pin and the worst ground pin. `None` when one of them hangs in the air.
@@ -476,7 +481,8 @@ impl<K: Core> Esp<K> {
         }
         let Some(vdd) = powered else {
             if self.held != Held::NoPower {
-                self.switch_off(Held::NoPower);
+                self.switch_off();
+                self.held = Held::NoPower;
                 self.resets.clear();
                 self.restarts = [None; RESTARTS];
             }
@@ -488,19 +494,17 @@ impl<K: Core> Esp<K> {
         let enable = self.enable.and_then(|pin| self.soc.fabric.volts(pin));
         match enable {
             None => {
+                self.switch_off();
                 let text =
                     "EN is not connected to anything, so the chip does not start; it needs a pull-up of 10 kOhm and 1 uF to GND";
                 self.hold(Held::Undefined, Severity::Error, Kind::Level, text);
             }
             // below the lower threshold it is off; between the two it stays as it is, and cannot start there
-            Some(volts)
-                if volts < vdd * ENABLE_LOW
-                    || volts < vdd * ENABLE_HIGH && matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) =>
-            {
+            Some(volts) if volts < vdd * ENABLE_LOW || volts < vdd * ENABLE_HIGH && self.is_off() => {
                 let now = self.now();
                 if self.held != Held::Disabled {
-                    self.switch_off(Held::Disabled);
-                    self.disabled_since = now;
+                    self.switch_off();
+                    (self.held, self.disabled_since) = (Held::Disabled, now);
                 } else if now - self.disabled_since < PATIENCE {
                     // on its way
                 } else if volts < vdd * ENABLE_LOW {
@@ -514,7 +518,7 @@ impl<K: Core> Esp<K> {
                 }
             }
             Some(volts) if volts >= vdd * ENABLE_HIGH => {
-                if matches!(self.held, Held::NoPower | Held::Disabled | Held::Undefined) {
+                if self.is_off() {
                     self.held = Held::Starting(self.now() + self.start_delay());
                 }
             }
