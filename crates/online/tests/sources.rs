@@ -102,7 +102,8 @@ fn what_runs_in_a_browser_asks_host_and_not_std() {
         }
         let text = std::fs::read_to_string(&file).unwrap();
         // the tests of a file are at its end, and run on a computer
-        let text = text.split("#[cfg(test)]\nmod tests {").next().unwrap();
+        let tests = ["mod tests {", "pub mod tests {"].map(|start| text.find(&format!("#[cfg(test)]\n{start}")));
+        let text = &text[..tests.into_iter().flatten().min().unwrap_or(text.len())];
         let has_own_clock = ["host::time", "clock::Instant"].iter().any(|clock| text.contains(clock));
         for (index, line) in text.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//")) {
             for (use_of, instead) in WRONG {

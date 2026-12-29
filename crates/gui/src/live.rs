@@ -1,6 +1,7 @@
 //! A board as it was built, and as it is now. Made on the thread that follows the board; the window only reads it.
 use crate::picture::Picture;
 use crate::schematic::Drawn;
+use board::needs::asks_for_one;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
 use serde_json::{Map, Value, json};
@@ -330,16 +331,21 @@ impl Lack {
     }
 }
 impl Problem {
-    /// The same problem as before, though what was measured may be different by now.
+    /// The same problem as before, though what was measured may be different by now. A capacitor that is missing is one of its own: the
+    /// part may have another problem at the same net, and who ignores the one has not seen the other.
     pub fn is_still(&self, other: &Self) -> bool {
         (&self.kind, &self.parts, &self.nets) == (&other.kind, &other.parts, &other.nets)
+            && asks_for_one(&self.message) == asks_for_one(&other.message)
     }
     /// For the list of those that are ignored.
     pub fn write(&self) -> Value {
         json!({ "kind": self.kind, "parts": self.parts, "nets": self.nets, "says": self.message })
     }
     pub fn is_written(&self, entry: &Value) -> bool {
-        entry["kind"] == self.kind.as_str() && texts(&entry["parts"]) == self.parts && texts(&entry["nets"]) == self.nets
+        entry["kind"] == self.kind.as_str()
+            && texts(&entry["parts"]) == self.parts
+            && texts(&entry["nets"]) == self.nets
+            && asks_for_one(&text(&entry["says"])) == asks_for_one(&self.message)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -577,5 +583,11 @@ mod tests {
         let ignored = watcher.look(&live(1_000_000_000, &state(2)));
         assert_eq!((ignored.serious().count(), ignored.problems.len()), (0, 1));
         assert!(ignored.problems[0].ignored && !ignored.looks_like(&a, None));
+        // who ignores a missing capacitor has not seen the short at the same pin
+        let at = |message: &str| {
+            problem(&json!({ "kind": "power", "severity": "error", "parts": ["U1"], "nets": ["+3V3"], "message": message }))
+        };
+        let (lacks, short) = (at("U1 has no capacitor at +3V3 though its data sheet asks for one"), at("+3V3 is shorted"));
+        assert!(lacks.is_written(&lacks.write()) && !short.is_written(&lacks.write()) && !short.is_still(&lacks));
     }
 }

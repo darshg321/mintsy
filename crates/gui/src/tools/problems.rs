@@ -9,7 +9,6 @@ use crate::theme;
 use crate::widgets::{dim, link, net_link, part_link};
 use eframe::egui;
 use egui::{Rect, Sense, Ui, vec2};
-use serde_json::Value;
 
 /// What somebody did with a problem.
 #[derive(Debug, Clone, PartialEq)]
@@ -19,7 +18,7 @@ pub enum Reply {
     /// The form of a command, filled in for this part.
     Describe(String),
     /// Do not count it for this board any more, or count it again.
-    Ignore(Value, bool),
+    Ignore(Box<Problem>, bool),
     Copy(String),
 }
 impl App {
@@ -32,10 +31,9 @@ impl App {
             Some(Reply::Copy(text)) => self.ctx.copy_text(text),
             Some(Reply::Ignore(problem, yes)) => {
                 let mut list = self.kept("ignored").as_array().cloned().unwrap_or_default();
-                let same = |entry: &Value| ["kind", "parts", "nets"].iter().all(|key| entry[*key] == problem[*key]);
-                list.retain(|entry| !same(entry));
+                list.retain(|entry| !problem.is_written(entry));
                 if yes {
-                    list.push(problem);
+                    list.push(problem.write());
                 }
                 self.keep("ignored", list.clone().into());
                 self.link.ignore(list);
@@ -95,7 +93,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
             for problem in ignored {
                 reply = one(ui, board, now, problem, None, false).or(reply.take());
                 if link(ui, "Count it again").clicked() {
-                    reply = Some(Reply::Ignore(problem.write(), false));
+                    reply = Some(Reply::Ignore(Box::new(problem.clone()), false));
                 }
             }
         });
@@ -174,7 +172,7 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
             }
             message.context_menu(|ui| {
                 if ui.button(if problem.ignored { "Count it again" } else { "Ignore it for this project" }).clicked() {
-                    reply = Some(Reply::Ignore(problem.write(), !problem.ignored));
+                    reply = Some(Reply::Ignore(Box::new(problem.clone()), !problem.ignored));
                 }
                 if ui.button("Copy it").clicked() {
                     reply = Some(Reply::Copy(problem.message.clone()));
