@@ -152,6 +152,32 @@ fn reset_pin_holds_the_chip() {
     machine.run_for(1_000_000).expect("runs");
     assert_eq!(machine.status()["state"], "running");
     assert!(machine.now().abs_diff(13_000_000) < 1_000);
+    assert!(!found(&mut machine, "silent"), "short enough for a button");
+}
+
+/// A line that is on ground from the start keeps the chip from running as one does that falls later, and either is reported.
+#[test]
+fn a_reset_that_does_not_end_is_a_finding() {
+    for from_the_start in [true, false] {
+        let mut machine = machine(&store_once(0x2000_0010, 1), "GND");
+        if !from_the_start {
+            machine.run_for(5_000_000).expect("runs");
+        }
+        machine.board().set("BTN", "volts", &json!(0.0)).expect("button");
+        machine.run_for(400_000_000).expect("held");
+        assert_eq!(machine.status()["state"], "held in reset");
+        assert!(!found(&mut machine, "silent"));
+        machine.run_for(200_000_000).expect("held");
+        assert!(machine.board().findings().iter().any(|finding| finding.message.contains("NRST is low")));
+        // the time counts from the last time that the supply came
+        let mut board = self::machine(&store_once(0x2000_0010, 1), "GND");
+        board.board().set("BTN", "volts", &json!(0.0)).expect("button");
+        for volts in [0.0, 3.3, 0.0, 3.3] {
+            board.run_for(400_000_000).expect("held");
+            board.board().set("PWR", "volts", &json!(volts)).expect("supply");
+        }
+        assert!(!found(&mut board, "silent"));
+    }
 }
 
 #[test]

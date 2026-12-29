@@ -13,6 +13,8 @@ use std::path::Path;
 
 /// How often supplies and pins that rarely change are looked at.
 const HOUSEKEEPING: Ns = 500_000;
+/// A button, a supervisor or a programmer holds a chip in reset for less than this. Whatever does so for longer keeps it from working.
+const PATIENCE: Ns = 500_000_000;
 /// Longest stretch in which one core does not see what the other writes to memory. On the bus they are always in order.
 const SHARED_TURN: Cycles = 250;
 const LONE_TURN: Cycles = 20_000;
@@ -72,6 +74,8 @@ pub struct Rp2040 {
     crystal: Option<PinId>,
     vdd: Option<f64>,
     check_at: Ns,
+    /// RUN has been low since then.
+    low_since: Option<Ns>,
     firmware: Option<String>,
     lockup: Option<String>,
     resets: u32,
@@ -107,7 +111,7 @@ fn load_flash(board: &mut Fabric, part: PartId, file: &Path) -> Result<(), Strin
         }
     }
     let name = board.part_name(part).to_owned();
-    board.report(Severity::Error, Kind::Program, &[&name], || {
+    board.report(Severity::Error, Kind::Program, &[&name, "flash"], || {
         format!("{name} has no program: no flash chip is at its QSPI pins that {} could go into", file.display())
     });
     Ok(())
@@ -162,6 +166,7 @@ impl Rp2040 {
             crystal: board.pin_of(part, "XIN"),
             vdd: None,
             check_at: 0,
+            low_since: None,
             firmware,
             lockup: None,
             resets: 0,
@@ -206,10 +211,14 @@ impl Rp2040 {
         if std::mem::take(&mut self.soc.usb.touched) {
             self.soc.usb_changed();
         }
-        while self.now() < end {
-            if self.now() >= self.check_at {
+        loop {
+            let now = self.now();
+            if now >= end {
+                break;
+            }
+            if now >= self.check_at {
                 self.check_board();
-                self.check_at = self.now() + HOUSEKEEPING;
+                self.check_at = now + HOUSEKEEPING;
             }
             let until = end.min(self.check_at);
             if self.held != Held::Running || self.dormant || self.lockup.is_some() || self.soc.clocks.complaint.is_some() {
@@ -265,7 +274,7 @@ impl Rp2040 {
             }
         }
         if let Some(why) = self.soc.clocks.complaint {
-            self.soc.fail(&format!("{why}: it stands still"));
+            self.soc.fail("clock", &format!("{why}: it stands still"));
         }
     }
 
@@ -299,6 +308,14 @@ impl Rp2040 {
             _ => start + LONE_TURN,
         };
         let target = until.min(turn).max(start + 1);
+        // nothing happens at all
+        let sleeps = |core: &Other| off[core.index] || core.sleeps(soc, target);
+        if asleep == [true, true] && soc.earliest() > target && self.cores.iter().flatten().all(|core| sleeps(core)) {
+            self.cores.iter_mut().flatten().filter(|core| !off[core.index]).for_each(|core| core.cpu.sleep_until(target));
+            (soc.now, self.turned) = (target, target);
+            soc.line.follow(target);
+            return;
+        }
         // the one that sleeps goes second, because it has nothing to do before the other one calls it
         let first = usize::from(asleep[0] && !asleep[1]);
         let second = first ^ 1;
@@ -360,7 +377,7 @@ impl Rp2040 {
         self.restarts[RESTARTS - 1] = Some(now);
         if let Some(first) = self.restarts[0].filter(|first| now - first < RESTART_WINDOW) {
             let name = self.soc.name.clone();
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "restarts"], || {
                 let seconds = (now - first) as f64 / 1e9;
                 format!("{name} restarted {RESTARTS} times in {seconds:.1} s ({why}): its firmware never gets going")
             });
@@ -370,7 +387,7 @@ impl Rp2040 {
     fn lock_up(&mut self, core: usize, pc: u32, reason: &str) {
         let reason = format!("core {core} locked up at {pc:#010x}: {reason}");
         let name = self.soc.name.clone();
-        self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || format!("{name}: {reason}"));
+        self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "lock-up"], || format!("{name}: {reason}"));
         self.lockup = Some(reason);
     }
 
@@ -450,9 +467,15 @@ impl Rp2040 {
                 self.held = Held::NoPower;
                 (self.lockup, self.dormant, self.restarts, self.resets) = (None, false, [None; RESTARTS], 0);
             }
+            self.low_since = None;
             return self.draw();
         }
         let run_is_low = self.run.is_some_and(|pin| self.soc.fabric.level(pin) == Level::Low);
+        let now = self.now();
+        self.low_since = run_is_low.then(|| self.low_since.unwrap_or(now));
+        if self.low_since.is_some_and(|since| now - since >= PATIENCE) {
+            self.report(Severity::Error, Kind::Silent, "RUN", "RUN is low, so the chip does not run");
+        }
         match self.held {
             _ if run_is_low => {
                 if self.held != Held::Reset {

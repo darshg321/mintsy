@@ -127,6 +127,8 @@ struct External {
 #[derive(Debug)]
 pub(crate) struct Ports {
     pub list: Vec<Port>,
+    /// Where each signal is.
+    places: Vec<(Signal, (usize, u8))>,
     external: Vec<External>,
     /// PUD: register and mask.
     pull_off: Option<(u16, u8)>,
@@ -255,10 +257,13 @@ impl Ports {
                 })
             })
             .collect();
+        let pads = list.iter().enumerate().flat_map(|(n, port)| (0..).zip(&port.pads).map(move |(bit, pad)| ((n, bit), pad)));
+        let places = pads.flat_map(|(place, pad)| pad.signals.iter().map(move |signal| (*signal, place))).collect();
         let own: Vec<PinId> = list.iter().flat_map(|port| port.pads.iter().filter_map(|pad| pad.pin)).collect();
         Self {
             system: fabric.pins(part).map(|(pin, _)| pin).filter(|pin| !own.contains(pin)).collect(),
             list,
+            places,
             external,
             pull_off: chip.field(&["MCUCR"], "PUD"),
             disable,
@@ -277,10 +282,7 @@ impl Ports {
     }
     /// The pad with this signal.
     pub fn find(&self, signal: Signal) -> Option<(usize, u8)> {
-        self.list
-            .iter()
-            .enumerate()
-            .find_map(|(n, port)| Some((n, port.pads.iter().position(|pad| pad.signals.contains(&signal))? as u8)))
+        self.places.iter().find(|(known, _)| *known == signal).map(|(_, place)| *place)
     }
     pub fn pin(&self, (port, bit): (usize, u8)) -> Option<PinId> {
         self.list[port].pads[usize::from(bit)].pin

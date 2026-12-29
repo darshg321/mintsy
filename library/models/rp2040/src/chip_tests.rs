@@ -267,3 +267,82 @@ fn a_flash_that_is_busy_is_asked_as_often_as_ever() {
     assert!(matches!(slow.0[..], [(46_900_000..46_905_000, _, Level::High)]), "{:?}", slow.0);
     assert_eq!(quick, slow);
 }
+
+/// A chip with nothing but its supply, and a button at these other pins.
+fn bare(others: &[&str]) -> (Box<Fabric>, Rp2040) {
+    let supply = ["IOVDD", "GND"].map(String::from);
+    let others: Vec<String> = others.iter().map(ToString::to_string).collect();
+    let pins = [&supply[..], &others].concat();
+    let spec = BoardSpec {
+        name: "test".into(),
+        processors: vec![CHIP.into()],
+        nets: pins.clone(),
+        parts: vec![part(CHIP, "RP2040", &pins), part("PS", "Supply", &supply), part("SW", "Button", &others)],
+        faults: Vec::new(),
+    };
+    let models: board::ModelFactory = |spec| (spec.model == "Supply").then(|| Box::new(Supply) as Box<dyn Part>);
+    let mut board = Box::new(Fabric::new(&spec, models).unwrap());
+    let chip = Rp2040::new(&mut board, PartId(0), &spec.parts[0], None).unwrap();
+    (board, chip)
+}
+
+/// RUN on ground from the start, or from later on: nothing would run and nobody would say why. A button is let go of before that.
+#[test]
+fn a_reset_that_does_not_end_is_a_finding() {
+    for later in [0, 5_000_000] {
+        let (mut board, mut chip) = bare(&["RUN"]);
+        let button = board.pin_of(board.part("SW").unwrap(), "RUN").unwrap();
+        chip.run_until(&mut board, later).unwrap();
+        let mut hold = |chip: &mut Rp2040, from: Ns, time: Ns| {
+            board.drive(button, 0.0, 1.0);
+            chip.run_until(&mut board, from + time).unwrap();
+            assert_eq!(chip.status()["state"], "held in reset");
+            board.release(button);
+            chip.run_until(&mut board, from + time + 5_000_000).unwrap();
+            assert_eq!(chip.status()["state"], "running");
+            board.findings().iter().filter(|finding| finding.message.contains("RUN is low")).count()
+        };
+        assert_eq!(hold(&mut chip, later, 300_000_000), 0);
+        assert_eq!(hold(&mut chip, later + 305_000_000, 510_000_000), 1);
+    }
+}
+
+/// What a program does wrong is said one by one: the first complaint must not hide the others.
+#[test]
+fn complaints_stand_beside_each_other() {
+    let (mut board, mut chip) = bare(&[]);
+    chip.run_until(&mut board, 1_900_000).unwrap();
+    chip.with(&mut board, |chip| {
+        let mut set = |address: u32, value: u32| _ = chip.soc.master_write(&mut chip.mem, address, Width::Word, value).unwrap();
+        // the timer in reset, then all out of it; the USB controller as a host; two channels of the DMA into nowhere
+        set(0x4000_C000, u32::MAX);
+        set(0x4005_4020, 1);
+        _ = chip.soc.look(&mut chip.mem, 0x4005_4020);
+        let mut set = |address: u32, value: u32| _ = chip.soc.master_write(&mut chip.mem, address, Width::Word, value).unwrap();
+        set(0x4000_C000, 0);
+        set(0x5011_0040, 3);
+        for channel in [0x5000_0000, 0x5000_0040] {
+            set(channel, 0x7000_0000);
+            set(channel + 8, 1);
+            set(channel + 0xC, 63 << 15 | 2 << 2 | 1);
+        }
+    });
+    chip.run_until(&mut board, 2_000_000).unwrap();
+    let said = |text: &str| board.findings().iter().filter(|finding| finding.message.contains(text)).count();
+    let counts = [said("held in reset"), said("is a host"), said("DMA channel 0"), said("DMA channel 1")];
+    assert_eq!(counts, [1; 4], "{:?}", board.findings());
+}
+
+/// 2.3.1.7: WOF and ROE of FIFO_ST are cleared by writing a one, and by nothing else.
+#[test]
+fn a_mistake_with_the_mailbox_stays_until_it_is_cleared() {
+    let (mut board, mut chip) = bare(&[]);
+    chip.run_until(&mut board, 1_900_000).unwrap();
+    let soc = &mut chip.soc;
+    soc.sio_read(0x58);
+    let state = |soc: &mut Soc, value: u32| {
+        soc.sio_write(0x50, value);
+        soc.sio_read(0x50) & 0b1100
+    };
+    assert_eq!([0, 0b0100, 0b1000].map(|value| state(soc, value)), [0b1000, 0b1000, 0]);
+}

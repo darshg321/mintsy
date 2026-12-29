@@ -1,13 +1,13 @@
 //! Firmware images: Intel HEX, raw binary, ELF, and Prusa's signed container around a raw binary.
 use crate::machine::FLASH_BASE;
+use corekit::program::{self, Segments, half, word};
 use std::path::Path;
 
 /// Bytes to put into flash, and function names when the file has them.
 #[derive(Debug, Clone, Default)]
 pub struct Firmware {
     pub name: String,
-    /// (address, bytes) in file order.
-    pub segments: Vec<(u32, Vec<u8>)>,
+    pub segments: Segments,
     /// (address, size, name) of every function, sorted by address. Empty except for ELF files.
     pub symbols: Vec<(u32, u32, String)>,
     /// The vector table of an application that a bootloader starts, when the file does not hold the start of the flash.
@@ -18,17 +18,21 @@ pub struct Firmware {
 /// behind the signature into the flash (`utils/pack_fw.py` of Prusa-Firmware-Buddy).
 const BBF_SIGNATURE: usize = 64;
 const BBF_HEAD: usize = 96;
+/// `e_machine` of an ELF file
+const MACHINE_ARM: u16 = 40;
 
 impl Firmware {
     pub fn load(path: &Path) -> Result<Self, String> {
         let name = path.file_name().map_or_default(|n| n.to_string_lossy().into_owned());
         let bytes = board::host::fs::read(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         let extension = path.extension().map_or_default(|e| e.to_string_lossy().to_ascii_lowercase());
-        let mut firmware = match extension.as_str() {
-            _ if bytes.starts_with(b"\x7FELF") => Self::from_elf(&bytes),
-            "hex" | "ihx" | "ihex" => Self::from_hex(&bytes),
-            "bin" => Ok(Self::from_image(&bytes)),
-            "bbf" => Self::from_bbf(&bytes),
+        let mut firmware = match (program::segments(&bytes, &extension), extension.as_str()) {
+            _ if bytes.starts_with(program::ELF) && program::elf_machine(&bytes) != Some(MACHINE_ARM) => {
+                Err("not a 32-bit little-endian ARM file".to_owned())
+            }
+            (Some(segments), _) => segments.map(|segments| Self { segments, symbols: functions(&bytes), ..Self::default() }),
+            (None, "bin") => Ok(Self::from_image(&bytes)),
+            (None, "bbf") => Self::from_bbf(&bytes),
             _ => Err("unknown firmware format; use .hex, .bin, .elf or .bbf".to_owned()),
         }
         .map_err(|e| format!("{name}: {e}"))?;
@@ -49,8 +53,7 @@ impl Firmware {
     }
 
     fn from_bbf(file: &[u8]) -> Result<Self, String> {
-        let length = file.get(BBF_HEAD..BBF_HEAD + 4).ok_or("cut off")?;
-        let length = u32::from_le_bytes([length[0], length[1], length[2], length[3]]) as usize;
+        let length = word(file, BBF_HEAD).ok_or("cut off")? as usize;
         let image = BBF_SIGNATURE..(BBF_HEAD + BBF_SIGNATURE).saturating_add(length);
         Ok(Self::from_image(file.get(image).ok_or("cut off")?))
     }
@@ -86,95 +89,45 @@ impl Firmware {
         }
         Ok(())
     }
-
-    fn from_hex(text: &[u8]) -> Result<Self, String> {
-        let text = std::str::from_utf8(text).map_err(|_| "not a text file".to_owned())?;
-        let mut segments: Vec<(u32, Vec<u8>)> = Vec::new();
-        let mut base = 0_u32;
-        for (number, line) in text.lines().enumerate().map(|(n, l)| (n + 1, l.trim())).filter(|(_, l)| !l.is_empty()) {
-            let bad = |what: &str| format!("line {number}: {what}");
-            let digits = line.strip_prefix(':').ok_or_else(|| bad("does not start with a colon"))?;
-            let record: Vec<u8> = (0..digits.len() / 2)
-                .map(|i| digits.get(i * 2..i * 2 + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok()))
-                .collect::<Option<_>>()
-                .ok_or_else(|| bad("not hexadecimal"))?;
-            let [length, high, low, kind, ref rest @ ..] = record[..] else { return Err(bad("too short")) };
-            if rest.len() != usize::from(length) + 1 {
-                return Err(bad("wrong length"));
-            }
-            if record.iter().fold(0_u8, |sum, byte| sum.wrapping_add(*byte)) != 0 {
-                return Err(bad("checksum error"));
-            }
-            let data = &rest[..usize::from(length)];
-            let word = || data.iter().fold(0_u32, |value, byte| value << 8 | u32::from(*byte));
-            match kind {
-                0 => {
-                    let address = base.wrapping_add(u32::from(high) << 8 | u32::from(low));
-                    match segments.last_mut() {
-                        Some((start, bytes)) if start.wrapping_add(bytes.len() as u32) == address => bytes.extend(data),
-                        _ => segments.push((address, data.to_vec())),
-                    }
-                }
-                1 => break,
-                2 => base = word() << 4,
-                4 => base = word() << 16,
-                3 | 5 => {} // start address: a Cortex-M takes it from the vector table
-                _ => return Err(bad("unknown record type")),
-            }
-        }
-        Ok(Self { segments, ..Self::default() })
-    }
-
-    fn from_elf(file: &[u8]) -> Result<Self, String> {
-        let broken = || "damaged ELF file".to_owned();
-        let half = |at: usize| file.get(at..at + 2).map(|b| usize::from(u16::from_le_bytes([b[0], b[1]])));
-        let word = |at: usize| file.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-        if file.get(4..6) != Some(&[1, 1]) || half(18) != Some(40) {
-            return Err("not a 32-bit little-endian ARM file".to_owned());
-        }
-        let mut firmware = Self::default();
-        let (headers, header_size, count) =
-            (word(28).ok_or_else(broken)? as usize, half(42).ok_or_else(broken)?, half(44).ok_or_else(broken)?);
-        for at in (0..count).map(|n| headers + n * header_size) {
-            let field = |n: usize| word(at + n * 4).ok_or_else(broken);
-            let (kind, offset, load_address, size) = (field(0)?, field(1)? as usize, field(3)?, field(4)? as usize);
-            if kind == 1 && size > 0 {
-                let data = file.get(offset..offset + size).ok_or_else(broken)?;
-                firmware.segments.push((load_address, data.to_vec()));
-            }
-        }
-        let (sections, section_size, count) =
-            (word(32).ok_or_else(broken)? as usize, half(46).ok_or_else(broken)?, half(48).ok_or_else(broken)?);
-        let section = |n: usize, field: usize| word(sections + n * section_size + field * 4).map(|v| v as usize);
-        for n in (0..count).filter(|n| section(*n, 1) == Some(2)) {
-            let (Some(table), Some(size), Some(strings)) = (section(n, 4), section(n, 5), section(n, 6)) else { continue };
-            let Some(names) = section(strings, 4) else { continue };
-            for at in (table..table + size).step_by(16) {
-                let (Some(name), Some(address), Some(size), Some(info)) =
-                    (word(at), word(at + 4), word(at + 8), file.get(at + 12))
-                else {
-                    break;
-                };
-                if info & 15 == 2 {
-                    let text = file.get(names + name as usize..).unwrap_or_default();
-                    let end = text.iter().position(|b| *b == 0).unwrap_or(0);
-                    firmware.symbols.push((address & !1, size, String::from_utf8_lossy(&text[..end]).into_owned()));
-                }
-            }
-        }
-        firmware.symbols.sort();
-        Ok(firmware)
-    }
 }
 
-fn word_at(image: &[u8], offset: usize) -> Option<u32> {
-    image.get(offset..offset + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
+/// The functions of an ELF file, sorted by address. Other files name none.
+fn functions(file: &[u8]) -> Vec<(u32, u32, String)> {
+    const SYMBOLS: usize = 2;
+    let mut functions = Vec::new();
+    if !file.starts_with(program::ELF) {
+        return functions;
+    }
+    let (Some(sections), Some(section_size), Some(count)) = (word(file, 32), half(file, 46), half(file, 48)) else {
+        return functions;
+    };
+    let section = |n: usize, field: usize| {
+        word(file, sections as usize + n * usize::from(section_size) + field * 4).map(|value| value as usize)
+    };
+    for n in (0..usize::from(count)).filter(|n| section(*n, 1) == Some(SYMBOLS)) {
+        let (Some(table), Some(size), Some(strings)) = (section(n, 4), section(n, 5), section(n, 6)) else { continue };
+        let Some(names) = section(strings, 4) else { continue };
+        for at in (table..table.saturating_add(size)).step_by(16) {
+            let (Some(name), Some(address), Some(size), Some(info)) =
+                (word(file, at), word(file, at + 4), word(file, at + 8), file.get(at + 12))
+            else {
+                break;
+            };
+            if info & 15 == 2 {
+                let text = file.get(names + name as usize..).unwrap_or_default();
+                let end = text.iter().position(|b| *b == 0).unwrap_or(0);
+                functions.push((address & !1, size, String::from_utf8_lossy(&text[..end]).into_owned()));
+            }
+        }
+    }
+    functions.sort();
+    functions
 }
 
 /// Where the vector table begins: a stack in RAM and a handler in flash. Some programs have a header in front of it.
 fn table_offset(image: &[u8]) -> Option<usize> {
     (0..=0x1000).step_by(0x100).find(|offset| {
-        let (stack, reset) = (word_at(image, *offset), word_at(image, offset + 4));
+        let (stack, reset) = (word(image, *offset), word(image, offset + 4));
         stack.is_some_and(|sp| matches!(sp >> 24, 0x10 | 0x20) && sp % 4 == 0) && reset.is_some_and(is_handler)
     })
 }
@@ -188,11 +141,8 @@ fn is_handler(address: u32) -> bool {
 fn link_address(image: &[u8]) -> u32 {
     const LOOP: [u8; 2] = [0xFE, 0xE7]; // b .
     let Some(table) = table_offset(image) else { return FLASH_BASE };
-    let handlers: Vec<u32> = (1..64)
-        .map_while(|n| word_at(image, table + n * 4))
-        .take_while(|h| *h == 0 || is_handler(*h))
-        .filter(|h| *h != 0)
-        .collect();
+    let handlers: Vec<u32> =
+        (1..64).map_while(|n| word(image, table + n * 4)).take_while(|h| *h == 0 || is_handler(*h)).filter(|h| *h != 0).collect();
     let (Some(first), Some(last)) = (handlers.iter().min(), handlers.iter().max()) else { return FLASH_BASE };
     let shared = handlers.iter().max_by_key(|h| handlers.iter().filter(|other| other == h).count());
     let holds = |base: &u32| *base <= *first && last - base < image.len() as u32;
@@ -207,16 +157,6 @@ fn link_address(image: &[u8]) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn hex_records_join_into_segments() {
-        let text = ":020000040800F2\n:0400000000000220DA\n:04000400AABBCCDDEA\n:0201000011A24A\n:00000001FF\n";
-        let firmware = Firmware::from_hex(text.as_bytes()).expect("valid");
-        assert_eq!(firmware.segments.len(), 2);
-        assert_eq!(firmware.segments[0], (0x0800_0000, vec![0, 0, 2, 0x20, 0xAA, 0xBB, 0xCC, 0xDD]));
-        assert_eq!(firmware.segments[1], (0x0800_0100, vec![0x11, 0xA2]));
-        assert!(Firmware::from_hex(b":0201000011A200\n").is_err_and(|e| e.contains("checksum")));
-    }
 
     /// An application for this address: a header, the vector table, a reset handler and the loop of all other interrupts.
     fn application(base: u32, header: usize) -> Vec<u8> {

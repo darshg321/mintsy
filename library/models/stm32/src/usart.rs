@@ -336,6 +336,10 @@ impl Soc {
         self.usart_kick(mem, n);
     }
 
+    /// Until when the registers read the same, but for the one with the data.
+    pub(crate) fn usart_steady(&self, n: usize) -> Cycles {
+        self.usart[n].idle_at.map_or(NEVER, |at| at.saturating_sub(self.skew))
+    }
     pub(crate) fn usart_read(&mut self, n: usize, offset: u32) -> u32 {
         let u = &mut self.usart[n];
         match offset {

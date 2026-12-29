@@ -1,5 +1,6 @@
 //! Programs as avr-gcc and the Arduino tools write them: Intel HEX, ELF, raw binary.
 use crate::chip::Chip;
+use corekit::program::{self, Segments};
 use std::path::Path;
 
 /// Where avr-gcc puts what does not belong to the flash (avr-libc, "Memory Sections").
@@ -14,18 +15,19 @@ const MACHINE_AVR: u16 = 83;
 pub struct Firmware {
     pub name: String,
     /// (address, bytes) in file order.
-    segments: Vec<(u32, Vec<u8>)>,
+    segments: Segments,
 }
 
 impl Firmware {
     pub fn load(path: &Path) -> Result<Self, String> {
         let name = path.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
         let bytes = board::host::fs::read(path).map_err(|error| format!("cannot read {}: {error}", path.display()))?;
-        let segments = if bytes.starts_with(b"\x7FELF") {
-            elf(&bytes)
-        } else if bytes.first() == Some(&b':') {
-            hex(&bytes)
-        } else if path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("bin")) {
+        let extension = path.extension().map_or_default(|extension| extension.to_string_lossy().to_ascii_lowercase());
+        let segments = if bytes.starts_with(program::ELF) && program::elf_machine(&bytes) != Some(MACHINE_AVR) {
+            Err("not a program for an AVR".to_owned())
+        } else if let Some(segments) = program::segments(&bytes, &extension) {
+            segments
+        } else if extension == "bin" {
             Ok(vec![(0, bytes)])
         } else {
             Err("unknown program format; use .hex, .elf or .bin".to_owned())
@@ -80,64 +82,6 @@ impl Firmware {
     }
 }
 
-fn hex(text: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
-    let text = std::str::from_utf8(text).map_err(|_| "not a text file".to_owned())?;
-    let mut segments: Vec<(u32, Vec<u8>)> = Vec::new();
-    let mut base = 0_u32;
-    for (number, line) in text.lines().enumerate().map(|(n, line)| (n + 1, line.trim())).filter(|(_, line)| !line.is_empty()) {
-        let bad = |what: &str| format!("line {number}: {what}");
-        let digits = line.strip_prefix(':').ok_or_else(|| bad("does not start with a colon"))?;
-        let byte = |n: usize| digits.get(n * 2..n * 2 + 2).and_then(|pair| u8::from_str_radix(pair, 16).ok());
-        let record: Vec<u8> = (0..digits.len() / 2).map(byte).collect::<Option<_>>().ok_or_else(|| bad("not hexadecimal"))?;
-        let [length, high, low, kind, ref rest @ ..] = record[..] else { return Err(bad("too short")) };
-        if rest.len() != usize::from(length) + 1 {
-            return Err(bad("wrong length"));
-        }
-        if record.iter().fold(0_u8, |sum, byte| sum.wrapping_add(*byte)) != 0 {
-            return Err(bad("checksum error"));
-        }
-        let data = &rest[..usize::from(length)];
-        let word = || data.iter().fold(0_u32, |value, byte| value << 8 | u32::from(*byte));
-        match kind {
-            0 => {
-                let address = base.wrapping_add(u32::from(high) << 8 | u32::from(low));
-                match segments.last_mut() {
-                    Some((start, bytes)) if start.wrapping_add(bytes.len() as u32) == address => bytes.extend(data),
-                    _ => segments.push((address, data.to_vec())),
-                }
-            }
-            1 => break,
-            2 => base = word() << 4,
-            4 => base = word() << 16,
-            3 | 5 => {} // where to start: an AVR starts at its reset vector
-            _ => return Err(bad("unknown record type")),
-        }
-    }
-    Ok(segments)
-}
-
-fn elf(file: &[u8]) -> Result<Vec<(u32, Vec<u8>)>, String> {
-    const LOAD: u32 = 1;
-    let broken = || "damaged ELF file".to_owned();
-    let half = |at: usize| file.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
-    let word = |at: usize| file.get(at..at + 4).map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]));
-    if file.get(4..6) != Some(&[1, 1]) || half(18) != Some(MACHINE_AVR) {
-        return Err("not a program for an AVR".to_owned());
-    }
-    let headers = word(28).ok_or_else(broken)? as usize;
-    let (size, count) = (half(42).ok_or_else(broken)?, half(44).ok_or_else(broken)?);
-    let mut segments = Vec::new();
-    for at in (0..usize::from(count)).map(|n| headers + n * usize::from(size)) {
-        let field = |n: usize| word(at + n * 4).ok_or_else(broken);
-        let (kind, offset, load, bytes) = (field(0)?, field(1)? as usize, field(3)?, field(4)? as usize);
-        if kind == LOAD && bytes > 0 {
-            let data = file.get(offset..offset.saturating_add(bytes)).ok_or_else(broken)?;
-            segments.push((load, data.to_vec()));
-        }
-    }
-    Ok(segments)
-}
-
 /// All that a chip keeps without a supply, as an ELF file with the addresses of avr-gcc: `Firmware::load` and the usual tools read it.
 pub fn image(flash: &[u16], eeprom: &[u8], fuses: [u8; 3], lock: u8) -> Vec<u8> {
     let flash: Vec<u8> = flash.iter().flat_map(|word| word.to_le_bytes()).collect();
@@ -180,7 +124,7 @@ mod tests {
         (words[0], words[0x3FFF]) = (0x940C, 0x1234);
         let mut eeprom = vec![0xFF; 1024];
         eeprom[1023] = 7;
-        let segments = elf(&image(&words, &eeprom, [0xFF, 0xDE, 0xFD], 0xCF)).unwrap();
+        let segments = program::segments(&image(&words, &eeprom, [0xFF, 0xDE, 0xFD], 0xCF), "").unwrap().unwrap();
         let firmware = Firmware { name: "image".into(), segments };
         let mut other = vec![0; 1024];
         firmware.eeprom(&mut other);
@@ -189,17 +133,11 @@ mod tests {
     }
 
     #[test]
-    fn reads_hex_files_and_says_what_is_wrong_with_them() {
+    fn a_program_has_to_fit_into_the_chip() {
         let chip = Chip::find("ATmega328P").unwrap();
-        let load = |text: &str| hex(text.as_bytes()).map(|segments| Firmware { name: "a.hex".into(), segments });
-        let wrong = |text: &str| load(text).unwrap_err();
-        assert!(wrong(":020000000C945E\r\n:020002000C945F\n").contains("line 2: checksum error"));
-        assert!(wrong(":020000000C94\n").contains("line 1: wrong length"));
-        let flash = load(":020000000C945E\n:00000001FF\n").unwrap().flash(&chip).unwrap();
-        assert_eq!((flash.len(), flash[0], flash[1]), (16384, 0x940C, 0xFFFF));
-        // a program for a larger chip
-        let large = load(":020000021000EC\n:020000000C945E\n").unwrap().flash(&chip);
-        assert!(large.unwrap_err().contains("32 KB"));
-        assert!(wrong("hello").contains("colon"));
+        let flash = |address| Firmware { name: "a.hex".into(), segments: vec![(address, vec![0x0C, 0x94])] }.flash(&chip);
+        let small = flash(0).unwrap();
+        assert_eq!((small.len(), small[0], small[1]), (16384, 0x940C, 0xFFFF));
+        assert!(flash(0x1_0000).unwrap_err().contains("32 KB"));
     }
 }

@@ -1,5 +1,5 @@
-//! What the CPU cores of this folder share: plain memory with its mappings, the bus to everything else, and the loops that
-//! wait for a peripheral.
+//! What the CPU cores of this folder and the chips around them share: plain memory with its mappings, the bus to everything else, the
+//! loops that wait for a peripheral, and the calendar of a chip.
 //!
 //! A core keeps decoded instructions by position in [`Memory`], asks the [`Bus`] for every address that is not plain memory, and
 //! skips the rounds of a waiting loop with [`Poll`].
@@ -9,10 +9,13 @@
 #![allow(clippy::precedence)] // shifts bind tighter than masks, which rustfmt's spacing does not hide
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 
+mod events;
 mod memory;
 mod poll;
+pub mod program;
 pub mod runs;
 
+pub use events::{Events, NEVER};
 pub use memory::{Access, BlockId, MapError, Memory, PAGE};
 pub use poll::{Arrival, Poll};
 

@@ -6,8 +6,9 @@
 use crate::clocks;
 use crate::soc::{Soc, slot};
 use crate::time::NEVER;
-use board::{Control, Kind, Level, Ns, Severity, UsbFunction};
-use otg::wire::{FRAME_NS, Gadget, MAX_PACKET, Token, Wire};
+use board::{Kind, Level, Ns, Severity, UsbFunction};
+use otg::Port;
+use otg::wire::{FRAME_NS, Gadget, MAX_PACKET, Token};
 
 /// 3 ms without traffic (USB 2.0, 7.1.7.6).
 const SUSPEND_NS: Ns = 3 * FRAME_NS;
@@ -69,14 +70,12 @@ pub(crate) struct Device {
     sof: bool,
     idle: bool,
     suspend_at: Option<Ns>,
-    now: Ns,
     /// clk_usb runs at 48 MHz.
     clocked: bool,
 }
 
 pub(crate) struct Usb {
-    pub device: Device,
-    pub wire: Wire,
+    pub port: Port<Device>,
     pulls: bool,
     /// A computer has looked at the port, and may have done something to it.
     pub touched: bool,
@@ -107,7 +106,6 @@ impl Device {
             sof: false,
             idle: false,
             suspend_at: None,
-            now: 0,
             clocked: false,
         }
     }
@@ -180,38 +178,6 @@ impl Device {
         self.raw() & self.enable | self.force != 0
     }
 
-    /// The computer drives the bus, or stopped doing so.
-    fn follow_bus(&mut self, now: Ns, driven: bool) {
-        if !driven {
-            self.frames_from = None;
-        }
-        let idle = !driven && self.pulled_up();
-        if idle != self.idle {
-            self.idle = idle;
-            self.suspend_at = idle.then_some(now + SUSPEND_NS);
-            if !idle && self.status & SUSPENDED != 0 {
-                self.status = self.status & !SUSPENDED | RESUME;
-            }
-        }
-    }
-    fn next_event(&self) -> Option<Ns> {
-        // frames only cost time while the firmware wants to hear about them
-        let listening = self.enable & (1 << 17) != 0 && !self.sof;
-        let frame = self.frames_from.filter(|_| listening).map(|from| from + (self.frames_seen + 1) * FRAME_NS);
-        [frame, self.suspend_at].into_iter().flatten().min()
-    }
-    fn tick(&mut self, now: Ns) {
-        if let Some(from) = self.frames_from {
-            let frame = now.saturating_sub(from) / FRAME_NS;
-            if frame > self.frames_seen {
-                (self.frames_seen, self.sof) = (frame, true);
-            }
-        }
-        if self.suspend_at.is_some_and(|at| at <= now) {
-            self.suspend_at = None;
-            self.status |= SUSPENDED;
-        }
-    }
     fn vbus(&self) -> bool {
         self.power & 0b1100 == 0b1100
     }
@@ -295,53 +261,55 @@ impl Gadget for Device {
     fn expects_odd(&self, n: usize) -> bool {
         self.buffer(n, true).0 & DATA1 != 0
     }
+    /// The computer drives the bus, or stopped doing so.
+    fn follow_bus(&mut self, now: Ns, driven: bool) {
+        if !driven {
+            self.frames_from = None;
+        }
+        let idle = !driven && self.pulled_up();
+        if idle != self.idle {
+            self.idle = idle;
+            self.suspend_at = idle.then_some(now + SUSPEND_NS);
+            if !idle && self.status & SUSPENDED != 0 {
+                self.status = self.status & !SUSPENDED | RESUME;
+            }
+        }
+    }
+    fn next_event(&self) -> Option<Ns> {
+        // frames only cost time while the firmware wants to hear about them
+        let listening = self.enable & (1 << 17) != 0 && !self.sof;
+        let frame = self.frames_from.filter(|_| listening).map(|from| from + (self.frames_seen + 1) * FRAME_NS);
+        [frame, self.suspend_at].into_iter().flatten().min()
+    }
+    fn tick(&mut self, now: Ns) {
+        if let Some(from) = self.frames_from {
+            let frame = now.saturating_sub(from) / FRAME_NS;
+            if frame > self.frames_seen {
+                (self.frames_seen, self.sof) = (frame, true);
+            }
+        }
+        if self.suspend_at.is_some_and(|at| at <= now) {
+            self.suspend_at = None;
+            self.status |= SUSPENDED;
+        }
+    }
 }
 
 impl Usb {
     pub fn new() -> Self {
-        Self { device: Device::new(), wire: Wire::new(), pulls: false, touched: false }
+        Self { port: Port::new(Device::new()), pulls: false, touched: false }
     }
     /// The pull-up says that there is a device.
     pub fn is_up(&self) -> bool {
         self.pulls
     }
     pub fn status(&self) -> serde_json::Value {
-        serde_json::json!({ "attached": self.wire.is_attached(), "configured": self.wire.is_configured() })
+        serde_json::json!({ "attached": self.port.attached(), "configured": self.port.is_configured() })
     }
-    fn settle(&mut self) {
-        self.wire.follow(self.device.now, &mut self.device);
-        self.device.follow_bus(self.device.now, self.wire.is_driven());
-    }
-    /// The port for a computer that looks at it now.
+    /// The port for a computer that looks at it now. Afterwards `usb_changed` has to be called.
     pub fn at(&mut self, now: Ns) -> &mut dyn UsbFunction {
-        self.device.now = self.device.now.max(now);
         self.touched = true;
-        self
-    }
-}
-
-/// `at` sets the time for these. Afterwards `usb_changed` has to be called.
-impl UsbFunction for Usb {
-    fn attached(&self) -> bool {
-        self.wire.is_attached()
-    }
-    fn control(&mut self, setup: [u8; 8], data: &[u8]) -> Control {
-        let answer = self.wire.control(self.device.now, &mut self.device, setup, data);
-        self.settle();
-        answer
-    }
-    fn bulk_out(&mut self, endpoint: u8, data: &[u8]) -> usize {
-        let count = self.wire.bulk_out(self.device.now, &mut self.device, endpoint, data);
-        self.settle();
-        count
-    }
-    fn bulk_in(&mut self, endpoint: u8, _limit: usize) -> Option<Vec<u8>> {
-        let packet = self.wire.bulk_in(self.device.now, &mut self.device, endpoint);
-        self.settle();
-        packet
-    }
-    fn is_halted(&self, endpoint: u8) -> bool {
-        self.wire.is_halted(&self.device, endpoint)
+        self.port.at(now)
     }
 }
 
@@ -349,25 +317,21 @@ impl Soc {
     /// Registers, the wire or the clock changed.
     pub(crate) fn usb_changed(&mut self) {
         let now = self.line.ns(self.now);
-        self.usb.device.now = now;
-        self.usb.device.clocked = (self.clocks.hz(clocks::USB) - 48e6).abs() < 0.0025 * 48e6;
-        self.usb.settle();
-        let pulls = self.usb.device.pulled_up();
+        self.usb.port.device.clocked = (self.clocks.hz(clocks::USB) - 48e6).abs() < 0.0025 * 48e6;
+        self.usb.port.at(now).settle();
+        let pulls = self.usb.port.device.pulled_up();
         if std::mem::replace(&mut self.usb.pulls, pulls) != pulls {
             self.usb_pads();
         }
         self.usb_schedule();
     }
     fn usb_schedule(&mut self) {
-        let next = [self.usb.device.next_event(), self.usb.wire.next_event()].into_iter().flatten().min();
-        self.set_due(slot::USB, next.map_or(NEVER, |at| self.line.cycle(at)));
+        self.set_due(slot::USB, self.usb.port.next_event().map_or(NEVER, |at| self.line.cycle(at)));
         self.irq_changed();
     }
     pub(crate) fn usb_event(&mut self) {
         let now = self.line.ns(self.now);
-        self.usb.device.now = now;
-        self.usb.device.tick(now);
-        self.usb.wire.tick(now, &mut self.usb.device);
+        self.usb.port.tick(now);
         self.usb_changed();
     }
 
@@ -394,24 +358,24 @@ impl Soc {
             attached = live && reaches(plus, "DP") && reaches(minus, "DM");
             if live && reaches(plus, "DM") && reaches(minus, "DP") {
                 let name = self.name.clone();
-                self.fabric.report(Severity::Error, Kind::Silent, &[&name], || {
+                self.fabric.report(Severity::Error, Kind::Silent, &[&name, "USB"], || {
                     format!(
                         "the USB lines of {name} do not reach the same lines of the computer, which does not recognise the board"
                     )
                 });
             }
         }
-        if self.usb.wire.set_cable(attached) {
-            self.usb.settle();
+        if self.usb.port.set_cable(attached) {
+            self.usb.port.settle();
             self.usb_schedule();
         }
     }
 
     pub(crate) fn usb_ram_read(&self, offset: u32) -> u32 {
-        self.usb.device.word(offset as usize)
+        self.usb.port.device.word(offset as usize)
     }
     pub(crate) fn usb_ram_write(&mut self, offset: u32, value: u32, mask: u32) {
-        let device = &mut self.usb.device;
+        let device = &mut self.usb.port.device;
         let at = (offset & 0xFFC) as usize;
         let mut word = device.word(at) & !mask | value & mask;
         if (0x80..0x100).contains(&at) {
@@ -430,7 +394,8 @@ impl Soc {
 
     pub(crate) fn usb_read(&mut self, offset: u32) -> u32 {
         let now = self.line.ns(self.now);
-        let device = &mut self.usb.device;
+        let connected = if self.usb.port.is_driven() { CONNECTED } else { 0 };
+        let device = &mut self.usb.port.device;
         match offset {
             0x00 => device.address,
             0x40 => device.main,
@@ -443,7 +408,6 @@ impl Soc {
             0x4C => device.sie,
             0x50 => {
                 let vbus = if device.vbus() { VBUS_DETECTED } else { 0 };
-                let connected = if self.usb.wire.is_driven() { CONNECTED } else { 0 };
                 device.status & !CONNECTED | vbus | connected
             }
             0x58 => device.buffers,
@@ -462,13 +426,13 @@ impl Soc {
         }
     }
     pub(crate) fn usb_write(&mut self, offset: u32, value: u32) {
-        let device = &mut self.usb.device;
+        let device = &mut self.usb.port.device;
         match offset {
             0x00 => device.address = value,
             0x40 => {
                 device.main = value & 0x8000_0003;
                 if value & 3 == 3 {
-                    self.complain("its USB controller is a host, which is not simulated: it finds no devices");
+                    self.complain("USB", "its USB controller is a host, which is not simulated: it finds no devices");
                 }
             }
             0x4C => {
@@ -498,9 +462,9 @@ impl Soc {
     }
 
     pub(crate) fn usb_reset(&mut self) {
-        let ram = std::mem::replace(&mut self.usb.device, Device::new()).ram;
-        self.usb.device.ram = ram;
-        self.usb.wire.lose_device();
+        let ram = std::mem::replace(&mut self.usb.port.device, Device::new()).ram;
+        self.usb.port.device.ram = ram;
+        self.usb.port.lose_device();
         self.usb_changed();
     }
 }
