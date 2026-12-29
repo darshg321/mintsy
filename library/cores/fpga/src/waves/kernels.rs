@@ -3,7 +3,7 @@
 //!
 //! The table of a gate is known to the compiler here, so each of the functions below is one short loop with only the logical
 //! operations that this table needs, and there is nothing to decide between one gate and the next.
-use super::wave::Wave;
+use super::wave::{WORDS, Wave};
 
 /// Inputs that a gate does not use are low.
 #[derive(Debug, Clone, Copy, Default)]
@@ -49,13 +49,21 @@ const fn effort(table: u8) -> u32 {
 fn run<const TABLE: u8>(wave: &mut [Wave], ops: &[Op]) {
     // with the third input low, and where a high one makes a difference
     let (low, differs) = (TABLE & 15, (TABLE ^ TABLE >> 4) & 15);
+    // spelled out, without closures: these are calls unless the whole program is optimised at once
     for op in ops {
-        let [a, b] = [op.inputs[0], op.inputs[1]].map(|signal| wave[signal as usize].0);
-        let c = if differs == 0 { [0; 4] } else { wave[op.inputs[2] as usize].0 };
-        wave[op.out as usize] = Wave(std::array::from_fn(|i| {
-            let first = pair(low, a[i], b[i]);
-            if differs == 0 { first } else { first ^ c[i] & pair(differs, a[i], b[i]) }
-        }));
+        let [a, b, c] = op.inputs;
+        let (a, b) = (&wave[a as usize].0, &wave[b as usize].0);
+        let mut out = [0; WORDS];
+        for (i, out) in out.iter_mut().enumerate() {
+            *out = pair(low, a[i], b[i]);
+        }
+        if differs != 0 {
+            let c = &wave[c as usize].0;
+            for (i, out) in out.iter_mut().enumerate() {
+                *out ^= c[i] & pair(differs, a[i], b[i]);
+            }
+        }
+        wave[op.out as usize] = Wave(out);
     }
 }
 

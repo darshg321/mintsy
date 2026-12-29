@@ -55,7 +55,11 @@ impl Builder<'_> {
         let is_async = is("RESETMODE", "ASYNC");
         let reset = ["A", "B"].map(|side| self.wire(row, column, &format!("JRST{side}_EBR")));
         if is_async && reset.iter().any(|reset| *reset > HIGH) {
-            self.trouble(Kind::Library, "the design resets block RAM without a clock; it is simulated with the clock");
+            self.trouble(
+                Kind::Library,
+                "block RAM",
+                "the design resets block RAM without a clock; it is simulated with the clock",
+            );
         }
         let registered = ["A", "B"].map(|side| is(&format!("REGMODE_{side}"), "OUTREG"));
         let wires: Vec<Wires> = ["A", "B"]

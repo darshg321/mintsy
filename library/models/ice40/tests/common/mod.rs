@@ -229,3 +229,24 @@ pub fn build_file(source: &Path, name: &str, parameters: &[(&str, u32)], pins: &
     run("icepack", &folder, &["top.asc", "top.bin"]);
     Some(folder.join("top.bin"))
 }
+
+/// A small but complete image for an LP384: 182 x 80 bits in four banks.
+pub fn image_of_384(speed: u8, flags: u8) -> Vec<u8> {
+    let mut body = vec![0x51, speed, 0x01, 0x05];
+    let from = body.len();
+    body.extend([0x92, 0, flags, 0x62, 0, 181, 0x72, 0, 80, 0x82, 0, 0]);
+    for bank in 0..4 {
+        body.extend([0x11, bank, 0x01, 0x01]);
+        body.extend((0..182 * 80 / 8).map(|i| (i % 251) as u8 ^ bank));
+        body.extend([0, 0]);
+    }
+    body.push(0x22);
+    // bit by bit, unlike the table-free loop in the crate
+    let mut crc: u32 = 0xFFFF;
+    for bit in body[from..].iter().flat_map(|b| (0..8).rev().map(move |i| u32::from(b >> i & 1))) {
+        crc = crc << 1 ^ if (crc >> 15 & 1) == bit { 0 } else { 0x1021 };
+        crc &= 0xFFFF;
+    }
+    body.extend([(crc >> 8) as u8, crc as u8, 0x01, 0x06, 0x00]);
+    [&[0xFF, 0x00][..], b"made by hand\0", &[0x00, 0xFF, 0x7E, 0xAA, 0x99, 0x7E], &body].concat()
+}

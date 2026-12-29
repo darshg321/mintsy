@@ -1,7 +1,7 @@
 //! The levels of a wire at all positions of a block: a word of 256 bits.
 use std::ops::{BitAnd, BitAndAssign, BitOr, BitOrAssign, BitXor, BitXorAssign, Not};
 
-const WORDS: usize = 4;
+pub const WORDS: usize = 4;
 /// Positions in a wave.
 pub const POSITIONS: usize = 64 * WORDS;
 /// Doublings that lead from one position of a word to all of them.

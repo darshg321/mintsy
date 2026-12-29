@@ -66,7 +66,7 @@ impl Ice40 {
         }
     }
     pub(crate) fn report_wrong_die(&self, why: &str, board: &mut Fabric) {
-        board.report(Severity::Error, Kind::Program, &[&self.name], || {
+        board.report(Severity::Error, Kind::Program, &[&self.name, "die"], || {
             let story = Story::new(format!("{} got the bitstream of another chip and stays unconfigured", self.name));
             story.shows("bitstream", why).shows(self.name.as_str(), format!("die {}", self.device.name))
         });
@@ -95,7 +95,7 @@ impl Ice40 {
         self.failure = Some(story.sentence.clone());
         let story = self.with_supply(story, SPI_VCC);
         let kind = if is_empty { Kind::Program } else { Kind::Silent };
-        board.report(Severity::Error, kind, &[name], || story);
+        board.report(Severity::Error, kind, &[name, "bitstream"], || story);
     }
     pub(crate) fn report_early_clock(&self, board: &mut Fabric) {
         board.report(Severity::Warning, Kind::Signal, &[&self.name], || {
@@ -109,7 +109,7 @@ impl Ice40 {
     pub(crate) fn report_design(&self, design: &Design, image: &Bitstream, board: &mut Fabric) {
         let name = &self.name;
         for trouble in &design.troubles {
-            board.report(Severity::Warning, trouble.kind, &[name], || format!("{name}: {}", trouble.message));
+            board.report(Severity::Warning, trouble.kind, &[name, trouble.about], || format!("{name}: {}", trouble.message));
         }
         for port in design.specials.iter().filter(|port| !KNOWN_CELLS.contains(&port.cell.kind)) {
             let block = format!("SB_{}", port.cell.kind);
@@ -118,12 +118,12 @@ impl Ice40 {
             });
         }
         if !image.warm_boot && design.specials.iter().any(|port| port.cell.kind == "WARMBOOT") {
-            board.report(Severity::Warning, Kind::Program, &[name], || {
+            board.report(Severity::Warning, Kind::Program, &[name, "WARMBOOT"], || {
                 format!("the design in {name} starts other images, but its bitstream does not allow that")
             });
         }
         if design.engine.oscillates() {
-            board.report(Severity::Warning, Kind::Program, &[name], || {
+            board.report(Severity::Warning, Kind::Program, &[name, "gates"], || {
                 format!("gates of the design in {name} drive each other in a circle and never settle")
             });
         }
@@ -133,7 +133,7 @@ impl Ice40 {
         let name = &self.name;
         let Some(user) = &mut self.user else { return };
         for (kind, text) in user.clocks.remarks.drain(..) {
-            board.report(Severity::Warning, kind, &[name], || format!("{name}: {text}"));
+            board.report(Severity::Warning, kind, &[name, "PLL"], || format!("{name}: {text}"));
         }
         if user.clocks.has_pll() && !user.clocks.pll_power {
             let volts = self.pins.supply(PLL);

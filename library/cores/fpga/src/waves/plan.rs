@@ -344,13 +344,25 @@ impl Plan<'_> {
         });
         true
     }
+    /// Those of `places` that depend on one of them.
+    fn after_in<'b>(&'b self, places: &'b [u32], place: u32) -> impl Iterator<Item = u32> + 'b {
+        self.after[place as usize].iter().copied().filter(|next| places.binary_search(next).is_ok())
+    }
     /// The loops that are left of these places when the outputs of some are cut, and everything in between.
     fn parts(&self, places: &[u32], cuts: &[u32]) -> Vec<(Vec<u32>, Part)> {
+        // The gate with which a flip-flop keeps what it has is not cut off from it: that is still solved at once. Otherwise every change of
+        // it would take another round.
+        let keeps = |place: u32, next: u32| {
+            matches!(self.order[place as usize], Node::Ff(_))
+                && matches!(self.order[next as usize], Node::Gate(_))
+                && self.after_in(places, next).eq([place])
+        };
         let after: Vec<Vec<u32>> = places
             .iter()
             .map(|place| {
-                let next: &[u32] = if cuts.contains(place) { &[] } else { &self.after[*place as usize] };
-                next.iter().filter_map(|next| places.binary_search(next).ok().map(|at| at as u32)).collect()
+                let is_cut = cuts.contains(place);
+                let next = self.after_in(places, *place).filter(|next| !is_cut || keeps(*place, *next));
+                next.filter_map(|next| places.binary_search(&next).ok().map(|at| at as u32)).collect()
             })
             .collect();
         let parts = groups(&after).into_iter().map(|group| {
@@ -375,10 +387,14 @@ impl Plan<'_> {
     }
     /// The place whose cut leaves the least of a loop.
     fn best_cut(&self, places: &[u32]) -> Option<u32> {
-        let inside = |place: u32| self.after[place as usize].iter().filter(|next| places.binary_search(next).is_ok()).count();
+        // What enables or resets a unit reaches all of its flip-flops: a counter that starts over when it gets to zero does that with
+        // one gate that nobody else listens to.
+        let is_control = |place: u32| matches!(self.order[place as usize], Node::Control(_));
+        let reach = |next: u32| if is_control(next) { self.after_in(places, next).count() } else { 1 };
+        let inside = |place: u32| self.after_in(places, place).map(reach).sum::<usize>();
         let mut candidates: Vec<(usize, u32)> = places
             .iter()
-            .filter(|place| !matches!(self.order[**place as usize], Node::Control(_)))
+            .filter(|place| !is_control(**place))
             .map(|place| (inside(*place), *place))
             .collect();
         candidates.sort_unstable_by_key(|(count, place)| (std::cmp::Reverse(*count), *place));

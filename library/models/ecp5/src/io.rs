@@ -204,14 +204,18 @@ impl<'a> Builder<'a> {
                 self.serialise(pio, taken)
             }
             "ODDRXN" | "MIDDRX_MODDRX" => {
-                self.trouble(Kind::Library, "the design uses an output cell for DDR memory or 7:1 video, which is not simulated");
+                self.trouble(
+                    Kind::Library,
+                    "output cell",
+                    "the design uses an output cell for DDR memory or 7:1 video, which is not simulated",
+                );
                 LOW
             }
             _ => {
                 let d = data(self, 0);
                 let set = self.io_setting(pio, "OUTREG.REGSET") == "SET";
                 if self.io_setting(pio, "OUTREG.OUTREGMODE") == "LATCH" {
-                    self.trouble(Kind::Library, "the design uses a latch at a pad, which is simulated as a flip-flop");
+                    self.trouble(Kind::Library, "latch", "the design uses a latch at a pad, which is simulated as a flip-flop");
                 }
                 self.io_flop(pio, "O", set, d, false)
             }
@@ -232,7 +236,11 @@ impl<'a> Builder<'a> {
     }
     fn io_tristate(&mut self, pio: Pio) -> Signal {
         if self.io_setting(pio, "IOLTOMUX") == "TDDR" {
-            self.trouble(Kind::Library, "the design uses a tristate cell for DDR memory, which is not simulated");
+            self.trouble(
+                Kind::Library,
+                "tristate cell",
+                "the design uses a tristate cell for DDR memory, which is not simulated",
+            );
         }
         let d = self.io_wire(pio, "JTSDATA0");
         let set = self.io_setting(pio, "TSREG.REGSET") == "SET";
@@ -245,7 +253,7 @@ impl<'a> Builder<'a> {
         let IoOut::Data(bit) = which else {
             let set = self.io_setting(pio, "FF.REGSET") == "SET";
             if self.io_setting(pio, "FF.INREGMODE") == "LATCH" {
-                self.trouble(Kind::Library, "the design uses a latch at a pad, which is simulated as a flip-flop");
+                self.trouble(Kind::Library, "latch", "the design uses a latch at a pad, which is simulated as a flip-flop");
             }
             let q = self.io_flop(pio, "I", set, level, false);
             self.alias(q, out);
@@ -267,7 +275,11 @@ impl<'a> Builder<'a> {
             }
             self.io_flop(pio, "I", false, pair, false)
         } else {
-            self.trouble(Kind::Library, "the design uses an input cell for DDR memory or 7:1 video, which is not simulated");
+            self.trouble(
+                Kind::Library,
+                "input cell",
+                "the design uses an input cell for DDR memory or 7:1 video, which is not simulated",
+            );
             LOW
         };
         self.alias(q, out);

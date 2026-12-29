@@ -1,7 +1,7 @@
 //! How fast designs run:
-//! `cargo run --profile fast -p ice40 --example speed -- [--ms N] [--events] [--uart PIN] [--first PIN FILE] file.bin ...`.
-//! All pads stay high, as idle serial lines and released buttons do, except a clock of 15 MHz at pin 15 for designs that
-//! use it. `--events` takes the slower evaluator, `--uart` sends characters at 3 Mbaud to a pin of the SG48, and `--first` sends a
+//! `cargo run --profile fast -p ice40 --example speed -- [--ms N] [--events] [--clock PIN HZ] [--uart PIN] [--first PIN FILE] file.bin ...`.
+//! All pads stay high, as idle serial lines and released buttons do, except a clock at one pin, 15 MHz at pin 15 if nothing else is
+//! said, for designs that use it. `--events` takes the slower evaluator, `--uart` sends characters at 3 Mbaud to a pin of the SG48, and `--first` sends a
 //! file there before the measurement. Time is processor time of this thread, so that other programs disturb less.
 use fpga::edges::{Beat, Rate};
 use ice40::bitstream::Bitstream;
@@ -19,11 +19,19 @@ fn worked(since: Instant) -> f64 {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let (mut ms, mut waves, mut uart) = (20, true, None);
     let mut first: Option<(String, Vec<u8>)> = None;
+    let mut clock = ("15".to_string(), 15_000_000);
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--ms" => {
                 ms = arguments.next().ok_or("--ms needs a number")?.parse()?;
+                continue;
+            }
+            "--clock" => {
+                let (Some(pin), Some(hertz)) = (arguments.next(), arguments.next()) else {
+                    return Err("--clock needs a pin and hertz".into());
+                };
+                clock = (pin, hertz.parse()?);
                 continue;
             }
             "--first" => {
@@ -53,15 +61,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             design.engine.set(input, true);
         }
         clocks.update(&mut design, 0);
-        let clock = design.device.package("sg48").and_then(|p| p.iter().find(|p| p.0 == "15")).and_then(|p| design.pad(p.1));
-        if let Some(input) = clock.map(|pad| pad.input) {
-            clocks.set_beat(&mut design, input, Some(Beat { start: 0, rising: true, rate: Rate::new(15_000_000, 1) }), 0);
-            clocks.update(&mut design, 0);
-        }
         let input_of = |design: &Design, pin: &String| {
             let pio = design.device.package("sg48")?.iter().find(|p| p.0 == pin)?.1;
             Some(design.pad(pio)?.input)
         };
+        if let Some(input) = input_of(&design, &clock.0) {
+            clocks.set_beat(&mut design, input, Some(Beat { start: 0, rising: true, rate: Rate::new(clock.1, 1) }), 0);
+            clocks.update(&mut design, 0);
+        }
         let uart_input = uart.as_ref().and_then(|pin| input_of(&design, pin));
         // oscillators and PLLs start in the first 200 us
         let (mut now, mut changes, mut from, mut evaluations) = (0_u64, 0_u64, 0.0, 0);
