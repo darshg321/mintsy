@@ -1,6 +1,6 @@
 //! The core's state and the outer loop: time, interrupts, sleep and stops. Instructions run in `exec`.
 
-use crate::access::Pages;
+use crate::access::{NO_PAGE, Pages};
 use crate::config::{Config, MIE, MPP};
 use crate::csr::Counts;
 use crate::pmp::Pmp;
@@ -52,6 +52,9 @@ pub struct Cpu {
     /// Pages that loads and stores can use without a second look.
     pub(crate) loads: Pages,
     pub(crate) stores: Pages,
+    /// For addresses that are no plain memory: the page where loads were last found to need no second look at the protection and the
+    /// triggers, and that for stores.
+    pub(crate) clear: [u32; 2],
     /// `Memory::layout` for which they are right.
     pub(crate) layout: u64,
     /// What the core may do has changed, `loads`, `stores` and the runs by address are wrong.
@@ -118,6 +121,7 @@ impl Cpu {
             waiting: false,
             loads: Pages::default(),
             stores: Pages::default(),
+            clear: [NO_PAGE; 2],
             layout: 0,
             rights_changed: false,
             stepping: false,
@@ -187,8 +191,7 @@ impl Cpu {
             return;
         }
         self.layout = mem.layout();
-        self.loads.clear();
-        self.stores.clear();
+        self.forget_pages();
     }
 
     /// The next cycle count at which something happens without the core doing it.

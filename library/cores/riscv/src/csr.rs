@@ -140,23 +140,24 @@ const fn counts(number: u32) -> bool {
 
 impl Cpu {
     /// CSRRW and its relatives. The result is what goes to rd.
-    #[cold]
     #[inline(never)]
     pub(crate) fn csr<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, op: Op, at: Moment) -> Result<u32, Fault> {
         let number = op.i;
-        let [d, s, t] = [op.d % NOWHERE, op.s, op.t].map(u32::from);
-        let fault = Fault { cause: cause::ILLEGAL, value: number << 20 | s << 15 | t << 12 | d << 7 | 0x73 };
+        let fault = || {
+            let (d, s, t) = (u32::from(op.d % NOWHERE), u32::from(op.s), u32::from(op.t));
+            Fault { cause: cause::ILLEGAL, value: number << 20 | s << 15 | t << 12 | d << 7 | 0x73 }
+        };
         let writes = op.kind != Kind::CsrRead;
         // bits 9 and 8 are the lowest mode that may use it, bits 11 and 10 say whether it can be written
         if number >> 8 & 3 != 0 && !self.machine || number >> 10 == 3 && writes {
-            return Err(fault);
+            return Err(fault());
         }
         // the others are compared from round to round
         if counts(number) || writes && !matches!(number, 0x300 | 0x304 | 0x340..=0x343) {
             self.poll.spoil();
         }
         let operand = if op.t & 4 != 0 { op.s.into() } else { self.x[usize::from(op.s % 32)] };
-        let old = self.read_csr(mem, bus, number, at).ok_or(fault)?;
+        let old = self.read_csr(mem, bus, number, at).ok_or_else(fault)?;
         if writes {
             let new = match op.t & 3 {
                 1 => operand,
@@ -164,7 +165,7 @@ impl Cpu {
                 _ => old & !operand,
             };
             if !self.write_csr(mem, bus, number, new, at) {
-                return Err(fault);
+                return Err(fault());
             }
         }
         Ok(old)
@@ -215,8 +216,7 @@ impl Cpu {
                 self.mstatus = value & fields & !MPP | mpp;
                 self.update_open();
                 if rights != self.data_as_machine() {
-                    self.loads.clear();
-                    self.stores.clear();
+                    self.forget_pages();
                 }
             }
             0x301 | 0x344 => {}

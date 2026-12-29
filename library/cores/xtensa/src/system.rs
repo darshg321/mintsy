@@ -9,6 +9,16 @@ use crate::{Bus, Cycles, sr};
 
 /// Interrupts of each level (XCHAL_INTLEVELn_MASK).
 const LEVEL_MASKS: [u32; 8] = [0, 0x0006_37FF, 0x0038_0000, 0x28C0_8800, 0x5300_0000, 0x8401_0000, 0, 0x0000_4000];
+/// Interrupts of all levels above PS.INTLEVEL.
+const ABOVE: [u32; 16] = {
+    let mut above = [0; 16];
+    let mut level = 7;
+    while level > 0 {
+        above[level - 1] = above[level] | LEVEL_MASKS[level];
+        level -= 1;
+    }
+    above
+};
 /// XCHAL_EXCM_LEVEL: interrupts up to here wait while PS.EXCM is set.
 const EXCM_LEVEL: u32 = 3;
 pub(crate) const DEBUG_LEVEL: u32 = 6;
@@ -67,10 +77,8 @@ impl Cpu {
     }
 
     pub(crate) fn update_open(&mut self) {
-        let level = self.level() as usize;
-        let above = LEVEL_MASKS.iter().skip(level + 1).fold(0, |all, mask| all | mask);
         // the NMI cannot be masked
-        self.open = above & self.intenable | NMI;
+        self.open = ABOVE[self.level() as usize & 15] & self.intenable | NMI;
         if self.interrupt() & self.open != 0 {
             self.limit = 0;
         }
