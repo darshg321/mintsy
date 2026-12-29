@@ -49,16 +49,33 @@ impl Core {
         let before = info.hears_bits();
         change(info);
         let after = info.hears_bits();
-        self.edge_pins = self.edge_pins + u32::from(after) - u32::from(before);
+        let has_program = self.pins[pin.0 as usize].processor != NONE;
+        let changed = |count: &mut u32| *count = *count + u32::from(after) - u32::from(before);
+        changed(&mut self.edge_pins);
+        let signal = self.paths.signal_of(self.home(pin));
+        if let Some([all, parts]) = self.edge_pins_on.get_mut(signal as usize) {
+            changed(all);
+            if !has_program {
+                changed(parts);
+            }
+        }
+    }
+    /// Once it is known who is on which signal.
+    pub fn count_edge_pins(&mut self) {
+        let hear = |signal: u32| {
+            let pins = self.paths.signal_pins.of(signal).iter().filter(|pin| self.pin_info[**pin as usize].hears_bits());
+            pins.fold([0; 2], |[all, parts], pin| [all + 1, parts + u32::from(self.pins[*pin as usize].processor == NONE)])
+        };
+        self.edge_pins_on = (0..self.nets.len() as u32).map(hear).collect();
     }
     /// Somebody on this wire, other than the sender, wants to hear characters and bursts as edges.
     pub fn edges_wanted(&self, signal: u32, sender: PinId) -> bool {
-        self.edge_pins > 0 && self.wanted(signal, sender, |info| info.wants_edges)
+        self.has_edge_pin(signal, sender)
+            && self.paths.signal_pins.of(signal).iter().any(|pin| *pin != sender.0 && self.pin_info[*pin as usize].wants_edges)
     }
     /// The same for the bytes of SPI and I2C.
     pub fn bits_wanted(&self, pins: [Option<PinId>; 2]) -> bool {
-        let wanted = |pin: PinId| self.wanted(self.signal(pin), pin, PinInfo::hears_bits);
-        self.edge_pins > 0 && pins.into_iter().flatten().any(wanted)
+        self.edge_pins > 0 && pins.into_iter().flatten().any(|pin| self.has_edge_pin(self.signal(pin), pin))
     }
     /// Somebody takes the bits of this sender in pieces, perhaps behind a coupling capacitor, and neither a pin nor the trace
     /// wants edges.
@@ -70,8 +87,10 @@ impl Core {
             && self.paths.link_pins.of(beyond).iter().any(takes)
             && !self.edges_wanted(self.signal(sender), sender)
     }
-    fn wanted(&self, signal: u32, sender: PinId, wants: impl Fn(&PinInfo) -> bool) -> bool {
-        self.paths.signal_pins.of(signal).iter().any(|pin| *pin != sender.0 && wants(&self.pin_info[*pin as usize]))
+    /// Somebody on this wire, other than the sender, wants edges or bits.
+    fn has_edge_pin(&self, signal: u32, sender: PinId) -> bool {
+        let own = u32::from(self.pin_info[sender.0 as usize].hears_bits());
+        self.edge_pins_on.get(signal as usize).is_some_and(|[all, _]| *all > own)
     }
     /// The edges on this wire belong to something that its other listeners get in one piece.
     pub fn is_played(&self, signal: u32) -> bool {

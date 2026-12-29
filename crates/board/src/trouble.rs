@@ -2,11 +2,14 @@
 use crate::bus::SpiLink;
 use crate::finding::{Kind, Story};
 use crate::solver::NONE;
-use crate::state::{Core, Rail};
+use crate::state::{Core, Rail, finding_key};
 use crate::{PartId, PinId, SerialByte, Severity};
 
 /// Another output at least this strong on a wire drowns a UART.
 const FIGHTING_SIEMENS: f64 = 1.0 / 200.0;
+
+/// Goes with a chip whose bus pins are not where they should be. It may lack its supply too, and neither may hide the other.
+const WIRING: &str = "wiring";
 
 /// What holds a wire so that a UART cannot move it.
 #[derive(Debug, Clone, Copy)]
@@ -59,16 +62,18 @@ impl Core {
     /// The bus pins of a part and those of the port that addresses it are not on the same wires.
     #[cold]
     pub(crate) fn unreachable(&mut self, part: PartId, bus: &str, pins: &[PinId], port: &[Option<PinId>]) {
-        let name = self.part_name(part);
-        if self.known(Severity::Error, Kind::Silent, &[&name]) {
+        // with every byte
+        let key = finding_key(Kind::Silent, &[&self.part_info[part.0 as usize].reference, WIRING]);
+        if self.known_by(Severity::Error, key) {
             return;
         }
+        let name = self.part_name(part);
         let mut story =
             Story::new(format!("{name} is addressed over {bus}, but not all of its bus pins reach the port that addresses it"));
         for pin in pins.iter().copied().chain(port.iter().flatten().copied()) {
             story = story.shows(self.label(pin), self.place(pin));
         }
-        self.report(Severity::Error, Kind::Silent, &[&name], || story);
+        self.report(Severity::Error, Kind::Silent, &[&name, WIRING], || story);
     }
 
     // ---- SPI ------------------------------------------------------------------------------------------------
@@ -85,13 +90,13 @@ impl Core {
             let story = Story::new(format!("{label} floats while its bus is in use, so {name} listens or not at random"))
                 .shows(&label, self.place(select))
                 .volts("voltage there", self.volts(select));
-            self.report(Severity::Warning, Kind::Level, &[&name], || story);
+            self.report(Severity::Warning, Kind::Level, &[&name, &label], || story);
         }
     }
     #[cold]
     pub(crate) fn too_fast(&mut self, part: PartId, hz: u32, limit: u32) {
         let name = self.part_name(part);
-        self.report(Severity::Warning, Kind::Limits, &[&name], || {
+        self.report(Severity::Warning, Kind::Limits, &[&name, "clock"], || {
             Story::new(format!("the clock of {name} is faster than it is rated for"))
                 .shows("clock", megahertz(hz))
                 .shows("rated for", megahertz(limit))
@@ -191,7 +196,7 @@ impl Core {
     fn garbled(&mut self, sender: PinId, listener: PinId, sent: String, heard: String) {
         let names = [sender, listener].map(|pin| self.reference(pin).to_owned());
         let labels = [sender, listener].map(|pin| self.label(pin));
-        self.report(Severity::Warning, Kind::Signal, &[&names[0], &names[1]], || {
+        self.report(Severity::Warning, Kind::Signal, &[&names[0], &names[1], &labels[1]], || {
             Story::new(format!("{} cannot read what {} sends: they are set to different speeds", labels[1], labels[0]))
                 .shows(&labels[0], sent)
                 .shows(&labels[1], heard)

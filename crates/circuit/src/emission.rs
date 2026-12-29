@@ -84,7 +84,7 @@ impl Signals {
     /// through the cables, whose current the wire shares as it does when it radiates.
     pub(crate) fn pick_up(&self, pin: PinId, air: Air) -> Option<f64> {
         let pad = *self.places.pads(pin).iter().find(|pad| self.wiring.has(**pad))?;
-        let net = self.wiring.answer(pad, 50.0, figures::USUAL_RISE, &[])?.pads.iter().find(|own| own.pad == pad)?.net;
+        let net = self.wiring.net_of(pad)?;
         let area = self.emitter.loops.get(&net).copied().unwrap_or(0.0);
         let loops = radiate::received(air.volts_per_metre, air.hertz, area).value;
         let share = self.emitter.shares.get(&net).copied();
@@ -94,15 +94,13 @@ impl Signals {
     }
     pub(crate) fn field(&self, source: &Source, swing: f64, rate: Rate, hertz: &[f64]) -> Option<Vec<Field>> {
         let pad = *self.places.pads(source.pin).iter().find(|pad| self.wiring.has(**pad))?;
-        let answer = self.wiring.answer(pad, source.ohms, self.rise_of(source), &[])?;
-        let edge = answer.spectrum(pad, hertz);
+        let edge = self.wiring.spectrum(pad, source.ohms, self.rise_of(source), hertz)?;
         let (traffic, lingers) = match rate {
             Rate::Clock { hertz, share } => (Traffic::Clock { hertz, skew: SKEW }, share * LINGERS / (1.0 + share * LINGERS)),
             Rate::Data { edges } => (Traffic::Data { edges }, 1.0),
         };
         let less = 20.0 * lingers.max(1e-6).log10();
-        let share =
-            answer.pads.iter().find(|arrival| arrival.pad == pad).and_then(|own| self.emitter.shares.get(&own.net)).copied();
+        let share = self.wiring.net_of(pad).and_then(|net| self.emitter.shares.get(&net)).copied();
         let antenna = Antenna { cable_m: self.emitter.cable_m, board_m2: self.emitter.board_m2 };
         // half of the way to the next frequency, as a factor
         let band = if let [one, other, ..] = hertz { (other / one).sqrt() } else { 1.1 };

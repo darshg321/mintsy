@@ -91,7 +91,7 @@ impl Output {
     pub fn check(&self, ctx: &mut Ctx, target: f64, input: PinId) {
         if self.mode == Mode::Tripped && self.starts.1 > STARTS_MAX {
             let (name, input) = (ctx.reference(), ctx.net_name(input));
-            ctx.report(Severity::Error, Kind::Power, &[&name, &input], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &input, "start"], || {
                 format!(
                     "{name} starts, pulls its own supply {input} down and stops again, over and over: {input} is fed too weakly"
                 )

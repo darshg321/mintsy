@@ -227,30 +227,8 @@ impl Sheets {
 
     /// The impedance at the gap, and where the power goes, at each frequency.
     pub fn sweep(&self, hertz: &[f64]) -> Vec<Option<Driven>> {
-        const MOST_THREADS: usize = 6;
         let still = self.still();
-        let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MOST_THREADS);
-        let mut results = vec![None; hertz.len()];
-        let work = |results: &mut [Option<Driven>], hertz: &[f64]| {
-            for (result, hertz) in results.iter_mut().zip(hertz) {
-                *result = still.at(*hertz);
-            }
-        };
-        let share = hertz.len().div_ceil(threads).max(1);
-        std::thread::scope(|scope| {
-            let mut own = None;
-            for (results, hertz) in results.chunks_mut(share).zip(hertz.chunks(share)) {
-                if own.is_none() {
-                    own = Some((results, hertz));
-                } else {
-                    scope.spawn(move || work(results, hertz));
-                }
-            }
-            if let Some((results, hertz)) = own {
-                work(results, hertz);
-            }
-        });
-        results
+        host::thread::each(hertz, |hertz| still.at(*hertz))
     }
 }
 

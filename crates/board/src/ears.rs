@@ -59,6 +59,10 @@ impl Ear {
         }
         (!fits || f64::from(shortest) < 0.65 * bit).then_some(shortest)
     }
+    /// A wrong speed that was told once is told again.
+    pub fn tell_again(&mut self) {
+        self.odd = 0;
+    }
     /// The character is over. What came after its stop bit belongs to the next one.
     fn next(&mut self) {
         let end = self.time(STOP);
@@ -81,7 +85,9 @@ impl Ear {
 impl Core {
     /// `None` switches the receiver off.
     pub fn listen(&mut self, pin: PinId, speed: Option<(u32, bool)>) {
-        self.pin_info[pin.0 as usize].listens = speed;
+        if std::mem::replace(&mut self.pin_info[pin.0 as usize].listens, speed) == speed {
+            return; // some ask with every step
+        }
         let entry = &mut self.pins[pin.0 as usize];
         let Some((baud, inverted)) = speed else {
             if let Some(ear) = self.ears.get_mut(entry.ear as usize) {

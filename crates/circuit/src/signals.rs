@@ -131,17 +131,24 @@ impl Signals {
     }
     pub fn answer(&self, source: &Source) -> Option<Reply> {
         let pad = *self.places.pads(source.pin).iter().find(|pad| self.wiring.has(**pad))?;
-        let held: Vec<(usize, f64)> =
-            source.held.iter().filter_map(|(pin, ohms)| Some((*self.places.pads(*pin).first()?, *ohms))).collect();
+        let places = |held: &[(PinId, f64)]| -> Vec<(usize, f64)> {
+            held.iter().filter_map(|(pin, ohms)| Some((*self.places.pads(*pin).first()?, *ohms))).collect()
+        };
         let rise = self.rise_of(source);
-        let answer = self.wiring.answer(pad, source.ohms, rise, &held)?;
+        let (answer, loose) = self.wiring.answer_with(pad, source.ohms, rise, &places(source.held), &places(source.loose))?;
         let arrivals = |list: Vec<physics::wiring::Arrival>| {
             let pins = list.into_iter().flat_map(|arrival| {
                 self.places.pins(arrival.pad).iter().map(move |pin| Arrival { pin: *pin, volts: arrival.volts.clone() })
             });
             pins.collect()
         };
-        Some(Reply { step: answer.step, rise, pins: arrivals(answer.pads), neighbours: arrivals(answer.victims) })
+        Some(Reply {
+            step: answer.step,
+            rise,
+            pins: arrivals(answer.pads),
+            neighbours: arrivals(answer.victims),
+            loose: arrivals(loose),
+        })
     }
 }
 

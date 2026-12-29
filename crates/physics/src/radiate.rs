@@ -6,7 +6,6 @@ use crate::field::{Conductor, Section};
 use crate::matter::{EPS_0, LIGHT};
 use crate::method::Method;
 use crate::value::{Unit, Value};
-use crate::wiring::Answer;
 use serde::{Deserialize, Serialize};
 use std::f64::consts::{PI, SQRT_2, TAU};
 
@@ -32,23 +31,22 @@ pub fn frequencies(from: f64, to: f64, per_decade: usize) -> Vec<f64> {
     (0..=count).map(|at| from * (to / from).powf(at as f64 / count as f64)).collect()
 }
 
-impl Answer {
-    pub fn spectrum(&self, driver: usize, hertz: &[f64]) -> EdgeSpectrum {
-        let at_driver =
-            self.pads.iter().find(|arrival| arrival.pad == driver).map(|arrival| arrival.volts.as_slice()).unwrap_or_default();
-        let mut result = EdgeSpectrum { hertz: hertz.to_vec(), ..EdgeSpectrum::default() };
+impl EdgeSpectrum {
+    /// From the voltage at the driver and the moment, a value of each for every step.
+    pub(crate) fn new(step: f64, at_driver: &[f32], moment: &[[f32; 2]], hertz: &[f64]) -> Self {
+        let mut result = Self { hertz: hertz.to_vec(), ..Self::default() };
         for hertz in hertz {
-            let turn = TAU * hertz * self.step;
+            let turn = TAU * hertz * step;
             let (step_sin, step_cos) = turn.sin_cos();
             let (mut sin, mut cos) = (0.0, 1.0);
             let (mut x, mut y, mut slope) = ([0.0; 2], [0.0; 2], [0.0; 2]);
             let mut before = 0.0;
-            for (at, moment) in self.moment.iter().enumerate() {
+            for (at, moment) in moment.iter().enumerate() {
                 let (mx, my) = (f64::from(moment[0]), f64::from(moment[1]));
                 let volts = at_driver.get(at).copied().map_or(before, f64::from);
                 let change = volts - before;
                 before = volts;
-                for (sum, value) in [(&mut x, mx * self.step), (&mut y, my * self.step), (&mut slope, change)] {
+                for (sum, value) in [(&mut x, mx * step), (&mut y, my * step), (&mut slope, change)] {
                     sum[0] += value * cos;
                     sum[1] -= value * sin;
                 }
@@ -62,9 +60,7 @@ impl Answer {
         }
         result
     }
-}
 
-impl EdgeSpectrum {
     /// Between the frequencies, on a line in the logarithms.
     fn between(&self, values: &[f64], hertz: f64) -> f64 {
         let after = self.hertz.partition_point(|known| *known < hertz);
@@ -246,16 +242,16 @@ mod tests {
     }
 
     /// A triangle of current in a loop, as an edge into a small capacitor makes it.
-    fn pulse(step: f64, width: usize) -> Answer {
-        let moment = (0..400).map(|at| if at < width { [1e-6, 0.0] } else { [0.0; 2] }).collect();
-        Answer { step, moment, ..Answer::default() }
+    fn pulse(step: f64, width: usize, hertz: &[f64]) -> EdgeSpectrum {
+        let moment: Vec<[f32; 2]> = (0..400).map(|at| if at < width { [1e-6, 0.0] } else { [0.0; 2] }).collect();
+        EdgeSpectrum::new(step, &[], &moment, hertz)
     }
 
     #[test]
     fn the_spectrum_of_a_block_is_a_sinc() {
         let (step, width) = (10e-12, 100);
         let hertz = [100e6, 700e6, 1.5e9];
-        let edge = pulse(step, width).spectrum(0, &hertz);
+        let edge = pulse(step, width, &hertz);
         let long = step * width as f64;
         for (hertz, moment) in hertz.iter().zip(&edge.moment) {
             let half = PI * hertz * long;

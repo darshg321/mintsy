@@ -88,12 +88,11 @@ pub struct Push {
 #[derive(Debug, Clone, Default)]
 pub struct Course {
     pub step: f64,
+    pub steps: usize,
     /// Volts of every node.
     pub volts: Vec<Vec<f32>>,
     /// Waves that leave the ends of the wires: towards `b`, towards `a`.
     pub waves: Vec<[Vec<f32>; 2]>,
-    /// Out of the ramp.
-    pub amps: Vec<f32>,
 }
 
 /// A circuit with fewer wires that does the same at a given rise time.
@@ -190,73 +189,82 @@ impl Circuit {
             Element::Coil(henry) => step / (2.0 * henry),
         };
         let groups = Groups::new(self, &lumps, ramp, is_line, conductance);
+        // nothing ever moves a node that is on nothing: many are left over from `simplified`
+        let mut is_used = vec![false; self.nodes];
+        let on_wires = self.wires.iter().flat_map(|wire| [wire.a, wire.b]);
+        let on_lumps = lumps.iter().flat_map(|lump| [Some(lump.a), lump.b]).flatten();
+        on_wires.chain(on_lumps).chain(ramp.map(|ramp| ramp.node)).for_each(|node| is_used[node] = true);
+        let room = |used: &bool| if *used { Vec::with_capacity(steps) } else { vec![0.0; steps] };
         let mut course = Course {
             step,
-            volts: vec![Vec::with_capacity(steps); self.nodes],
+            steps,
+            volts: is_used.iter().map(room).collect(),
             waves: vec![[Vec::with_capacity(steps), Vec::with_capacity(steps)]; self.wires.len()],
-            amps: Vec::with_capacity(steps),
         };
-        // the waves on their way: how many steps, and the part of a step that is left
-        let ways: Vec<(usize, f32, f32)> = self
+        let used: Vec<usize> = (0..self.nodes).filter(|node| is_used[*node]).collect();
+        // the waves on their way: the wire, how many steps, the part of a step that is left, and what is left of the wave
+        let ways: Vec<(usize, &Wire, usize, f32, f32)> = self
             .wires
             .iter()
-            .map(|wire| {
-                let steps = (wire.delay / step).max(1.0);
-                (steps as usize, steps.fract() as f32, (-wire.ohms / (2.0 * wire.z0)).exp() as f32)
+            .enumerate()
+            .filter(|(_, wire)| is_line(wire))
+            .map(|(index, wire)| {
+                let way = (wire.delay / step).max(1.0);
+                (index, wire, way as usize, way.fract() as f32, (-wire.ohms / (2.0 * wire.z0)).exp() as f32)
             })
             .collect();
-        let mut held = vec![0.0; lumps.len()];
+        // parts that remember something, each with its conductance and the current that it holds
+        let is_moving = |lump: &&Lump| !matches!(lump.element, Element::Resistor(_));
+        let mut moving: Vec<(Lump, f64, f64)> =
+            lumps.iter().filter(is_moving).map(|lump| (*lump, conductance(lump), 0.0)).collect();
         let (mut push, mut volts) = (vec![0.0; self.nodes], vec![0.0; self.nodes]);
         let mut arriving = vec![[0.0_f32; 2]; self.wires.len()];
         for now in 0..steps {
             push.fill(0.0);
-            for (index, _) in self.wires.iter().enumerate().filter(|(_, wire)| is_line(wire)) {
-                let (way, part, left) = ways[index];
-                let sent = |from: usize| {
-                    let at = |back: usize| now.checked_sub(back).map_or(0.0, |at| course.waves[index][from][at]);
-                    (at(way) * (1.0 - part) + at(way + 1) * part) * left
+            for (index, _, way, part, left) in &ways {
+                let sent = |wave: &[f32]| {
+                    let at = |back: usize| now.checked_sub(back).map_or(0.0, |at| wave[at]);
+                    (at(*way) * (1.0 - part) + at(way + 1) * part) * left
                 };
                 // what left `b` arrives at `a`, and the other way round
-                arriving[index] = [sent(1), sent(0)];
+                let [there, back] = &course.waves[*index];
+                arriving[*index] = [sent(back), sent(there)];
             }
             for more in pushes.iter().filter(|more| is_line(&self.wires[more.wire])) {
                 arriving[more.wire][0] += more.at_a.get(now).copied().unwrap_or(0.0);
                 arriving[more.wire][1] += more.at_b.get(now).copied().unwrap_or(0.0);
             }
-            for (wire, arriving) in self.wires.iter().zip(&arriving).filter(|(wire, _)| is_line(wire)) {
-                push[wire.a] += 2.0 * f64::from(arriving[0]) / wire.z0;
-                push[wire.b] += 2.0 * f64::from(arriving[1]) / wire.z0;
+            for (index, wire, ..) in &ways {
+                push[wire.a] += 2.0 * f64::from(arriving[*index][0]) / wire.z0;
+                push[wire.b] += 2.0 * f64::from(arriving[*index][1]) / wire.z0;
             }
-            for (lump, held) in lumps.iter().zip(&held) {
+            for (lump, _, held) in &moving {
                 push[lump.a] += held;
                 if let Some(b) = lump.b {
                     push[b] -= held;
                 }
             }
-            let source = ramp.map_or(0.0, |ramp| if ramp.rise > 0.0 { (now as f64 * step / ramp.rise).min(1.0) } else { 1.0 });
             if let Some(ramp) = ramp {
+                let source = if ramp.rise > 0.0 { (now as f64 * step / ramp.rise).min(1.0) } else { 1.0 };
                 push[ramp.node] += source / ramp.ohms;
             }
             groups.solve(&push, &mut volts);
-            for (lump, held) in lumps.iter().zip(&mut held) {
+            for (lump, g, held) in &mut moving {
                 let across = volts[lump.a] - lump.b.map_or(0.0, |b| volts[b]);
-                let g = conductance(lump);
-                match lump.element {
-                    Element::Resistor(_) => {}
+                if let Element::Capacitor(_) = lump.element {
                     // the current through it is g·v - held; the trapezoidal rule wants g·v + i for the next step
-                    Element::Capacitor(_) => *held = 2.0 * g * across - *held,
-                    Element::Coil(_) => *held -= 2.0 * g * across,
+                    *held = 2.0 * *g * across - *held;
+                } else {
+                    *held -= 2.0 * *g * across;
                 }
             }
-            for (index, wire) in self.wires.iter().enumerate() {
-                let sent = [volts[wire.a] as f32 - arriving[index][0], volts[wire.b] as f32 - arriving[index][1]];
-                course.waves[index][0].push(sent[0]);
-                course.waves[index][1].push(sent[1]);
+            for ((wire, arriving), [there, back]) in self.wires.iter().zip(&arriving).zip(&mut course.waves) {
+                there.push(volts[wire.a] as f32 - arriving[0]);
+                back.push(volts[wire.b] as f32 - arriving[1]);
             }
-            for (values, volts) in course.volts.iter_mut().zip(&volts) {
-                values.push(*volts as f32);
+            for node in &used {
+                course.volts[*node].push(volts[*node] as f32);
             }
-            course.amps.push(ramp.map_or(0.0, |ramp| (source - volts[ramp.node]) / ramp.ohms) as f32);
         }
         course
     }
@@ -324,7 +332,9 @@ impl Groups {
                 matrix.row_mut(place[b])[place[lump.a]] -= conductance(lump);
             }
         }
-        let groups = members.into_iter().zip(matrices).filter(|(members, _)| !members.is_empty());
+        // a node with nothing but the leak stays at zero
+        let is_held = |members: &[usize], matrix: &Matrix| members.len() > 1 || members.len() == 1 && matrix.row(0)[0] > LEAK;
+        let groups = members.into_iter().zip(matrices).filter(|(members, matrix)| is_held(members, matrix));
         // the matrix always has an inverse: its diagonal outweighs the rest because of the leak
         Self { groups: groups.filter_map(|(members, matrix)| Some((members, matrix.inverse()?))).collect() }
     }

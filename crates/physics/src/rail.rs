@@ -204,6 +204,9 @@ impl Rail {
 
     /// Lets so many seconds pass with the loads as they are.
     pub fn advance(&self, state: &mut State, seconds: f64) {
+        if seconds == 0.0 {
+            return;
+        }
         let mut at = 0;
         while at < self.rates.len() {
             let decay = (self.rates[at] * seconds).exp();
@@ -251,20 +254,45 @@ impl Rail {
     /// How low the voltage at a load will go from here on, and when.
     pub fn lowest(&self, state: &State, load: usize) -> (f64, f64) {
         const STEPS: usize = 400;
+        /// Volts that are nothing.
+        const GONE: f64 = 1e-9;
         let fastest = self.rates.iter().zip(&self.turns).map(|(rate, turn)| rate.hypot(*turn)).fold(0.0, f64::max);
         let slowest = self.rates.iter().map(|rate| rate.abs()).fold(f64::INFINITY, f64::min);
+        // what each mode does at this load alone: decay, turning, the shares of cosine and sine, and the most of both
+        let (shown, own) = (self.shown(load), &state.modes);
+        let swing = |(at, kind): (usize, &Kind)| {
+            let (even, odd) = match kind {
+                Kind::Real => (shown[at] * own[at], 0.0),
+                Kind::First => {
+                    (shown[at] * own[at] + shown[at + 1] * own[at + 1], shown[at] * own[at + 1] - shown[at + 1] * own[at])
+                }
+                Kind::Second => return None,
+            };
+            Some((self.rates[at], self.turns[at], even, odd, even.hypot(odd)))
+        };
+        let mut swings: Vec<(f64, f64, f64, f64, f64)> = self.kinds.iter().enumerate().filter_map(swing).collect();
+        let rest = state.rest[load];
         let mut best = (self.volts(state, load), 0.0);
-        let (mut now, mut walk) = (0.0, state.clone());
+        let mut now = 0.0;
         // the slow modes need no small steps: these grow from a part of the fastest one's period to a part of the slowest one's
         let (first, last) = (0.2 / fastest, 5.0 / slowest);
         let growth = (last / first).max(1.0).powf(1.0 / STEPS as f64);
         let mut step = first;
         for _ in 0..STEPS {
-            self.advance(&mut walk, step);
             now += step;
-            let volts = self.volts(&walk, load);
+            let (mut volts, mut floor) = (rest, rest);
+            swings.retain(|(rate, turn, even, odd, most)| {
+                let decay = (rate * now).exp();
+                let (sin, cos) = (turn * now).sin_cos();
+                volts += decay * (cos * even + sin * odd);
+                floor -= decay * most;
+                decay * most > GONE
+            });
             if volts < best.0 {
                 best = (volts, now);
+            }
+            if floor >= best.0 {
+                break; // it cannot get there any more
             }
             step = (now * (growth - 1.0)).max(first);
         }
@@ -473,6 +501,15 @@ mod tests {
             near(rail.volts(&now, 0), expected, 1e-6);
         }
         near(rail.rest(&state, 0), -2.0 * r, 1e-9);
+        // the deepest point as in small steps
+        let mut walk = state.clone();
+        let small = (1..4000).map(|n| {
+            rail.advance(&mut walk, 0.1e-9);
+            (rail.volts(&walk, 0), f64::from(n) * 0.1e-9)
+        });
+        let (deepest, at) = small.fold((0.0, 0.0), |least, now| if now.0 < least.0 { now } else { least });
+        let found = rail.lowest(&state, 0);
+        assert!((found.0 - deepest).abs() < 2e-3 * deepest.abs() && (found.1 - at).abs() < 0.05 * at, "{found:?} {deepest} {at}");
         let resonance = rail.resonances(0)[0];
         near(resonance.hertz, turn / TAU, 1e-9);
         near(resonance.quality, 1.0 / (2.0 * damping), 1e-9);

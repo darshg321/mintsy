@@ -96,7 +96,7 @@ impl Fabric {
         for traffic in self.traffic() {
             let Traffic { net, pin, ohms, swing, rate } = traffic;
             let rise = Some(self.core.pin_info[pin.0 as usize].rise).filter(|rise| *rise > 0.0);
-            let source = Source { pin, ohms, rise, held: &[] };
+            let source = Source { pin, ohms, rise, held: &[], loose: &[] };
             let Some(field) = self.core.wires.radiates(&source, swing, rate, &hertz) else { continue };
             let strongest = |field: &[Field]| field.iter().map(|level| level[1]).fold(f64::NEG_INFINITY, f64::max);
             let add = |old: &mut Radiator| {

@@ -2270,6 +2270,7 @@ name = "machine"
 version = "0.2.1"
 dependencies = [
  "board",
+ "circuit",
  "host",
  "kicad",
  "kit",
@@ -3005,6 +3006,7 @@ dependencies = [
 name = "physics"
 version = "0.2.1"
 dependencies = [
+ "host",
  "kicad",
  "serde",
 ]

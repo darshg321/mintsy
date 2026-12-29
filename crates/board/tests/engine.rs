@@ -321,7 +321,7 @@ fn diodes_pick_the_higher_supply() {
 #[test]
 fn an_oscillating_board_is_reported_and_not_simulated_forever() {
     let mut fabric = board(&["U1 MCU GND=GND PA0=/LOOP", "U2 Inverter IN=/LOOP OUT=/LOOP"]);
-    assert_eq!(codes(&fabric), ["power U2"]);
+    assert_eq!(codes(&fabric), ["power U2 unrest"]);
     fabric.advance_to(1_000_000);
 }
 
@@ -460,7 +460,7 @@ fn spi_reaches_the_selected_chip() {
     assert_eq!(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 1, 1_000_000, 0), 0xFF, "not selected");
     fabric.drive(cs, 0.0, 30.0);
     fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0x55, 24_000_000, 3);
-    assert_eq!(codes(&fabric), ["signal U2", "limits U2"]);
+    assert_eq!(codes(&fabric), ["signal U2", "limits U2 clock"]);
     assert_eq!(fabric.describe()["parts"]["U2"]["state"]["last"], json!(0x2A), "in the wrong mode bits arrive shifted");
     assert_eq!(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0, 1_000_000, 3), (0x2A_u8 ^ 0x80) << 1 | 1);
 }
@@ -470,11 +470,11 @@ fn spi_mistakes_are_explained() {
     let swapped = "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MISO SDO=/MOSI";
     let mut fabric = board(&[SPI[0], SPI[1], swapped]);
     assert_eq!(transfer(&mut fabric, "PA5", 0x12), 0xFF);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 wiring"]);
 
     let mut fabric = board(&SPI);
     assert_eq!(transfer(&mut fabric, "PB3", 0x12), 0xFF);
-    let text = message(&fabric, "silent U2");
+    let text = message(&fabric, "silent U2 wiring");
     assert!(text.contains("/SCK,") && text.contains("/SCK2"), "{text}");
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=- GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO"]);
@@ -492,11 +492,44 @@ fn spi_mistakes_are_explained() {
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/X SDO=/Y"]);
     transfer(&mut fabric, "PA5", 0x12);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 wiring"]);
 
     let mut fabric = board(&[SPI[0], SPI[1], SPI[2], "U3 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO"]);
     transfer(&mut fabric, "PA5", 0x12);
     assert_eq!(codes(&fabric), ["conflict U2 U3"]);
+}
+
+/// The first is the worse one, and says nothing about the second.
+#[test]
+fn two_troubles_of_one_part_do_not_hide_each_other() {
+    let says = |fabric: &Fabric, words: &str| fabric.findings().iter().any(|finding| finding.message.contains(words));
+    let mut fabric = board(&[
+        "PS1 Supply OUT=+3V3",
+        "PS2 Supply OUT=GND volts:0",
+        "PS3 Supply OUT=+12V volts:12",
+        "U1 MCU PB0=/CS PA5=/SCK PA7=/MOSI PA6=/MISO PA1=/OUT",
+        "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO",
+        "R1 Resistor 1=/OUT 2=+12V ohms:20",
+    ]);
+    let cs = pin(&fabric, "PB0");
+    fabric.drive(cs, 0.0, 30.0);
+    fabric.report(Severity::Error, Kind::Limits, &["U2"], || "U2 gets far too hot");
+    let wires = ["PA5", "PA7", "PA6"].map(|name| Some(pin(&fabric, name)));
+    fabric.spi_transfer(wires[0], wires[1], wires[2], 0x55, 50_000_000, 0);
+    assert!(says(&fabric, "the clock of U2 is faster"), "{:?}", fabric.findings());
+    // what tells them apart can be asked for
+    let [hot, fast] = fabric.findings() else { panic!("two: {:?}", fabric.findings()) };
+    assert_eq!((hot.about.as_deref(), fast.about.as_deref(), fast.brief().as_str()), (None, Some("clock"), "limits U2 clock"));
+    assert!(!hot.is_same(fast) && fast.is_same(&Finding { message: String::new(), count: 7, ..fast.clone() }));
+    assert_eq!(serde_json::to_value(fast).expect("JSON")["about"], "clock");
+    assert!(serde_json::to_value(hot).expect("JSON").get("about").is_none());
+    // more current than an output can take, at a voltage that its pin does not survive
+    let out = pin(&fabric, "PA1");
+    fabric.limit_volts(out, -0.3, 4.0);
+    fabric.drive(out, 0.0, 30.0);
+    fabric.advance_to(30_000_000);
+    assert!(says(&fabric, "/OUT is outside of what U1 pin"), "{:?}", fabric.findings());
+    assert!(says(&fabric, "has to deliver more current"), "{:?}", fabric.findings());
 }
 
 #[test]
@@ -512,7 +545,7 @@ fn a_select_that_only_floats_is_no_selection() {
     transfer(&mut fabric, "PA5", 0x12);
     fabric.release(select);
     fabric.drive(select, 3.3, 30.0);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 wiring"]);
     assert_eq!(fabric.describe()["parts"]["U6"]["state"]["selected"], json!([]));
 }
 
@@ -524,14 +557,14 @@ fn lines_shorted_to_a_rail_carry_nothing() {
         "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=GND",
     ]);
     assert_eq!(transfer(&mut fabric, "PA5", 0x12), 0x00);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 wiring"]);
     let mut fabric = board(&[
         "U1 MCU GND=GND PA4=/CS PA5=GND PA6=/MISO PA7=/MOSI",
         SPI[1],
         "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=GND SDI=/MOSI SDO=/MISO",
     ]);
     assert_eq!(transfer(&mut fabric, "PA5", 0x12), 0xFF);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 wiring"]);
     let mut fabric = board(&["U1 MCU GND=GND PB6=+3V3 PB7=/SDA PA9=GND", SPI[1], "R1 Resistor 1=/SDA 2=+3V3 ohms:2200"]);
     let [scl, sda, tx] = ["PB6", "PB7", "PA9"].map(|n| pin(&fabric, n));
     assert_eq!(fabric.i2c_start(Some(scl), Some(sda), 0x42, false), I2cResult::Nack);
@@ -644,7 +677,7 @@ fn i2c_works_and_its_mistakes_are_explained() {
 
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], "U2 Chip VCC=+3V3 GND=GND SCL=/SDA SDA=/SCL"]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Nack);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 wiring"]);
 
     let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], chip, "U3 Chip VCC=+3V3 GND=GND SCL=/SCL SDA=/SDA"]);
     assert_eq!(start(&mut fabric, 0x42).1, I2cResult::Ack);
@@ -652,7 +685,7 @@ fn i2c_works_and_its_mistakes_are_explained() {
 
     // a clock within a few percent of the figure is meant to be that; nothing is said while nobody says how fast it is
     let slow = format!("{chip} i2c_max_hz:400000");
-    for (hz, said) in [(None, vec![]), (Some(410_000), vec![]), (Some(1_000_000), vec!["limits U2"])] {
+    for (hz, said) in [(None, vec![]), (Some(410_000), vec![]), (Some(1_000_000), vec!["limits U2 clock"])] {
         let mut fabric = board(&[base[0], base[1], pulls[0], pulls[1], &slow]);
         if let Some(hz) = hz {
             let scl = pin(&fabric, "PB6");

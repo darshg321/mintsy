@@ -196,14 +196,15 @@ fn ripple(members: &[Member], ohms: &[Vec<f64>], henry: &[Vec<f64>], working: &W
         size * if round > 1e-6 { round.sin() / round } else { 1.0 }
     };
     let answers: Vec<Seen> = (1..=HARMONICS).map(|n| seen(members, ohms, henry, n as f64 * hertz)).collect::<Option<_>>()?;
+    let harmonics: Vec<f64> = (1..=HARMONICS).map(harmonic).collect();
+    // every harmonic goes through the same places of the circle
+    let turns: Vec<Complex> = (0..STEPS).map(|step| Complex::turned(TAU * step as f64 / STEPS as f64)).collect();
     let result = (0..members.len()).map(|place| {
         let at = |step: usize| {
-            let turn = TAU * step as f64 / STEPS as f64;
-            let part = |(index, answer): (usize, &Seen)| {
-                let n = index + 1;
-                (answer.volts[place] * Complex::turned(n as f64 * turn)).im * harmonic(n)
+            let part = |(index, (answer, harmonic)): (usize, (&Seen, &f64))| {
+                (answer.volts[place] * turns[(index + 1) * step % STEPS]).im * harmonic
             };
-            answers.iter().enumerate().map(part).sum::<f64>()
+            answers.iter().zip(&harmonics).enumerate().map(part).sum::<f64>()
         };
         let (low, high) = (0..STEPS).map(at).fold((f64::MAX, f64::MIN), |(low, high), v| (low.min(v), high.max(v)));
         Ripple { volts: Value::new(high - low, Unit::Volt, Method::ConverterRipple), coil_amps: swing }

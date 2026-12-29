@@ -53,7 +53,9 @@ impl Matrix {
         for start in (0..size).step_by(BLOCK) {
             let end = (start + BLOCK).min(size);
             for pivot in start..end {
-                let best = (pivot..size).max_by(|a, b| self.row(*a)[pivot].abs().total_cmp(&self.row(*b)[pivot].abs()))?;
+                let column = self.cells[pivot * size + pivot..].iter().step_by(size).map(|cell| cell.abs());
+                let (best, _) = column.enumerate().max_by(|a, b| a.1.total_cmp(&b.1))?;
+                let best = pivot + best;
                 if best != pivot {
                     let (above, below) = self.cells.split_at_mut(best * size);
                     above[pivot * size..][..size].swap_with_slice(&mut below[..size]);

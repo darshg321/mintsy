@@ -1,6 +1,6 @@
 //! Plug-ins are pulled out and put in while the board runs.
 #![allow(clippy::unwrap_used)]
-use board::{BoardSpec, Branch, Ctx, Fabric, I2cResult, I2cTarget, Level, Part, PartSpec, PinId, PinSpec};
+use board::{BoardSpec, Branch, Ctx, Fabric, I2cResult, I2cTarget, Level, Part, PartSpec, PinId, PinSpec, SerialByte};
 use serde_json::{Value, json};
 
 /// "VCC=+3V3"
@@ -26,6 +26,7 @@ fn board(parts: Vec<PartSpec>) -> Fabric {
         match spec.model.as_str() {
             "Cell" => Some(Box::new(Cell { volts: spec.param_f64("volts", 3.3), branch: None })),
             "Sensor" => Some(Box::new(Sensor::default())),
+            "Lamp" => Some(Box::new(Lamp::default())),
             _ => None,
         }
     };
@@ -95,6 +96,18 @@ impl I2cTarget for Sensor {
     fn stop(&mut self, _ctx: &mut Ctx) {}
 }
 
+/// Something without a supply pin that hears characters.
+#[derive(Default)]
+struct Lamp(Vec<u8>);
+impl Part for Lamp {
+    fn on_serial(&mut self, _ctx: &mut Ctx, _pin: PinId, byte: SerialByte) {
+        self.0.push(byte.value);
+    }
+    fn describe(&self) -> Value {
+        json!(self.0)
+    }
+}
+
 fn bench() -> Fabric {
     board(parts())
 }
@@ -142,6 +155,62 @@ fn a_module_that_is_pulled_out_is_gone_from_its_bus() {
     fabric.plug("M1", true).unwrap();
     assert_eq!((ask(&mut fabric), fabric.level(input.unwrap())), (I2cResult::Ack, Level::High));
     assert_eq!(fabric.describe()["parts"]["M1"]["state"], json!([true, false, true]), "it lost its supply once");
+}
+
+#[test]
+fn a_plug_that_is_out_hears_nothing_and_breaks_nothing() {
+    let more = [part("X1", "Lamp", true, &json!({}), &["IN=TX"]), part("U2", "MCU", false, &json!({}), &["TX=TX"])];
+    let mut fabric = board([parts(), more.to_vec()].concat());
+    let tx = fabric.pin_of(fabric.part("U2").unwrap(), "TX").unwrap();
+    fabric.drive(tx, 3.3, 30.0);
+    fabric.send_serial(tx, SerialByte::new(1, 9600));
+    fabric.plug("X1", false).unwrap();
+    fabric.plug("M1", false).unwrap();
+    fabric.send_serial(tx, SerialByte::new(2, 9600));
+    // more than the module takes, but it is not there
+    fabric.set("BAT1", "volts", &json!(5.0)).unwrap();
+    fabric.advance_to(100_000_000);
+    assert!(!fabric.findings().iter().any(|finding| finding.is_about("M1")), "{:?}", fabric.findings());
+    fabric.plug("X1", true).unwrap();
+    fabric.send_serial(tx, SerialByte::new(3, 9600));
+    assert_eq!(fabric.state("X1"), json!([1, 3]));
+}
+
+/// A chip whose supply was gone for a moment has forgotten that it was addressed.
+#[test]
+fn a_transfer_does_not_outlive_the_supply() {
+    let mut fabric = bench();
+    let [scl, sda] = ["SCL", "SDA"].map(|name| fabric.pin_of(fabric.processors()[0], name));
+    assert_eq!(fabric.i2c_start(scl, sda, 0x42, false), I2cResult::Ack);
+    assert!(fabric.i2c_write(scl, 1));
+    fabric.set("BAT1", "volts", &json!(0.0)).unwrap();
+    fabric.set("BAT1", "volts", &json!(3.3)).unwrap();
+    assert!(!fabric.i2c_write(scl, 2));
+}
+
+/// Resistors inside a chip are all that pulls the bus up. It is told once, and still so when the board is switched
+/// on again.
+#[test]
+fn what_is_told_once_is_told_again_in_the_next_life() {
+    let mut fabric = board(parts().into_iter().filter(|part| !["R1", "R2"].contains(&part.reference.as_str())).collect());
+    let [scl, sda] = ["SCL", "SDA"].map(|name| fabric.pin_of(fabric.processors()[0], name).unwrap());
+    fabric.drive(scl, 3.3, 50e3);
+    fabric.drive(sda, 3.3, 50e3);
+    fabric.advance_to(1_000);
+    let run = |fabric: &mut Fabric| {
+        for _ in 0..50 {
+            fabric.i2c_start(Some(scl), Some(sda), 0x42, false);
+            fabric.i2c_stop(Some(scl));
+            fabric.advance_to(fabric.now() + 100_000_000);
+            fabric.inspect();
+        }
+        let pulls = fabric.findings().iter().find(|finding| finding.message.contains("no pull-up")).expect("told");
+        pulls.is_open()
+    };
+    assert!(run(&mut fabric));
+    fabric.set("BAT1", "volts", &json!(0.0)).unwrap();
+    fabric.set("BAT1", "volts", &json!(3.3)).unwrap();
+    assert!(run(&mut fabric));
 }
 
 #[test]

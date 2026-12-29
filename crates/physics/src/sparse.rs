@@ -132,6 +132,9 @@ fn dissect(
     order.extend(cut);
 }
 
+/// Columns that are taken together where that is possible.
+const RUN: usize = 4;
+
 /// The factor by columns, row by row upwards from the elimination tree (Davis, Direct Methods for Sparse Linear Systems, 4.7).
 fn cholesky(order: &[u32], rows: &[u32], neighbours: &Neighbours) -> (Vec<usize>, Vec<(u32, f64)>) {
     let size = order.len();
@@ -190,6 +193,10 @@ fn cholesky(order: &[u32], rows: &[u32], neighbours: &Neighbours) -> (Vec<usize>
     for column in 0..size {
         starts[column + 1] += starts[column];
     }
+    // columns that follow each other and have the same rows below them: most of the work is in long runs of these
+    let count = |column: usize| starts[column + 1] - starts[column];
+    let goes_on: Vec<bool> =
+        (0..size).map(|column| parent[column] as usize == column + 1 && count(column) == count(column + 1) + 1).collect();
     let mut next = starts.clone();
     let mut below = vec![(0_u32, 0.0_f64); starts[size]];
     let mut line = vec![0.0; size];
@@ -199,17 +206,37 @@ fn cholesky(order: &[u32], rows: &[u32], neighbours: &Neighbours) -> (Vec<usize>
         for (column, conductance) in before(row) {
             line[column as usize] -= conductance;
         }
-        for column in &found {
-            let column = *column as usize;
-            let entries = &below[starts[column]..next[column]];
-            let value = line[column] / entries[0].1;
-            line[column] = 0.0;
-            for (other, factor) in &entries[1..] {
-                line[*other as usize] -= factor * value;
+        let mut rest = found.as_slice();
+        while let Some(first) = rest.first() {
+            let first = *first as usize;
+            // whoever has an entry in the first of such columns has one in all of them
+            let is_run = rest.len() >= RUN && goes_on[first..first + RUN - 1].iter().all(|goes_on| *goes_on);
+            let mut values = [0.0; RUN];
+            let taken = if is_run { RUN } else { 1 };
+            for (at, value) in values[..taken].iter_mut().enumerate() {
+                let column = first + at;
+                let entries = &below[starts[column]..next[column]];
+                *value = line[column] / entries[0].1;
+                line[column] = 0.0;
+                diagonal -= *value * *value;
+                let near = if is_run { RUN - at } else { entries.len() };
+                for (other, factor) in &entries[1..near] {
+                    line[*other as usize] -= factor * *value;
+                }
             }
-            diagonal -= value * value;
-            below[next[column]] = (row as u32, value);
-            next[column] += 1;
+            if is_run {
+                let [a, b, c, d]: [&[(u32, f64)]; RUN] =
+                    std::array::from_fn(|at| &below[starts[first + at] + RUN - at..next[first + at]]);
+                for (((a, b), c), d) in a.iter().zip(b).zip(c).zip(d) {
+                    let cell = &mut line[d.0 as usize];
+                    *cell = *cell - a.1 * values[0] - b.1 * values[1] - c.1 * values[2] - d.1 * values[3];
+                }
+            }
+            for (at, value) in values[..taken].iter().enumerate() {
+                below[next[first + at]] = (row as u32, *value);
+                next[first + at] += 1;
+            }
+            rest = &rest[taken..];
         }
         below[next[row]] = (row as u32, diagonal.max(f64::MIN_POSITIVE).sqrt());
         next[row] += 1;
@@ -232,20 +259,48 @@ impl Factor {
                 *cell += amps;
             }
         }
-        for column in 0..size {
-            let entries = &self.below[self.starts[column]..self.starts[column + 1]];
-            let value = x[column] / entries[0].1;
-            x[column] = value;
-            if value != 0.0 {
-                entries[1..].iter().for_each(|(row, factor)| x[*row as usize] -= factor * value);
-            }
-        }
+        self.forward(&mut x);
         for column in (0..size).rev() {
             let entries = &self.below[self.starts[column]..self.starts[column + 1]];
             let sum: f64 = entries[1..].iter().map(|(row, factor)| factor * x[*row as usize]).sum();
             x[column] = (x[column] - sum) / entries[0].1;
         }
         self.rows.iter().map(|row| x.get(*row as usize).copied().unwrap_or(0.0)).collect()
+    }
+
+    /// The first half of `solve`, for the rows in their order.
+    fn forward(&self, x: &mut [f64]) {
+        for column in 0..x.len() {
+            if x[column] != 0.0 {
+                let entries = &self.below[self.starts[column]..self.starts[column + 1]];
+                let value = x[column] / entries[0].1;
+                x[column] = value;
+                entries[1..].iter().for_each(|(row, factor)| x[*row as usize] -= factor * value);
+            }
+        }
+    }
+
+    /// Voltages at some nodes for an ampere into each of them in turn: entry (i, j) is that at the first one for a current into the other.
+    ///
+    /// The inverse is the product of two triangles, so an entry is that of two columns of one of them. Those are almost empty, and
+    /// the second half of `solve`, which goes through everything, is not needed.
+    pub fn between(&self, nodes: &[usize]) -> Vec<Vec<f64>> {
+        let mut x = vec![0.0; self.starts.len() - 1];
+        let mut volts = vec![vec![0.0; nodes.len()]; nodes.len()];
+        let mut columns: Vec<Vec<(usize, f64)>> = Vec::with_capacity(nodes.len());
+        for (at, node) in nodes.iter().enumerate() {
+            x.fill(0.0);
+            if let Some(cell) = x.get_mut(self.rows[*node] as usize) {
+                *cell = 1.0;
+            }
+            self.forward(&mut x);
+            columns.push(x.iter().copied().enumerate().filter(|(_, value)| *value != 0.0).collect());
+            for (other, column) in columns.iter().enumerate() {
+                let product = column.iter().map(|(row, value)| value * x[*row]).sum();
+                (volts[at][other], volts[other][at]) = (product, product);
+            }
+        }
+        volts
     }
 }
 
@@ -278,6 +333,13 @@ mod tests {
         let middle = 80 * 161 + 80;
         let factor = links.factor(middle);
         let volts = |node: usize| factor.solve(&[(node, 1.0)])[node];
+        // the same for some nodes at once, one of them that at zero
+        let nodes = [middle + 1, middle, middle + 162, 0];
+        let between = factor.between(&nodes);
+        for (column, into) in nodes.iter().enumerate() {
+            let all = factor.solve(&[(*into, 1.0)]);
+            assert!(nodes.iter().zip(&between).all(|(at, row)| (row[column] - all[*at]).abs() < 1e-12));
+        }
         assert!((volts(middle + 1) - 0.5).abs() < 2e-4, "{}", volts(middle + 1));
         assert!((volts(middle + 162) - 2.0 / std::f64::consts::PI).abs() < 5e-4);
     }
