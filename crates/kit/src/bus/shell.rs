@@ -326,7 +326,7 @@ impl Common {
         for ((supply, _), [_, highest]) in self.supplies.iter().zip(&self.sheet.supplies) {
             if ctx.volts(*supply).unwrap_or(0.0) > highest + 0.05 {
                 let name = &self.reference;
-                ctx.report(Severity::Error, Kind::Limits, &[name], || {
+                ctx.report(Severity::Error, Kind::Limits, &[name, "supply"], || {
                     format!("{name} runs above its {highest:.1} V limit and may be damaged")
                 });
             }
@@ -452,9 +452,11 @@ impl<D: Device> Shell<D> {
         }
         self.feed(ctx);
     }
-    /// The chip may do something else now, and take another current.
+    /// The chip may do something else now, and take another current. Its timers may run on for a while without a supply.
     fn feed(&mut self, ctx: &mut Ctx) {
-        self.common.appetite.set(ctx, &self.device.drawing());
+        if ctx.powered() {
+            self.common.appetite.set(ctx, &self.device.drawing());
+        }
     }
 
     fn locate(&mut self, ctx: &mut Ctx, first: u8, spi: bool) -> u16 {
