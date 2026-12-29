@@ -191,21 +191,21 @@ impl Soc {
         }
     }
 
-    /// Something the user should know, once per text.
-    pub fn complain(&mut self, text: &str) {
-        self.say(Severity::Warning, text);
+    /// Something the user should know, once per text. Of all that is said with the same word in `about` only the first is seen.
+    pub fn complain(&mut self, about: &str, text: &str) {
+        self.say(Severity::Warning, about, text);
     }
     /// The same, for what keeps the board from working.
-    pub fn fail(&mut self, text: &str) {
-        self.say(Severity::Error, text);
+    pub fn fail(&mut self, about: &str, text: &str) {
+        self.say(Severity::Error, about, text);
     }
-    fn say(&mut self, severity: Severity, text: &str) {
+    fn say(&mut self, severity: Severity, about: &str, text: &str) {
         if self.complaints.iter().any(|known| known == text) || self.complaints.len() > 40 {
             return;
         }
         self.complaints.push(text.to_owned());
         let name = self.name.clone();
-        self.fabric.report(severity, Kind::Program, &[&name], || format!("{name}: {text}"));
+        self.fabric.report(severity, Kind::Program, &[&name, about], || format!("{name}: {text}"));
     }
 
     // ---- time ----------------------------------------------------------------------------------------------------------------------
@@ -714,14 +714,14 @@ impl Soc {
                 let change = self.clocks.write_xosc(offset, value, now);
                 self.clocks_changed(change);
                 if self.clocks.misses_crystal() {
-                    self.fail("no crystal answers at XIN and XOUT, and its program waits for it");
+                    self.fail("crystal", "no crystal answers at XIN and XOUT, and its program waits for it");
                 }
             }
             10 | 11 => {
                 let (change, vco) = self.clocks.write_pll(block as usize - 10, offset, value, now);
                 if let Some(vco) = vco {
                     let mhz = vco / 1e6;
-                    self.complain(&format!("a PLL is set to {mhz:.0} MHz inside, but it only works from 750 to 1600 MHz"));
+                    self.complain("PLL", &format!("a PLL is set to {mhz:.0} MHz inside, but it only works from 750 to 1600 MHz"));
                 }
                 self.clocks_changed(change);
             }
@@ -742,7 +742,7 @@ impl Soc {
         Some(())
     }
     fn held_in_reset(&mut self, what: &str) {
-        self.complain(&format!("its program uses {what} while it is held in reset, which has no effect"));
+        self.complain(what, &format!("its program uses {what} while it is held in reset, which has no effect"));
     }
 
     // ---- the DMA as a bus master ---------------------------------------------------------------------------------------------------

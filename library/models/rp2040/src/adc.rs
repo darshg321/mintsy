@@ -60,7 +60,7 @@ impl Soc {
 
     fn adc_start(&mut self) {
         if self.clocks.hz(clocks::ADC) <= 0.0 {
-            return self.complain("the ADC is started while clk_adc is off, so it never finishes");
+            return self.complain("ADC", "the ADC is started while clk_adc is off, so it never finishes");
         }
         self.adc.ends = Some(self.now + self.adc_cycles(CONVERSION));
         self.adc_schedule();

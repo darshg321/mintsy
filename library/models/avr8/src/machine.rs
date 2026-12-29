@@ -105,7 +105,7 @@ impl Avr8 {
         let own = soc.chip.signature;
         if let Some(other) = firmware.and_then(Firmware::signature).filter(|other| *other != own) {
             let (name, chip) = (soc.name.clone(), soc.chip.name.clone());
-            board.report(Severity::Error, Kind::Program, &[&name], || {
+            board.report(Severity::Error, Kind::Program, &[&name, "signature"], || {
                 format!(
                     "the program of {name} says that it is for a chip with the signature {other:02X?}; the {chip} has {own:02X?}"
                 )
@@ -425,6 +425,7 @@ impl Avr8 {
                     Held::NoClock,
                     Severity::Error,
                     Kind::Silent,
+                    "clock",
                     &format!("the fuses (low byte {low:02X}) ask for {what}, so it does not start"),
                 );
             }
@@ -450,7 +451,7 @@ impl Avr8 {
         let part = self.soc.part;
         self.soc.fabric.loads(part, false);
         if self.firmware.is_none() && self.flash.words().iter().all(|word| *word == 0xFFFF) {
-            self.hold(Held::Empty, Severity::Warning, Kind::Program, "it has no program, so it does nothing");
+            self.hold(Held::Empty, Severity::Warning, Kind::Program, "program", "it has no program, so it does nothing");
             return;
         }
         self.held = Held::Running;
@@ -495,15 +496,15 @@ impl Avr8 {
         if let Some(first) = self.restarts[0].filter(|first| now - first < RESTART_WINDOW) {
             let name = self.soc.name.clone();
             let seconds = (now - first) as f64 / 1e9;
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "restarts"], || {
                 format!("the program of {name} restarted {RESTARTS} times in {seconds:.1} s because its watchdog expires: it never gets going")
             });
         }
     }
-    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, message: &str) {
+    fn hold(&mut self, held: Held, severity: Severity, kind: Kind, about: &str, message: &str) {
         self.held = held;
         let name = self.soc.name.clone();
-        self.soc.fabric.report(severity, kind, &[&name], || format!("{name}: {message}"));
+        self.soc.fabric.report(severity, kind, &[&name, about], || format!("{name}: {message}"));
     }
 
     // ---- supply ------------------------------------------------------------------------------------------
@@ -554,7 +555,7 @@ impl Avr8 {
         }
         if vcc > VCC_MAX {
             let name = self.soc.name.clone();
-            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Limits, &[&name, "VCC"], || {
                 format!("{name} gets {vcc:.2} V; more than {VCC_MAX} V destroys it")
             });
         }

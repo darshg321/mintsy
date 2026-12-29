@@ -111,7 +111,7 @@ fn load_flash(board: &mut Fabric, part: PartId, file: &Path) -> Result<(), Strin
         }
     }
     let name = board.part_name(part).to_owned();
-    board.report(Severity::Error, Kind::Program, &[&name], || {
+    board.report(Severity::Error, Kind::Program, &[&name, "flash"], || {
         format!("{name} has no program: no flash chip is at its QSPI pins that {} could go into", file.display())
     });
     Ok(())
@@ -274,7 +274,7 @@ impl Rp2040 {
             }
         }
         if let Some(why) = self.soc.clocks.complaint {
-            self.soc.fail(&format!("{why}: it stands still"));
+            self.soc.fail("clock", &format!("{why}: it stands still"));
         }
     }
 
@@ -377,7 +377,7 @@ impl Rp2040 {
         self.restarts[RESTARTS - 1] = Some(now);
         if let Some(first) = self.restarts[0].filter(|first| now - first < RESTART_WINDOW) {
             let name = self.soc.name.clone();
-            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || {
+            self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "restarts"], || {
                 let seconds = (now - first) as f64 / 1e9;
                 format!("{name} restarted {RESTARTS} times in {seconds:.1} s ({why}): its firmware never gets going")
             });
@@ -387,7 +387,7 @@ impl Rp2040 {
     fn lock_up(&mut self, core: usize, pc: u32, reason: &str) {
         let reason = format!("core {core} locked up at {pc:#010x}: {reason}");
         let name = self.soc.name.clone();
-        self.soc.fabric.report(Severity::Error, Kind::Program, &[&name], || format!("{name}: {reason}"));
+        self.soc.fabric.report(Severity::Error, Kind::Program, &[&name, "lock-up"], || format!("{name}: {reason}"));
         self.lockup = Some(reason);
     }
 

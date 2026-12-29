@@ -300,3 +300,39 @@ fn a_reset_that_does_not_end_is_a_finding() {
         assert_eq!(hold(&mut chip, later + 305_000_000, 510_000_000), 1);
     }
 }
+
+/// What a program does wrong is said one by one: the first complaint must not hide the others.
+#[test]
+fn complaints_stand_beside_each_other() {
+    let supply = ["IOVDD", "GND"].map(String::from);
+    let spec = BoardSpec {
+        name: "test".into(),
+        processors: vec![CHIP.into()],
+        nets: supply.to_vec(),
+        parts: vec![part(CHIP, "RP2040", &supply), part("PS", "Supply", &supply)],
+        faults: Vec::new(),
+    };
+    let models: board::ModelFactory = |spec| (spec.model == "Supply").then(|| Box::new(Supply) as Box<dyn Part>);
+    let mut board = Box::new(Fabric::new(&spec, models).unwrap());
+    let mut chip = Rp2040::new(&mut board, PartId(0), &spec.parts[0], None).unwrap();
+    chip.run_until(&mut board, 1_900_000).unwrap();
+    chip.with(&mut board, |chip| {
+        let mut set = |address: u32, value: u32| _ = chip.soc.master_write(&mut chip.mem, address, Width::Word, value).unwrap();
+        // the timer in reset, then all out of it; the USB controller as a host; two channels of the DMA into nowhere
+        set(0x4000_C000, u32::MAX);
+        set(0x4005_4020, 1);
+        _ = chip.soc.look(&mut chip.mem, 0x4005_4020);
+        let mut set = |address: u32, value: u32| _ = chip.soc.master_write(&mut chip.mem, address, Width::Word, value).unwrap();
+        set(0x4000_C000, 0);
+        set(0x5011_0040, 3);
+        for channel in [0x5000_0000, 0x5000_0040] {
+            set(channel, 0x7000_0000);
+            set(channel + 8, 1);
+            set(channel + 0xC, 63 << 15 | 2 << 2 | 1);
+        }
+    });
+    chip.run_until(&mut board, 2_000_000).unwrap();
+    let said = |text: &str| board.findings().iter().filter(|finding| finding.message.contains(text)).count();
+    let counts = [said("held in reset"), said("is a host"), said("DMA channel 0"), said("DMA channel 1")];
+    assert_eq!(counts, [1; 4], "{:?}", board.findings());
+}

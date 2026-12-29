@@ -147,7 +147,7 @@ impl Soc {
                 self.fabric.i2c_rate(scl, hz);
                 let address = (self.i2c[index].target & 0x7F) as u8;
                 if self.i2c[index].target & 0x380 != 0 || self.i2c[index].con & 0x10 != 0 {
-                    self.complain("an I2C controller uses a 10-bit address, which is not simulated");
+                    self.complain("I2C address", "an I2C controller uses a 10-bit address, which is not simulated");
                 }
                 let answer = self.fabric.i2c_start(scl, sda, address, command & READ != 0);
                 let i2c = &mut self.i2c[index];
@@ -312,7 +312,7 @@ impl Soc {
                         self.set_due(slot::I2C + index, self.now + 1);
                     }
                 } else if i2c.con & (MASTER | SLAVE_DISABLE) != MASTER | SLAVE_DISABLE {
-                    self.complain("an I2C controller is a slave, which is not simulated: it answers nobody");
+                    self.complain("I2C slave", "an I2C controller is a slave, which is not simulated: it answers nobody");
                 } else if value & 2 != 0 {
                     self.i2c_abort(index, 1 << 16);
                 }
