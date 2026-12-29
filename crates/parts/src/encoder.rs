@@ -10,9 +10,9 @@ const TURN: u32 = 1;
 /// Turns of more clicks than this at once are a mistake.
 const MOST: i64 = 10_000;
 
-/// `Encoder`: `turn` is how many clicks to the right of where it was at the start it is, or is on its way to.
+/// `Encoder`: `position` is how many clicks to the right of where it was at the start it is, or is on its way to.
 pub(crate) struct Encoder {
-    turn: i64,
+    position: i64,
     /// In quarters of a click.
     at: i64,
     contacts: [Option<Branch>; 2],
@@ -33,7 +33,7 @@ const fn contacts(at: i64) -> [bool; 2] {
 
 impl Encoder {
     pub fn new(spec: &PartSpec) -> Self {
-        Self { turn: 0, at: 0, contacts: [None; 2], closed: [false; 2], moved: 0, moving: false, bounce: Bounce::new(spec) }
+        Self { position: 0, at: 0, contacts: [None; 2], closed: [false; 2], moved: 0, moving: false, bounce: Bounce::new(spec) }
     }
     fn touch(&self, ctx: &mut Ctx, contact: usize, closed: bool) {
         match self.contacts[contact] {
@@ -42,10 +42,10 @@ impl Encoder {
             None => {}
         }
     }
-    /// The next quarter on the way to `turn`: one of the contacts changes.
+    /// The next quarter on the way to `position`: one of the contacts changes.
     fn step(&mut self, ctx: &mut Ctx) {
         self.touch(ctx, self.moved, self.closed[self.moved]);
-        self.at += (4 * self.turn - self.at).signum();
+        self.at += (4 * self.position - self.at).signum();
         let closed = contacts(self.at);
         self.moved = usize::from(closed[1] != self.closed[1]);
         self.closed = closed;
@@ -64,23 +64,24 @@ impl Part for Encoder {
         if token != TURN {
             let settled = self.bounce.step(ctx);
             self.touch(ctx, self.moved, self.closed[self.moved] == settled);
-        } else if self.at != 4 * self.turn {
+        } else if self.at != 4 * self.position {
             self.step(ctx);
         } else {
             self.moving = false;
         }
     }
     fn describe(&self) -> Value {
-        json!({ "turn": self.turn, "a_closed": self.closed[0], "b_closed": self.closed[1], "bounce": self.bounce.on })
+        json!({ "position": self.position, "a_closed": self.closed[0], "b_closed": self.closed[1], "bounce": self.bounce.on })
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::number("turn", "Turned to the right, in clicks", [-24.0, 24.0], 1.0, ""), Bounce::setting()]
+        vec![Setting::number("position", "Turned to the right, in clicks", [-24.0, 24.0], 1.0, ""), Bounce::setting()]
     }
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {
-            "turn" => {
-                let turn = value.as_f64().filter(|turn| turn.fract() == 0.0 && turn.abs() <= MOST as f64);
-                self.turn = turn.ok_or_else(|| format!("turn is a whole number of clicks, up to {MOST} either way"))? as i64;
+            "position" => {
+                let clicks = value.as_f64().filter(|clicks| clicks.fract() == 0.0 && clicks.abs() <= MOST as f64);
+                self.position =
+                    clicks.ok_or_else(|| format!("position is a whole number of clicks, up to {MOST} either way"))? as i64;
                 if !std::mem::replace(&mut self.moving, true) {
                     ctx.after(0, TURN);
                 }

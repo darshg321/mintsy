@@ -21,7 +21,7 @@ fn encoder(more: &str) -> Fabric {
 fn edges(fabric: &mut Fabric, turn: i32) -> Vec<(u64, char, bool)> {
     let (a, start) = (pin(fabric, "PA0"), fabric.now());
     events(fabric);
-    fabric.set("SW1", "turn", &json!(turn)).unwrap();
+    fabric.set("SW1", "position", &json!(turn)).unwrap();
     fabric.advance_to(start + 1000 * MS);
     let edge = |event: PinEvent| match event {
         PinEvent::Level { at, pin, level } => {
@@ -43,9 +43,9 @@ fn a_click_is_one_pulse_on_both_lines() {
     // two clicks one after the other, 41.6 ms apart
     let two = edges(&mut fabric, 2);
     assert_eq!((two.len(), two[4]), (8, (416, 'A', true)));
-    assert_eq!(state(&fabric, "SW1")["turn"], 2);
+    assert_eq!(state(&fabric, "SW1")["position"], 2);
     for wrong in [json!(0.5), json!("left"), json!(1e9)] {
-        assert!(fabric.set("SW1", "turn", &wrong).is_err(), "{wrong}");
+        assert!(fabric.set("SW1", "position", &wrong).is_err(), "{wrong}");
     }
 }
 
@@ -60,7 +60,7 @@ fn firmware_counts_the_clicks_though_the_contacts_bounce() {
     let pins = ["PA0", "PA1"].map(|name| pin(&fabric, name));
     let (mut seen, mut steady, mut quarters) = ([[false; 2]; 3], [false; 2], 0);
     let mut count = |fabric: &mut Fabric, turn: i32| {
-        fabric.set("SW1", "turn", &json!(turn)).unwrap();
+        fabric.set("SW1", "position", &json!(turn)).unwrap();
         for _ in 0..1000 {
             fabric.advance_to(fabric.now() + MS);
             seen = [seen[1], seen[2], pins.map(|pin| fabric.level(pin) == Level::Low)];

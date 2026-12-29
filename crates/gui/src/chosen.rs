@@ -610,7 +610,7 @@ fn library(app: &mut App, ui: &mut Ui, name: &str, reads: &Value) {
             let cited = [source.to_owned(), page.map_or_else(String::new, |page| format!("page {page}"))];
             let cited = cited.iter().filter(|text| !text.is_empty()).cloned().collect::<Vec<_>>().join(", ");
             match (page, sheets.first()) {
-                (Some(page), Some((_, url))) if !cited.is_empty() => {
+                (Some(page), Some((_, url, _))) if !cited.is_empty() => {
                     if crate::widgets::link_in(ui, &cited, theme::small()).clicked() {
                         ui.open_url(egui::OpenUrl::new_tab(format!("{url}#page={page}")));
                     }

@@ -8,7 +8,7 @@ leaves_out = "encoders with half a pulse for a click, or whose contacts rest clo
 model = "Encoder"
 kind = "passive"
 functions = { C = ["COM", "GND"] }
-note = "one full pulse for each click; `set` its `turn` to turn it"
+note = "one full pulse for each click; `switch` turns it by clicks, to the left below 0"
 
 [[match]]
 when = [{ symbol = ["*:RotaryEncoder"], named = ["A", "B", "C"] }, { symbol = ["*:*ncoder*"], named = ["A", "B", "C"], pins = 3 }]
