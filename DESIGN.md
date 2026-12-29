@@ -194,7 +194,7 @@ share a name.
 | `UsbConnector` | `VBUS` `DP` `DM` `CC1` `CC2` `GND` `SBU1` `SBU2` `SHIELD` | |
 | `Connector` / `TestPoint` | pad numbers | |
 | `Logic` | names of its function tables: `1A`, `QH`, `SRCLK`; `VCC` or `VCCA` `VCCB`, `GND` | from entry and family: `cells`, `supply`, `levels`, `ohms` |
-| `BuckSw` (buck without an output pin) | `VIN` `SW` `FB` `EN` `GND` `NC` | as `Buck` |
+| `BuckSw` (buck without an output pin) | `VIN` `SW` `FB` `EN` `GND` `BST` `NC` | as `Buck` |
 | `LoadSwitch` | `IN` `OUT` `EN` `GND` `FAULT` `NC` | `rds_on`, `amps_max`, `volts_min` (lockout), `volts_max`, `volts_abs` (destroys it), `enable_volts`, `active_low`, `discharge` |
 | `Supervisor` | `VDD` `GND` `RESET` `MR` `NC` | `volts`, `hysteresis`, `delay_ms`, `volts_abs`, `active_high`, `open_drain` |
 | `OpAmp` / `Comparator` | `V+` `V-` `1IN+` `1IN-` `1OUT` .. `4OUT` | `volts_min`, `volts_max`, `drop_high`, `drop_low`, `headroom` / `open_drain`, `ohms` |
@@ -365,6 +365,12 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
   `L H Z = ! D d` (see `library::logic::Row`), and `when = [{ logic = ["595"] }]` recognises the function in every family.
   Levels and drive of a family are entries of their own in `library/logic/families/`.
 - Mistakes are refused with file, line and field: `library/x/part.toml:18: package[0].pads.3: model Ldo has no pin VOUT`.
+
+- **Capacitors that a part needs** stand under `[[capacitor]]`, one for each: `at` the pin (`coil` is the output of a converter behind the coil at `SW`), `to` the pin at the other end if that is not the
+  ground, `uf` the smallest that will do (0: the data sheet says that none is needed), `left_uf` what has to be left under voltage, `uf_max`, `ohms` the range of the series resistance, `mm` how near, or `close` with
+  the page that asks for it to be close, `smaller = true` if smaller ones may do, and `without`: `"oscillates"` or `"fails"` by the words of the data sheet, nothing if it only recommends it. `board::needs` compares
+  them with the netlist: one that is missing is an error in `check` and on the running board, too little a warning. The review counts what the voltage leaves and the way along the copper, and says nothing good about a
+  supply whose regulator lacks one or is not known. A part that stands in for an unknown one lends it nothing of this. The voltage of the simulated supply stays quiet: how strongly a real one would swing nobody can say.
 
 - **Where something stands**: `page` counts from the first page of the PDF file, `source` is the table or section, `quote` the few words and
   numbers as printed there; `...` leaves something out. `datasheet = "title"` names another document than the first, and
@@ -1024,6 +1030,12 @@ The review is a command (`review`, with `--maker`), a tab in the app with marks 
 **What the verdict rests on.** "Do not order it like this" stands only for what the maker refuses or what will not work, and never for a rough number. Every limit in `library/makers` says what the maker does beyond it
 (`beyond`: refused, asks, poor, chosen in the order), with his words where a page has them. "Ready to order" needs that all currents of the chips are known; else it is "No fault found, but not all could be judged". A review of some areas gives no
 verdict on the board, only what it looked at; a fault found there still stops the order.
+
+**What `check` knows** the review knows too (`review::Fault`): the errors of the running board, or of the board looked over without its programs if it has not run for 1.5 s, stop the order, one remark each, but for what a rule has said itself and what
+follows only from a plug that is not in. If nothing supplies the board there, it says that nobody knows whether it starts.
+
+**A good word goes away with the fault that it denies.** `tests/praise.rs` puts the fault into a good board for each area. What nobody has looked at is not praised with the rest: supplies, sockets and voltages are named or counted as far as they are
+known, parts that are left out (in the board file or the schematic) count as absent, and lines of USB are found by the names of nets and pins, whatever the socket is called.
 
 **Currents that nobody knows** (`currents.rs`). A chip's current is stated by somebody (`--amps "U2=4"`, a field in the tab; the project keeps it in `currents.toml`), measured in the run, or a figure of its entry (`run_ma`, `peak_ma`,
 `supply_amps`); kinds of chips that take milliamperes (logic, memories, sensors) count with 5 mA. Every other one is not known, and so is what regulators, coils and beads pass on to it. Nothing good is said about such a supply: heat, lost voltage, dips

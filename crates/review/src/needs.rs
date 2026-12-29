@@ -73,6 +73,11 @@ impl Numbers<'_> {
         holder(self, net).is_none_or(|part| !held.lacking.contains(&part) && !held.unknown.contains(&part))
     }
 
+    /// The regulator of a supply, if it lacks something.
+    pub fn lacking_at(&self, net: NetId) -> Option<usize> {
+        holder(self, net).filter(|part| self.held().lacking.contains(part))
+    }
+
     pub fn held(&self) -> &Held {
         self.held.get_or_init(|| {
             let board = self.board;

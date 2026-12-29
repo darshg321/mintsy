@@ -109,11 +109,13 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         // a dip that the known currents make is one; that there is none says nothing while others are not known, or while the regulator
         // itself lacks what it needs
         let is_held = numbers.is_held(id);
-        if !is_held {
-            let name = &board.layout.nets[id];
-            let text =
-                format!("whether {name} holds its voltage: its regulator lacks a capacitor, or nobody knows what it needs");
-            numbers.silent.borrow_mut().push(text);
+        // those of which nobody knows what they need are named together
+        if let Some(part) = numbers.lacking_at(id) {
+            let (name, part) = (&board.layout.nets[id], board.part_name(&board.layout.parts[part]));
+            numbers
+                .silent
+                .borrow_mut()
+                .push(format!("whether {name} holds its voltage, while {part} lacks a capacitor that it needs"));
         }
         if numbers.demand(id).is_open() || !is_held {
             open += 1;

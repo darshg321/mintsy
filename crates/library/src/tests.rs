@@ -442,3 +442,52 @@ fn a_document_is_taken_only_if_it_is_the_right_one() {
     assert_eq!(sheet(hash.clone()).state(&to), State::Right);
     assert_eq!(sheet(String::new()).accept(&from, &to), Ok(hash));
 }
+
+/// Whatever makes a supply says which capacitors it needs, or why nobody knows.
+#[test]
+fn regulators_say_which_capacitors_they_need() {
+    /// Their data sheets show capacitors in pictures only, without a word about the size.
+    const SILENT: [&str; 1] = ["tp4056"];
+    const MAKE_SUPPLIES: [&str; 6] = ["Ldo", "Buck", "BuckSw", "Boost", "LinearCharger", "PowerPathCharger"];
+    linked::register();
+    let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
+    let mut known = 0;
+    for head in library.heads().filter(|head| !head.generic) {
+        let entry = library.entry(&head.id).unwrap();
+        if !MAKE_SUPPLIES.contains(&entry.model.as_str()) {
+            continue;
+        }
+        let own = entry.defaults().contains_key(board::needs::PARAM);
+        assert_eq!(own, !SILENT.contains(&head.id.as_str()), "{}: `[[capacitor]]`", head.id);
+        known += usize::from(own);
+        // the output is what oscillates; one that needs none there says 0
+        let is_output = |at: &str| ["OUT", "VOUT", "BAT", board::needs::BEHIND_COIL].contains(&at);
+        let is_told = entry.capacitor.iter().any(|own| is_output(&own.at));
+        // TI computes that of these four from ripple and load steps, and the TP4054 is stable with the battery alone
+        let is_computed = ["tps5430", "tps54331", "tps54560", "tpsm84209", "tp4054"].contains(&head.id.as_str());
+        assert!(is_told || !own || is_computed, "{} says nothing about its output", head.id);
+    }
+    assert!(known >= 37, "{known}");
+}
+
+#[test]
+fn capacitors_of_an_entry_are_checked() {
+    let with = |lines: &str| GOOD.replacen("[[package]]", &format!("[[capacitor]]\n{lines}\nsource = \"7.1\"\n\n[[package]]"), 1);
+    let entry = read_text(&with("at = \"OUT\"\nuf = 1\nleft_uf = 0.47\nwithout = \"oscillates\"")).unwrap();
+    let params = entry.defaults();
+    let need: board::needs::Need = serde_json::from_value(params["capacitors"][0].clone()).unwrap();
+    assert_eq!(
+        (need.at.as_str(), need.uf, need.left_uf, need.without),
+        ("OUT", 1.0, Some(0.47), board::needs::Without::Oscillates)
+    );
+    for (lines, says) in [
+        ("at = \"VCAP\"\nuf = 1", "has no pin VCAP"),
+        ("at = \"coil\"\nuf = 1", "has no pin coil"),
+        ("at = \"OUT\"\nuf = -1", "capacitance"),
+        ("at = \"OUT\"\nuf = 1\nleft_uf = 2", "capacitance"),
+        ("at = \"OUT\"\nuf = 1\nwithout = \"explodes\"", "explodes"),
+    ] {
+        let why = read_text(&with(lines)).err().unwrap_or_else(|| panic!("{lines} was accepted"));
+        assert!(why.contains(says), "{lines}: {why}");
+    }
+}

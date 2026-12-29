@@ -204,6 +204,24 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
         ));
     }
 
+    if row.is_some_and(|row| row.roles.iter().any(|role| ["OUT", "VOUT", "SW", "BAT"].contains(role)) && !row.supplies.is_empty())
+    {
+        line(format_args!(
+            "\n# Capacitors that the data sheet asks for. Many regulators oscillate without; uf = 0 if it says that none is needed."
+        ));
+        line(format_args!("# [[capacitor]]"));
+        line(format_args!(
+            "# at = \"OUT\"                             # a pin, or \"coil\" for the output behind the coil at SW"
+        ));
+        line(format_args!("# uf = 1.0                               # the smallest that will do"));
+        line(format_args!(
+            "# without = \"oscillates\"                 # or \"fails\": it is required; leave it out if it is only advised"
+        ));
+        line(format_args!("# page = 1"));
+        line(format_args!("# source = \"?\""));
+        line(format_args!("# quote = \"?\""));
+    }
+
     if is_logic {
         line(format_args!(
             "\n# The function table; `parts guide entry` explains the letters. One [[cell]] for each kind of gate in the chip."

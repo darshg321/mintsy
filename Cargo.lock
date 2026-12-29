@@ -3314,6 +3314,7 @@ name = "review"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "board",
  "host",
  "kicad",
  "library",
