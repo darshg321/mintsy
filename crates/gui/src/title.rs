@@ -35,7 +35,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             // a page has those of its browser
             if !host::IN_BROWSER {
                 window(ui);
-                ui.add_space(10.0);
+                ui.add_space(APART);
             }
             if app.board.is_some() {
                 plugs(app, ui);
@@ -63,23 +63,57 @@ fn window(ui: &mut Ui) {
 /// Points that the words for board and schematic take, and what stands before them at most.
 const TABS: f32 = 226.0;
 const TIME: f32 = 150.0;
+/// So much of a name is worth more than the parts of a second.
+const NAME: f32 = 140.0;
+/// Between the window's own buttons and those of the board.
+const APART: f32 = 10.0;
+/// What a plug takes besides its name.
+const PLUG: f32 = 40.0;
 /// What the buttons and plugs at the right take. In a narrow window everything at the left ends before that.
 fn at_the_right(app: &App, ui: &Ui) -> f32 {
-    let Some(board) = &app.board else { return 120.0 };
+    let gap = ui.spacing().item_spacing.x;
+    // the bar goes a little further than what is in it
+    let edge = 8.0 + if host::IN_BROWSER { 0.0 } else { 3.0 * (theme::BUTTON.x + gap) + APART };
+    let Some(board) = &app.board else { return edge };
     let plugs = board.main_plugs();
-    let words = plugs.iter().map(|plug| main_plug_name(plug, plugs.len() > 1));
-    let wide = words.map(|text| ui.painter().layout_no_wrap(text, theme::text(), egui::Color32::WHITE).size().x + 46.0);
-    166.0 + theme::BUTTON.x + wide.sum::<f32>()
+    let words = plugs.iter().map(|plug| width(ui, &main_plug_name(plug, plugs.len() > 1), theme::text()) + PLUG + gap);
+    // whether the board is in this computer, and the search
+    edge + words.sum::<f32>() + 2.0 * (theme::BUTTON.x + gap)
 }
 fn larger(ui: &Ui) {
     let is_large = ui.input(|input| input.viewport().maximized.unwrap_or(false));
     ui.send_viewport_cmd(ViewportCommand::Maximized(!is_large));
 }
 
+/// How wide a text is in this font.
+fn width(ui: &Ui, text: &str, font: egui::FontId) -> f32 {
+    ui.painter().layout_no_wrap(text.to_owned(), font, egui::Color32::WHITE).size().x
+}
+/// Of a name as much as there is room for, at least its first letters.
+fn shortened(ui: &Ui, name: &str, room: f32) -> String {
+    if width(ui, name, theme::strong()) <= room {
+        return name.to_owned();
+    }
+    let letters: Vec<char> = name.chars().collect();
+    let start = |count: usize| letters[..count].iter().collect::<String>().trim_end().to_owned() + "…";
+    (3..letters.len())
+        .rev()
+        .map(start)
+        .find(|text| width(ui, text, theme::strong()) <= room)
+        .unwrap_or_else(|| start(letters.len().min(2)))
+}
+
 /// The board's name opens the last boards, and what is done to this one as a whole.
 fn name(app: &mut App, ui: &mut Ui, end: f32) {
     let name = app.board.as_ref().map_or_else(|| "boardsim".to_owned(), |board| board.name.clone());
-    let button = ui.add(Button::new(RichText::new(&name).font(theme::strong())));
+    // what comes behind it is worth more than its last letters, but not more than all of them
+    let gap = ui.spacing().item_spacing.x;
+    let room = |running: bool| {
+        let time = theme::BUTTON.x + 2.0 * gap + width(ui, &clock(app.now.ns, running), theme::mono());
+        end - ui.cursor().left() - 2.0 * ui.spacing().button_padding.x - if app.board.is_some() { time } else { 0.0 }
+    };
+    let room = Some(room(app.now.running)).filter(|room| *room >= NAME).unwrap_or_else(|| room(true));
+    let button = ui.add(Button::new(RichText::new(shortened(ui, &name, room)).font(theme::strong())));
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: other boards, switch off")));
     icons::focus_ring(ui, &button);
     let has_room = ui.cursor().left() + 80.0 + TIME + TABS <= end;
@@ -149,7 +183,12 @@ fn time(app: &mut App, ui: &mut Ui, end: f32) {
     if icons::button(ui, icon, says, &key, !now.running).clicked() {
         app.act(Action::RunPause, true);
     }
-    ui.label(RichText::new(clock(now.ns, now.running)).font(theme::mono())).on_hover_text("What has passed on the board");
+    // in a narrow window without the parts of a second, or not at all
+    let room = end - ui.cursor().left();
+    let texts = [clock(now.ns, now.running), clock(now.ns, true)];
+    if let Some(text) = texts.into_iter().find(|text| width(ui, text, theme::mono()) <= room) {
+        ui.label(RichText::new(text).font(theme::mono())).on_hover_text("What has passed on the board");
+    }
     if now.running && now.ratio > 0.0 && ui.cursor().left() + 60.0 + TABS <= end {
         let wanted = now.speed.unwrap_or(f64::INFINITY);
         let is_slow = now.ratio < 0.9 * wanted && now.speed.is_some();
@@ -169,7 +208,7 @@ fn plugs(app: &mut App, ui: &mut Ui) {
         let text = main_plug_name(plug, plugs.len() > 1);
         let c = theme::of(ui);
         let galley = ui.painter().layout_no_wrap(text.clone(), theme::text(), if is_in { c.ink } else { c.dim });
-        let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + 40.0, theme::BUTTON.y), Sense::click());
+        let (field, response) = ui.allocate_exact_size(vec2(galley.size().x + PLUG, theme::BUTTON.y), Sense::click());
         response.widget_info(|| {
             WidgetInfo::selected(Role::Button, true, is_in, format!("{text} {}", if is_in { "in" } else { "out" }))
         });

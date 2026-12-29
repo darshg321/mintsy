@@ -245,6 +245,10 @@ impl Link {
         self.desk.count()
     }
 
+    pub fn others(&self, name: &str) -> Vec<String> {
+        self.desk.others(name)
+    }
+
     /// Switches the boards of this program off, and waits until their USB devices have left the computer.
     pub fn end(&self) {
         self.end.store(true, Ordering::Relaxed);

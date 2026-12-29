@@ -12,7 +12,7 @@ use gui::middle::Middle;
 use gui::shelf::Shelf;
 use gui::stage::Thing;
 use std::path::Path;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[test]
 fn a_button_is_down_for_as_long_as_it_is_pressed() {
@@ -538,6 +538,23 @@ fn another_board_takes_the_place_of_the_first() {
     bench.wait("the other one", |app| app.board.as_ref().is_some_and(|board| board.name != first));
     // what nobody sees does not go on running
     bench.wait("the first to end", |app| app.link.count() == 1);
+    let _ = std::fs::remove_dir_all(more);
+}
+
+/// On a busy computer a picture can take so long that the new board and the answer to `load` are both there at the next one.
+#[test]
+fn the_first_board_ends_also_when_a_picture_takes_long() {
+    let mut bench = Bench::new();
+    let (first, more) = (bench.app().shown().unwrap(), folder());
+    let board = demo(&more);
+    bench.app_mut().look(&board);
+    let start = Instant::now();
+    while bench.app().link.seen().board.is_none_or(|board| board.name == first) {
+        assert!(start.elapsed() < PATIENCE, "the other one does not come");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    std::thread::sleep(Duration::from_millis(300)); // for the answer
+    bench.wait("the first to end", |app| app.link.count() == 1 && app.shown().is_some_and(|name| name != first));
     let _ = std::fs::remove_dir_all(more);
 }
 
