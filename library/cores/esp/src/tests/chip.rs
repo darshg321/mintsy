@@ -229,3 +229,29 @@ fn a_bug_in_the_chip_leaves_the_board_alone() {
     assert_eq!(board.part_name(part), "U1", "the real board");
     assert!(board.findings().iter().any(|finding| finding.kind == Kind::Program && finding.text().contains("out of bounds")));
 }
+
+/// A finger on the button at EN while a program runs: the pads let go, and nothing in the chip goes on, not even the watchdogs, which
+/// nobody feeds now. (The flash is empty, so the ROM looks for a program over and over.)
+#[test]
+fn a_chip_that_is_off_is_quiet() {
+    let button = part("T1", "Terminal", &[("TX", "EN"), ("RX", "GPIO43")], &json!({}));
+    let mut bench = with(&[PULL_UP], Some(&Firmware::default()), &["GPIO5", "GPIO43"], vec![button]);
+    bench.after(50);
+    bench.chip.with(&mut bench.board, |chip| {
+        for register in [0x6000_4008, 0x6000_4024] {
+            chip.soc.write_word(&mut chip.mem, register, 1 << 5).unwrap(); // GPIO_OUT_W1TS, GPIO_ENABLE_W1TS
+        }
+    });
+    let look = |bench: &mut Bench, ms: u64| {
+        let (state, codes) = bench.after(ms);
+        let volts = bench.board.volts(bench.chip.soc.gpio.pin(5).unwrap());
+        (state, volts.is_some_and(|volts| volts > 3.0), bench.chip.status()["resets"].clone(), codes)
+    };
+    let (state, drives, resets, mut codes) = look(&mut bench, 1);
+    assert_eq!((state.as_str(), drives), ("running", true));
+    bench.board.set("T1", "low", &json!(true)).unwrap();
+    codes.push("silent");
+    assert_eq!(look(&mut bench, 30_000), ("held in reset".to_owned(), false, resets, codes));
+    bench.board.set("T1", "low", &json!(false)).unwrap();
+    assert_eq!(look(&mut bench, 50).0, "running");
+}

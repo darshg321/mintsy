@@ -144,7 +144,7 @@ impl Gpio {
             usb: None,
             vdd: 3.3,
             dedicated: VecDeque::new(),
-            dedicated_out: (0, if chip.sources.is_some() { 0 } else { 0xFF }),
+            dedicated_out: (0, 0),
         };
         gpio.reset();
         gpio
@@ -599,6 +599,17 @@ impl Soc {
         let place = self.gpio.dedicated.iter().rposition(|(before, ..)| *before <= at).map_or(0, |index| index + 1);
         self.gpio.dedicated.insert(place, (at, core, levels));
         self.events.set(slot::GPIO, self.gpio.dedicated.front().map_or(NEVER, |(at, ..)| *at));
+    }
+    /// The registers behind them belong to the cores and are zero after their reset. Only the ESP32-C3 has one that switches them on.
+    pub(crate) fn gpio_dedicated_reset(&mut self, mem: &mut Memory, cores: [bool; 2]) {
+        let on = self.chip.sources.is_none();
+        self.gpio.dedicated_out = (0, if on { 0xFF } else { 0 });
+        self.gpio.dedicated.retain(|(_, core, _)| !cores[*core]);
+        for (numbers, _) in signal::DEDICATED.into_iter().zip(cores).filter(|(_, concerned)| *concerned) {
+            for number in numbers {
+                self.gpio_drive(mem, number, on.then_some(Drive::Low));
+            }
+        }
     }
     /// What was last written to the dedicated outputs, and which are on.
     pub(crate) fn gpio_dedicated_outputs(&self) -> (u8, u8) {

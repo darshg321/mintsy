@@ -88,8 +88,8 @@ impl Variant {
 pub struct Esp<K> {
     /// One or two.
     cpus: Vec<K>,
-    mem: Memory,
-    soc: Soc,
+    pub(crate) mem: Memory,
+    pub(crate) soc: Soc,
     variant: Variant,
     held: Held,
     /// Resets since power-on, by cause.
@@ -179,7 +179,7 @@ impl<K: Core> Esp<K> {
         Ok(chip)
     }
 
-    fn with<R>(&mut self, board: &mut Box<Fabric>, work: impl FnOnce(&mut Self) -> R) -> R {
+    pub(crate) fn with<R>(&mut self, board: &mut Box<Fabric>, work: impl FnOnce(&mut Self) -> R) -> R {
         board::lend(self, board, |chip| &mut chip.soc.fabric, work)
     }
 
@@ -431,6 +431,14 @@ impl<K: Core> Esp<K> {
         self.soc.fabric.report(severity, kind, &[&name], || format!("{name}: {message}"));
     }
 
+    /// Nothing in the chip goes on from here, and its pads let go.
+    fn switch_off(&mut self, held: Held) {
+        self.held = held;
+        self.lockup = None;
+        self.soc.console.forget();
+        self.soc.switch_off(&mut self.mem);
+    }
+
     /// Volts between the worst supply pin and the worst ground pin. `None` when one of them hangs in the air.
     fn supply(&mut self) -> Option<f64> {
         let fabric = &mut self.soc.fabric;
@@ -468,16 +476,15 @@ impl<K: Core> Esp<K> {
         }
         let Some(vdd) = powered else {
             if self.held != Held::NoPower {
-                self.soc.console.forget();
-                self.held = Held::NoPower;
+                self.switch_off(Held::NoPower);
                 self.resets.clear();
                 self.restarts = [None; RESTARTS];
-                self.lockup = None;
-                self.soc.sleep = None;
             }
             return;
         };
-        self.soc.rtc_brown_out(vdd);
+        if self.held == Held::Running {
+            self.soc.rtc_brown_out(vdd);
+        }
         let enable = self.enable.and_then(|pin| self.soc.fabric.volts(pin));
         match enable {
             None => {
@@ -492,7 +499,8 @@ impl<K: Core> Esp<K> {
             {
                 let now = self.now();
                 if self.held != Held::Disabled {
-                    (self.held, self.disabled_since) = (Held::Disabled, now);
+                    self.switch_off(Held::Disabled);
+                    self.disabled_since = now;
                 } else if now - self.disabled_since < PATIENCE {
                     // on its way
                 } else if volts < vdd * ENABLE_LOW {

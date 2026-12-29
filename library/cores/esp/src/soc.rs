@@ -251,6 +251,7 @@ impl Soc {
             *recorded = cause;
         }
         self.stop = true;
+        self.gpio_dedicated_reset(mem, cores);
         let depth = cause.depth();
         if depth == ResetDepth::Cpu {
             // the permission control is locked "until the next CPU reset" (TRM 15.8, C3 TRM 14.8)
@@ -260,6 +261,7 @@ impl Soc {
                 self.scratch.retain(|(block, _)| *block != base >> 12);
                 self.plain_reset(*base, table);
             }
+            self.pump(mem);
             return;
         }
         let causes = self.rtc.causes;
@@ -280,6 +282,7 @@ impl Soc {
         self.adc_reset(mem);
         self.usb_reset(mem);
         self.rtc_reset(depth);
+        self.rtc_hold(mem);
         // who has the USB pads is kept there, and outlives a reset of the core
         let has_otg = self.rtc.gives_usb_to_otg();
         self.usb_select_phy(mem, has_otg);
@@ -291,6 +294,15 @@ impl Soc {
         if depth == ResetDepth::Chip {
             self.gpio_sample_straps();
         }
+    }
+
+    /// The supply is gone or `CHIP_PU` is low: everything goes back to its reset state and stays there, watchdogs included.
+    pub fn switch_off(&mut self, mem: &mut Memory) {
+        self.reset(mem, ResetCause::Chip, [true; 2]);
+        self.reset_request = None;
+        self.events = Events::new();
+        self.board_event = None;
+        self.pump(mem);
     }
 
     /// The reset bit of one peripheral. Blocks that no bit resets are not listed.
