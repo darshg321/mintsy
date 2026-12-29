@@ -3,10 +3,9 @@
 //! - `cp210x`: Silicon Labs, application note AN571.
 //! - `ch34x`: WCH publishes nothing; these are the requests that the drivers of Linux and of the BSDs make.
 //! - `cdc_acm`: the standard class for serial ports, USB PSTN 1.2.
+use crate::texts::Texts;
 use board::{Control, Figures};
 use serde_json::Value;
-
-const ENGLISH: u16 = 0x0409;
 
 /// Clock of the baud rate generators: AN571, `SET_BAUDDIV`, and the one that makes the `CH34x` divisors come out right.
 const CP210X_CLOCK: u32 = 3_686_400;
@@ -39,8 +38,7 @@ pub(super) struct Protocol {
     kind: Kind,
     device: Vec<u8>,
     configuration: Vec<u8>,
-    /// Manufacturer, product, serial number. An empty one does not exist.
-    texts: [String; 3],
+    texts: Texts,
     /// Endpoints for data, and the one that tells about the modem lines (0 for none).
     pub input: u8,
     pub output: u8,
@@ -77,8 +75,7 @@ impl Protocol {
             "cdc_acm" => Kind::CdcAcm,
             _ => return None,
         };
-        let text = |key: &str| figures.value(key).and_then(Value::as_str).unwrap_or_default().to_owned();
-        let texts = ["manufacturer", "product", "serial_number"].map(text);
+        let texts = Texts::new(figures);
         let [vendor, product] = figures.range("usb_id").map(|id| (id as u16).to_le_bytes());
         let release = (figures.number("release") as u16).to_le_bytes();
         let (class, input, output, status, packet, interfaces) = match kind {
@@ -99,9 +96,8 @@ impl Protocol {
                 ([2, 0, 0], 0x82, 0x02, 0x83, 64, vec![control, data])
             }
         };
-        let index = |which: usize| if texts[which].is_empty() { 0 } else { which as u8 + 1 };
         let head = [&[18, 1, 0x10, 0x01][..], &class, &[64], &vendor, &product, &release];
-        let device = [head.concat(), vec![index(0), index(1), index(2), 1]].concat();
+        let device = [head.concat(), texts.numbers().to_vec(), vec![1]].concat();
         let rest = interfaces.concat();
         let [low, high] = (rest.len() as u16 + 9).to_le_bytes();
         // powered from the bus, 100 mA
@@ -126,15 +122,18 @@ impl Protocol {
         })
     }
 
+    /// What the computer has set is gone with the supply.
+    pub fn forget(&mut self) {
+        self.orders.clear();
+        (self.baud, self.format, self.lines) = (115_200, [0, 0, 8], [false; 2]);
+        (self.flow, self.registers) = ([0; 16], [0; 256]);
+    }
+
     fn descriptor(&self, kind: u8, index: u8) -> Option<Vec<u8>> {
         match (kind, index) {
             (1, 0) => Some(self.device.clone()),
             (2, 0) => Some(self.configuration.clone()),
-            (3, 0) => Some([vec![4, 3], ENGLISH.to_le_bytes().to_vec()].concat()),
-            (3, 1..=3) => self.texts.get(usize::from(index) - 1).filter(|text| !text.is_empty()).map(|text| {
-                let units: Vec<u8> = text.encode_utf16().take(126).flat_map(u16::to_le_bytes).collect();
-                [vec![units.len() as u8 + 2, 3], units].concat()
-            }),
+            (3, number) => self.texts.descriptor(number),
             _ => None,
         }
     }

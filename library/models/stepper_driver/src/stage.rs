@@ -15,6 +15,14 @@ pub const LATEST: Ns = 400_000;
 /// The supply hears of a new current so often, and when it has changed by this share.
 const SUPPLY_NS: Ns = 10 * MS;
 const SUPPLY_SHARE: f64 = 0.03;
+/// It looks after heat and shorts so often while it is on, and while it cools down.
+const SLOW_NS: Ns = 5 * MS;
+const COOLING_NS: Ns = 100 * MS;
+/// With this voltage behind this resistance the sense resistors are measured at power-on.
+const PROBE_VOLTS: f64 = 1.0;
+const PROBE_OHMS: f64 = 100.0;
+/// More than this at a sense pin is no sense resistor.
+pub const NO_SENSE_OHMS: f64 = 20.0;
 
 /// Decides when steps reach the coils, so that a fast motor does not cost a solution of the circuit for each.
 #[derive(Default)]
@@ -97,6 +105,42 @@ impl Stage {
             self.rest(ctx);
         }
     }
+    /// After power-on: `measure_sense` reads a moment later what this shows.
+    pub fn probe_sense(ctx: &mut Ctx, pins: [Option<PinId>; 2]) {
+        for pin in pins.into_iter().flatten() {
+            ctx.drive(pin, PROBE_VOLTS, PROBE_OHMS);
+        }
+    }
+    /// Resistance from each sense pin to ground, infinite without such a pin.
+    pub fn measure_sense(&mut self, ctx: &mut Ctx, pins: [Option<PinId>; 2]) -> [f64; 2] {
+        let ohms = pins.map(|pin| {
+            let Some(pin) = pin else { return f64::INFINITY };
+            let volts = ctx.volts(pin).unwrap_or(PROBE_VOLTS);
+            ctx.release(pin);
+            PROBE_OHMS * volts / (PROBE_VOLTS - volts).max(1e-9)
+        });
+        if ohms.iter().any(|ohms| *ohms >= NO_SENSE_OHMS) {
+            let name = ctx.reference();
+            ctx.report(Severity::Error, Kind::Silent, &[&name], || {
+                format!("{name} cannot drive a motor: from one of its sense pins no way of a few ohms or less leads to ground")
+            });
+        }
+        self.output.sense_ohms = ohms.iter().copied().fold(0.0, f64::max).min(NO_SENSE_OHMS);
+        ohms
+    }
+    /// The timer with this token goes off again as long as it is on or warm.
+    pub fn look_again(&mut self, ctx: &mut Ctx, token: u32) {
+        ctx.cancel(token);
+        if self.is_on() {
+            ctx.after(SLOW_NS, token);
+            return;
+        }
+        self.heat.take(ctx.now(), 0.0);
+        if self.heat.last() > 26.0 {
+            ctx.after(COOLING_NS, token);
+        }
+    }
+
     /// It takes only what the chip itself needs.
     fn rest(&mut self, ctx: &mut Ctx) {
         if let Some(pin) = self.supply {
@@ -127,7 +171,8 @@ impl Stage {
         let peak = work.amps_squared.sqrt();
         if peak > self.amps_peak * 1.02 {
             let (name, limit) = (ctx.reference(), self.amps_peak);
-            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
+            // current, heat and shorts have names of their own, so that none hides another
+            ctx.report(Severity::Error, Kind::Limits, &[&name, "its current"], || {
                 format!("{name} drives {peak:.1} A (peak) through its motor, more than the {limit} A that it stands")
             });
         }
@@ -143,20 +188,20 @@ impl Stage {
         } else if !self.too_hot && celsius > limit {
             (self.too_hot, found) = (true, true);
             let name = ctx.reference();
-            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
+            ctx.report(Severity::Error, Kind::Limits, &[&name, "its heat"], || {
                 format!("{name} got hotter than {limit} °C and switched its outputs off, so its motor has no force")
             });
         }
         if let Some((phase, short)) = self.output.short(ctx) {
             (self.fault, found) = (Some((phase, short)), true);
-            let (name, coil) = (ctx.reference(), ["A", "B"][phase]);
+            let (name, coil) = (ctx.reference(), ["coil A", "coil B"][phase]);
             let what = match short {
                 Short::Ground => "is held near ground",
                 Short::Supply => "is held near the supply",
                 Short::Across => "is shorted",
             };
-            ctx.report(Severity::Error, Kind::Limits, &[&name], || {
-                format!("{name} has switched its outputs off, because coil {coil} {what}")
+            ctx.report(Severity::Error, Kind::Limits, &[&name, coil], || {
+                format!("{name} has switched its outputs off, because {coil} {what}")
             });
         }
         let volts = self.output.supply_volts(ctx);

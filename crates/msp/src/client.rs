@@ -68,10 +68,6 @@ impl<L: Link> Client<L> {
         &mut self.link
     }
 
-    pub fn into_link(self) -> L {
-        self.link
-    }
-
     /// Sends a request and returns the payload of its reply.
     pub fn call(&mut self, command: u16, payload: &[u8]) -> Result<Vec<u8>, Error> {
         self.link.send(&Frame::request(command, payload).encode()).map_err(Error::Link)?;

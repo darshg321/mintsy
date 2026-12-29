@@ -10,10 +10,19 @@ const PIECE: usize = 128;
 /// 2 TB, the end of SDXC.
 const SECTORS_MAX: u64 = 1 << 32;
 
+#[derive(Clone)]
+enum Piece {
+    /// Nothing but zeros.
+    Blank,
+    /// As it is in the image file.
+    Filed,
+    Held(Box<[u8]>),
+}
+
 pub struct Store {
     sectors: u64,
-    pieces: Vec<Option<Box<[u8]>>>,
-    /// What untouched pieces hold, and its length in bytes.
+    pieces: Vec<Piece>,
+    /// The image file and its length in bytes.
     base: Option<(File, u64)>,
 }
 
@@ -21,7 +30,7 @@ impl Store {
     /// All zero, rounded up to whole pieces of 64 kB.
     pub fn blank(sectors: u64) -> Self {
         let pieces = sectors.clamp(1, SECTORS_MAX).div_ceil(PIECE as u64) as usize;
-        Self { sectors: (pieces * PIECE) as u64, pieces: vec![None; pieces], base: None }
+        Self { sectors: (pieces * PIECE) as u64, pieces: vec![Piece::Blank; pieces], base: None }
     }
     /// The contents of an image file, on a card of at least `sectors`.
     pub fn open(path: &Path, sectors: u64) -> Result<Self, String> {
@@ -33,6 +42,7 @@ impl Store {
         }
         let mut store = Self::blank(sectors.max(bytes.div_ceil(SECTOR as u64)));
         store.base = Some((file, bytes));
+        store.pieces[..bytes.div_ceil((PIECE * SECTOR) as u64) as usize].fill(Piece::Filed);
         Ok(store)
     }
     pub fn sectors(&self) -> u64 {
@@ -43,28 +53,28 @@ impl Store {
     fn load(&mut self, number: usize) -> Option<Box<[u8]>> {
         let mut piece = vec![0; PIECE * SECTOR].into_boxed_slice();
         let start = (number * PIECE * SECTOR) as u64;
-        if let Some((file, bytes)) = &mut self.base
-            && start < *bytes
-        {
-            let there = (*bytes - start).min(piece.len() as u64) as usize;
-            file.seek(SeekFrom::Start(start)).ok()?;
-            file.read_exact(&mut piece[..there]).ok()?;
-        }
+        let (file, bytes) = self.base.as_mut()?;
+        let there = bytes.saturating_sub(start).min(piece.len() as u64) as usize;
+        file.seek(SeekFrom::Start(start)).ok()?;
+        file.read_exact(&mut piece[..there]).ok()?;
         Some(piece)
     }
     /// `None` outside the card, or when the image file cannot be read any more.
     fn piece(&mut self, sector: u64) -> Option<(&mut [u8], usize)> {
         let number = usize::try_from(sector).ok()? / PIECE;
-        if self.pieces.get(number)?.is_none() {
-            self.pieces[number] = Some(self.load(number)?);
+        match self.pieces.get(number)? {
+            Piece::Blank => self.pieces[number] = Piece::Held(vec![0; PIECE * SECTOR].into()),
+            Piece::Filed => self.pieces[number] = Piece::Held(self.load(number)?),
+            Piece::Held(_) => {}
         }
-        Some((self.pieces[number].as_deref_mut()?, sector as usize % PIECE * SECTOR))
+        let Piece::Held(piece) = &mut self.pieces[number] else { return None };
+        Some((piece, sector as usize % PIECE * SECTOR))
     }
     /// False when there is no such sector.
     pub fn read(&mut self, sector: u64, out: &mut [u8; SECTOR]) -> bool {
         // reading a blank card must not fill the memory
         let number = usize::try_from(sector).unwrap_or(usize::MAX) / PIECE;
-        if self.base.is_none() && matches!(self.pieces.get(number), Some(None)) {
+        if matches!(self.pieces.get(number), Some(Piece::Blank)) {
             out.fill(0);
             return true;
         }
@@ -82,9 +92,8 @@ impl Store {
         let to = to.min(self.sectors - 1);
         let mut sector = from;
         while sector <= to {
-            let whole = sector.is_multiple_of(PIECE as u64) && sector + PIECE as u64 - 1 <= to;
-            if whole && self.base.is_none() {
-                self.pieces[sector as usize / PIECE] = None;
+            if sector.is_multiple_of(PIECE as u64) && sector + PIECE as u64 - 1 <= to {
+                self.pieces[sector as usize / PIECE] = Piece::Blank;
                 sector += PIECE as u64;
             } else {
                 self.write(sector, &[0; SECTOR]);
@@ -102,13 +111,12 @@ impl Store {
         file.set_len(self.sectors * SECTOR as u64).map_err(fail)?;
         for number in 0..self.pieces.len() {
             let start = (number * PIECE * SECTOR) as u64;
-            let untouched = self.pieces[number].is_none();
-            if untouched && self.base.as_ref().is_none_or(|(_, bytes)| start >= *bytes) {
-                continue;
-            }
-            let copy = if untouched { self.load(number) } else { None };
-            let piece = copy.as_deref().or(self.pieces[number].as_deref());
-            let piece = piece.ok_or_else(|| "the image file the card came from cannot be read any more".to_owned())?;
+            let loaded = if matches!(self.pieces[number], Piece::Filed) { self.load(number) } else { None };
+            let piece = match (&self.pieces[number], &loaded) {
+                (Piece::Blank, _) => continue,
+                (Piece::Held(piece), _) | (Piece::Filed, Some(piece)) => piece,
+                (Piece::Filed, None) => return Err("the image file the card came from cannot be read any more".to_owned()),
+            };
             if piece.iter().any(|byte| *byte != 0) {
                 file.seek(SeekFrom::Start(start)).map_err(fail)?;
                 file.write_all(piece).map_err(fail)?;
@@ -116,5 +124,28 @@ impl Store {
         }
         file.sync_all().map_err(fail)?;
         fs::rename(&new, path).map_err(fail)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A formatter erases the whole card at once. That must neither bring back what the image file has nor fill the memory with zeros.
+    #[test]
+    fn an_erased_card_from_a_file_is_empty_and_takes_no_memory() {
+        let path = std::env::temp_dir().join(format!("boardsim-store-{}.img", std::process::id()));
+        fs::write(&path, vec![0xA5; 3 * PIECE * SECTOR + 5 * SECTOR]).unwrap();
+        let mut store = Store::open(&path, 0).unwrap();
+        let mut sector = [0; SECTOR];
+        assert!(store.read(2, &mut sector) && sector == [0xA5; SECTOR]);
+        store.erase(1, store.sectors() - 1);
+        let held = |store: &Store| store.pieces.iter().filter(|piece| matches!(piece, Piece::Held(_))).count();
+        assert_eq!(held(&store), 1, "only the piece whose first sector stays");
+        for (number, byte) in [(0, 0xA5), (1, 0), (300, 0), (store.sectors() - 1, 0)] {
+            assert!(store.read(number, &mut sector) && sector == [byte; SECTOR], "sector {number}");
+        }
+        assert_eq!(held(&store), 1);
+        fs::remove_file(path).unwrap();
     }
 }

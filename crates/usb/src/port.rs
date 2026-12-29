@@ -1,8 +1,9 @@
 //! A serial port of the computer, `/dev/ttyUSB0` or `/dev/ttyACM0`: what programs see of it, and what its driver works on.
 use crate::Description;
-use board::{Line, SerialPort};
+use board::{Control, Line, SerialPort, UsbFunction};
 use std::collections::VecDeque;
 
+/// In the order in which all chips and drivers number them, from 0 on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Parity {
     #[default]
@@ -75,6 +76,32 @@ pub struct Port {
 
 /// What a closed eye misses: a port keeps this much for a program that does not read.
 const KEPT: usize = 1 << 20;
+/// Bytes that a driver asks a device for at a time.
+pub(crate) const READ: usize = 4096;
+
+/// What a driver wants from the control endpoint, one after the other.
+#[derive(Debug, Default)]
+pub(crate) struct Requests(VecDeque<([u8; 8], Vec<u8>)>);
+
+impl Requests {
+    pub fn ask(&mut self, kind: u8, request: u8, value: u16, index: u16, data: Vec<u8>) {
+        let ([a, b], [c, d], [e, f]) = (value.to_le_bytes(), index.to_le_bytes(), (data.len() as u16).to_le_bytes());
+        self.0.push_back(([kind, request, a, b, c, d, e, f], data));
+    }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+    /// True once the device has answered all of them.
+    pub fn send(&mut self, device: &mut dyn UsbFunction) -> bool {
+        while let Some((setup, data)) = self.0.front() {
+            if device.control(*setup, data) == Control::Later {
+                return false;
+            }
+            self.0.pop_front();
+        }
+        true
+    }
+}
 
 impl Port {
     pub(crate) fn new(name: String, path: String, part: &str, index: usize) -> Self {
@@ -91,6 +118,22 @@ impl Port {
             modem: Modem::default(),
             to_board: VecDeque::new(),
             from_board: VecDeque::new(),
+        }
+    }
+    /// What the device has for the program, from an endpoint with packets of this size.
+    pub(crate) fn read_from(&mut self, device: &mut dyn UsbFunction, endpoint: u8, packet: usize) {
+        while let Some(data) = device.bulk_in(endpoint, READ) {
+            self.receive(&data);
+            if data.is_empty() || !data.len().is_multiple_of(packet) {
+                break;
+            }
+        }
+    }
+    /// What the program wrote, as much of it as the device takes.
+    pub(crate) fn write_to(&mut self, device: &mut dyn UsbFunction, endpoint: u8) {
+        if !self.to_board.is_empty() {
+            let sent = device.bulk_out(endpoint, self.to_board.make_contiguous());
+            self.to_board.drain(..sent.min(self.to_board.len()));
         }
     }
     /// Data for the program, from the driver.

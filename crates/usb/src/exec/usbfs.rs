@@ -6,9 +6,10 @@
 //! (`linux::Gate`).
 use super::caller::{Caller, long, word};
 use crate::transfer::{Transfer, Trouble};
+use crate::usbip::{ZERO_PACKET, account};
 use crate::{Computer, Description, Ending};
 use board::Ns;
-use linux::error::{EAGAIN, EBUSY, EFAULT, EINVAL, ENODATA, ENODEV, ENOENT, ENOTTY, EPIPE, ESHUTDOWN, ETIMEDOUT};
+use linux::error::{EAGAIN, EBUSY, EFAULT, EINVAL, ENODATA, ENODEV, ENOENT, ENOTTY, EPIPE, ETIMEDOUT};
 use linux::{Answer, Call, Gate};
 use std::collections::{BTreeSet, VecDeque};
 
@@ -51,10 +52,6 @@ const ACTUAL_LENGTH: u64 = 28;
 const KIND_INTERRUPT: u8 = 1;
 const KIND_CONTROL: u8 = 2;
 const KIND_BULK: u8 = 3;
-const SHORT_NOT_OK: u32 = 0x01;
-const ZERO_PACKET: u32 = 0x40;
-/// `EREMOTEIO`: less came than was asked for.
-const SHORT: i32 = 121;
 
 /// Bytes that go to a program right after it asked.
 type Reply = Result<i64, i32>;
@@ -408,24 +405,9 @@ impl Handle {
 
     /// Gives the program its oldest transfer that is over. `None` when there is none.
     fn reap(&mut self, caller: Caller, place: u64) -> Option<Answer> {
-        let (urb, (sent, result)) = self.ended.pop_front()?;
+        let (urb, ending) = self.ended.pop_front()?;
         self.show();
-        let (status, data) = match result {
-            Ok(data) if urb.input && urb.flags & SHORT_NOT_OK != 0 && data.len() < urb.length => (-SHORT, data),
-            Ok(data) => (0, data),
-            // that is what a transfer says that was given up
-            Err(Trouble::Timeout(data)) => (-ENOENT, data),
-            Err(Trouble::Stall) => (-EPIPE, Vec::new()),
-            Err(Trouble::Gone | Trouble::Board(_)) => (-ESHUTDOWN, Vec::new()),
-        };
-        // the data of a control request went out as a whole or not at all
-        let count = if urb.input {
-            data.len()
-        } else if status == 0 {
-            urb.length
-        } else {
-            sent
-        };
+        let (status, count, data) = account(ending, urb.input, urb.length, urb.flags, -ENOENT);
         let written = caller
             .write(urb.buffer, &data)
             .and_then(|()| caller.write(urb.address + STATUS, &status.to_ne_bytes()))

@@ -8,10 +8,11 @@ mod pads;
 mod uart;
 mod usb;
 
-use crate::usb_front::{UsbFront, wired};
+use crate::usb_front::UsbFront;
 use bitbang::BitBang;
 use board::{Clock, Control, Ctx, Figures, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, UsbFunction};
 use fifo::Fifo;
+use kit::electrical::wired;
 use mpsse::Mpsse;
 use pads::Pads;
 use serde_json::{Map, Value, json};

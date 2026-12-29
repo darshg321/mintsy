@@ -1,5 +1,6 @@
 //! Where the power comes from: a battery or the USB port of a computer.
 use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Setting, Severity};
+use kit::contact;
 use kit::passive::join_pads;
 use serde_json::{Value, json};
 
@@ -28,11 +29,7 @@ impl Battery {
         }
     }
     fn apply(&self, ctx: &mut Ctx) {
-        match self.cell {
-            Some((.., branch)) if self.connected => ctx.close_branch(branch, self.ohms, self.volts),
-            Some((.., branch)) => ctx.open_branch(branch),
-            None => {}
-        }
+        contact::set(ctx, self.cell.map(|(.., branch)| branch), self.connected, self.ohms, self.volts);
     }
 }
 
@@ -116,13 +113,7 @@ impl UsbHost {
     }
     fn apply(&self, ctx: &mut Ctx) {
         let on = self.connected && !self.tripped;
-        if let Some((_, branch)) = self.power {
-            if on {
-                ctx.close_branch(branch, VBUS_OHMS, self.volts);
-            } else {
-                ctx.open_branch(branch);
-            }
-        }
+        contact::set(ctx, self.power.map(|(_, branch)| branch), on, VBUS_OHMS, self.volts);
         // All cables end in the same computer, so two parts of a board with grounds of their own are joined there.
         if let Some(ground) = self.ground {
             if self.connected { ctx.drive(ground, 0.0, VBUS_OHMS) } else { ctx.release(ground) }

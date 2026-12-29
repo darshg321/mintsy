@@ -1,6 +1,7 @@
 //! A mains adapter or bench supply at a jack or terminal. It gives its voltage up to a current; when a board takes more it
 //! switches off and tries again, as adapters do.
 use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Setting, Severity};
+use kit::contact;
 use kit::passive::join_pads;
 use serde_json::{Value, json};
 
@@ -33,12 +34,7 @@ impl Supply {
         }
     }
     fn apply(&self, ctx: &mut Ctx) {
-        let Some((_, branch)) = self.output else { return };
-        if self.connected && !self.tripped {
-            ctx.close_branch(branch, OHMS, self.volts);
-        } else {
-            ctx.open_branch(branch);
-        }
+        contact::set(ctx, self.output.map(|(_, branch)| branch), self.connected && !self.tripped, OHMS, self.volts);
     }
 }
 

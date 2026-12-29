@@ -245,6 +245,53 @@ fn shift_registers_work_on_a_hardware_spi_port() {
     assert!(b.fabric.findings().is_empty(), "{:?}", b.fabric.findings());
 }
 
+/// Whole bytes, of which the chip keeps what each did to it, against the same bytes edge by edge: few different ones, as for a picture,
+/// with the latch and the reset in between.
+#[test]
+fn kept_bytes_do_what_edges_do() {
+    let logic =
+        |reference: &str, pins: &[(&str, &str)]| part(reference, "Logic", "", json!({ "family": "HC", "function": "595" }), pins);
+    let bench = || {
+        let first = SHIFT_OUT.map(|(name, net)| if name == "SRCLR" { (name, "CLEAR") } else { (name, net) });
+        let second = first.map(|(name, net)| match name {
+            "SER" => (name, "CHAIN"),
+            "QHS" => (name, "MISO"),
+            "QA" | "QH" => (name, if name == "QA" { "PA" } else { "PH" }),
+            _ if net.starts_with('Q') => (name, ""),
+            _ => (name, net),
+        });
+        let mut b = Bench::new(vec![logic("U1", &first), logic("U2", &second)]);
+        b.drive("+3V3", 3.3);
+        b.wait(20 * MS);
+        for (net, high) in [("SCK", false), ("MOSI", false), ("LATCH", false), ("CLEAR", true)] {
+            set(&mut b, net, high);
+        }
+        (b.mode, b.hz) = (0, 1_000_000);
+        b
+    };
+    let (mut whole, mut edges) = (bench(), bench());
+    let mut random = 0x1234_5678_u32;
+    for step in 0..600 {
+        random = random.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        let byte = [0x00, 0xFF, 0xA5, 0x1F][(random >> 20) as usize % 4];
+        assert_eq!(whole.byte(byte), edges.byte_by_edges(byte), "step {step}");
+        let pulse = match random >> 8 & 15 {
+            0 => Some(("CLEAR", false)),
+            1..5 => Some(("LATCH", true)),
+            _ => None,
+        };
+        for b in [&mut whole, &mut edges] {
+            if let Some((net, high)) = pulse {
+                set(b, net, high);
+                set(b, net, !high);
+            }
+        }
+        for net in ["QA", "QB", "QG", "QH", "CHAIN", "PA", "PH", "MISO"] {
+            assert_eq!(whole.level(net), edges.level(net), "{net} after step {step}");
+        }
+    }
+}
+
 /// A 74LVC125 between the port and the flash: bytes have to cross it bit by bit, both ways.
 #[test]
 fn spi_crosses_a_buffer() {

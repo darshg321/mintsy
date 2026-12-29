@@ -1,10 +1,9 @@
 //! Things that people, weather and coils move: thermistors, potentiometers, change-over switches and relays.
+use crate::switch::CONTACT_OHMS;
 use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Setting, Severity};
+use kit::contact;
+use kit::electrical::{number, wired};
 use serde_json::{Value, json};
-
-fn number(key: &str, value: &Value) -> Result<f64, String> {
-    value.as_f64().filter(|n| n.is_finite()).ok_or_else(|| format!("{key} needs a number"))
-}
 
 /// `Thermistor`: R = R25 exp(B (1/T - 1/T25)), the B equation of every NTC datasheet.
 pub(crate) struct Thermistor {
@@ -78,7 +77,7 @@ impl Potentiometer {
 
 impl Part for Potentiometer {
     fn start(&mut self, ctx: &mut Ctx) {
-        let [low, wiper, high] = ["1", "W", "3"].map(|name| ctx.soldered_pin(name).filter(|pin| ctx.is_soldered(*pin)));
+        let [low, wiper, high] = ["1", "W", "3"].map(|name| wired(ctx, name));
         self.halves[0] = low.zip(wiper).map(|(low, wiper)| ctx.branch(low, wiper));
         self.halves[1] = wiper.zip(high).map(|(wiper, high)| ctx.branch(wiper, high));
         self.apply(ctx);
@@ -98,8 +97,6 @@ impl Part for Potentiometer {
         Ok(())
     }
 }
-
-const CONTACT_OHMS: f64 = 0.05;
 
 /// `Relay`: a coil that pulls one change-over contact.
 pub(crate) struct Relay {
@@ -134,19 +131,14 @@ impl Relay {
     }
     fn apply(&self, ctx: &mut Ctx) {
         for (contact, closed) in [(self.normally_open, self.pulled), (self.normally_closed, !self.pulled)] {
-            match contact {
-                Some(contact) if closed => ctx.close_branch(contact, CONTACT_OHMS, 0.0),
-                Some(contact) => ctx.open_branch(contact),
-                None => {}
-            }
+            contact::set(ctx, contact, closed, CONTACT_OHMS, 0.0);
         }
     }
 }
 
 impl Part for Relay {
     fn start(&mut self, ctx: &mut Ctx) {
-        let [a, b, common, open, closed] =
-            ["COIL1", "COIL2", "COM", "NO", "NC"].map(|name| ctx.soldered_pin(name).filter(|pin| ctx.is_soldered(*pin)));
+        let [a, b, common, open, closed] = ["COIL1", "COIL2", "COM", "NO", "NC"].map(|name| wired(ctx, name));
         if let Some((a, b)) = a.zip(b) {
             let coil = ctx.branch(a, b);
             ctx.close_branch(coil, self.coil_ohms, 0.0);

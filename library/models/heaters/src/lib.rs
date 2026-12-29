@@ -5,6 +5,7 @@ mod thermistor;
 
 use board::{Branch, Ctx, Kind, Model, Ns, Part, PartSpec, Setting, Severity};
 use fan::{Blower, Fan};
+use kit::contact;
 use kit::electrical::{MS, flag, number, rounded};
 use serde_json::{Value, json};
 use thermistor::Curve;
@@ -73,16 +74,8 @@ impl Block {
         }
     }
     fn wire(&self, ctx: &mut Ctx) {
-        match self.resistor {
-            Some(heater) if self.heater_connected => ctx.close_branch(heater, self.ohms, 0.0),
-            Some(heater) => ctx.open_branch(heater),
-            None => {}
-        }
-        match self.sensor {
-            Some(sensor) if self.sensor_connected => ctx.close_branch(sensor, self.sensor_ohms, 0.0),
-            Some(sensor) => ctx.open_branch(sensor),
-            None => {}
-        }
+        contact::set(ctx, self.resistor, self.heater_connected, self.ohms, 0.0);
+        contact::set(ctx, self.sensor, self.sensor_connected, self.sensor_ohms, 0.0);
     }
     /// Energy up to now, with the power that flowed until now.
     fn count(&mut self, ctx: &Ctx) {

@@ -4,6 +4,7 @@
 //! drivers at a time, or a pair that nobody drives.
 use board::{Ctx, Kind, Level, Model, Part, PartSpec, PinId, Severity};
 use kit::electrical::wired;
+use kit::params::pair;
 use serde_json::{Value, json};
 
 struct Rs485 {
@@ -35,13 +36,9 @@ struct Pins {
 
 impl Rs485 {
     fn new(spec: &PartSpec) -> Self {
-        let pair = |key: &str, otherwise: [f64; 2]| {
-            let at = |index: usize| spec.params.get(key).and_then(|list| list.get(index)).and_then(Value::as_f64);
-            [at(0).unwrap_or(otherwise[0]), at(1).unwrap_or(otherwise[1])]
-        };
         Self {
-            supply: pair("supply", [3.0, 3.6]),
-            threshold: pair("threshold", [-0.2, -0.05]),
+            supply: pair(spec, "supply", [3.0, 3.6]),
+            threshold: pair(spec, "threshold", [-0.2, -0.05]),
             ohms: spec.param_f64("driver_ohms", 17.0),
             input_ohms: spec.param_f64("input_ohms", 96e3),
             amps_max: spec.param_f64("driver_amps", 0.25),

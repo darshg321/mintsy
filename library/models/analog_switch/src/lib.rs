@@ -1,12 +1,11 @@
 //! Analog switches and multiplexers: a decoder that connects one of several channels with a common pin, for voltages and signals in
 //! both directions. 74HC4051, 4052, 4053, 4066, 4067 and their relatives; the entry says which pins belong together (`groups`).
-use board::{Branch, Ctx, Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Severity};
-use kit::electrical::{Consumer, wired};
+use board::{Branch, Ctx, Figures, Kind, Level, Model, Part, PartSpec, PinId, Severity};
+use kit::electrical::{Consumer, PATIENCE, wired};
 use serde_json::{Value, json};
 
 /// Time to look at the inputs. The firmware has to set up its pins first.
 const INSPECT: u32 = 0;
-const PATIENCE: Ns = 1_000_000_000;
 
 /// One common pin with its channels.
 struct Group {

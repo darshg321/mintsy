@@ -1,5 +1,6 @@
 //! The USB side: descriptors of a chip without configuration EEPROM, the standard requests and those of FTDI. What the
 //! requests mean is known from the drivers that send them: Linux `ftdi_sio.h`, libftdi and pyftdi.
+use crate::texts::Texts;
 use board::{Control, Figures};
 use serde_json::Value;
 
@@ -14,14 +15,11 @@ const SET_CONFIGURATION: u8 = 9;
 const GET_INTERFACE: u8 = 10;
 const SET_INTERFACE: u8 = 11;
 
-const ENGLISH: u16 = 0x0409;
-
 pub(super) struct Identity {
     vendor: u16,
     product: u16,
     release: u16,
-    /// Manufacturer, product, serial number. An empty one does not exist.
-    strings: [String; 3],
+    texts: Texts,
     max_milliamps: u16,
     remote_wakeup: bool,
     /// Of a bulk endpoint; 512 means high speed.
@@ -58,22 +56,14 @@ pub(super) enum Reply {
     Ask(Question),
 }
 
-fn string(text: &str) -> Vec<u8> {
-    let units: Vec<u8> = text.encode_utf16().take(126).flat_map(u16::to_le_bytes).collect();
-    let mut out = vec![units.len() as u8 + 2, 3];
-    out.extend(units);
-    out
-}
-
 impl Identity {
     pub fn new(figures: &Figures, interfaces: u8) -> Self {
-        let text = |key: &str| figures.value(key).and_then(Value::as_str).unwrap_or_default().to_owned();
         let [vendor, product] = figures.range("usb_id").map(|id| id as u16);
         Self {
             vendor,
             product,
             release: figures.number("release") as u16,
-            strings: ["manufacturer", "product", "serial_number"].map(text),
+            texts: Texts::new(figures),
             max_milliamps: figures.number("max_milliamps") as u16,
             remote_wakeup: figures.value("remote_wakeup").and_then(Value::as_bool) == Some(true),
             packet: figures.number("packet") as usize,
@@ -83,17 +73,13 @@ impl Identity {
     pub fn is_high_speed(&self) -> bool {
         self.packet > 64
     }
-    /// Index of a string, 0 when there is none.
-    fn index(&self, which: usize) -> u8 {
-        if self.strings[which].is_empty() { 0 } else { which as u8 + 1 }
-    }
-
     fn device(&self) -> Vec<u8> {
         let mut out = vec![18, 1, 0x00, 0x02, 0, 0, 0, 64];
         for word in [self.vendor, self.product, self.release] {
             out.extend(word.to_le_bytes());
         }
-        out.extend([self.index(0), self.index(1), self.index(2), 1]);
+        out.extend(self.texts.numbers());
+        out.push(1);
         out
     }
     /// USB 2.0, 9.6.2: what the device would be at the other speed.
@@ -107,8 +93,9 @@ impl Identity {
         let attributes = 0x80 | u8::from(self.remote_wakeup) << 5;
         let mut out = vec![9, 2, low, high, self.interfaces, 1, 0, attributes, (self.max_milliamps / 2) as u8];
         let [low, high] = (self.packet as u16).to_le_bytes();
+        let [_, product, _] = self.texts.numbers();
         for interface in 0..self.interfaces {
-            out.extend([9, 4, interface, 0, 2, 0xFF, 0xFF, 0xFF, self.index(1)]);
+            out.extend([9, 4, interface, 0, 2, 0xFF, 0xFF, 0xFF, product]);
             out.extend([7, 5, 0x81 + 2 * interface, 2, low, high, 0]);
             out.extend([7, 5, 0x02 + 2 * interface, 2, low, high, 0]);
         }
@@ -118,8 +105,7 @@ impl Identity {
         match (kind, index) {
             (1, 0) => Some(self.device()),
             (2, 0) => Some(self.configuration()),
-            (3, 0) => Some([vec![4, 3], ENGLISH.to_le_bytes().to_vec()].concat()),
-            (3, 1..=3) => self.strings.get(usize::from(index) - 1).filter(|text| !text.is_empty()).map(|text| string(text)),
+            (3, number) => self.texts.descriptor(number),
             (6, 0) => self.qualifier(),
             _ => None,
         }

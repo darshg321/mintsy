@@ -1,6 +1,7 @@
 //! Rotary encoders: two contacts to a common one, which open and close one after the other while somebody turns the knob.
 use crate::switch::{Bounce, CONTACT_OHMS};
 use board::{Branch, Ctx, Ns, Part, PartSpec, Setting};
+use kit::contact;
 use kit::passive::join_pads;
 use serde_json::{Value, json};
 
@@ -36,11 +37,7 @@ impl Encoder {
         Self { position: 0, at: 0, contacts: [None; 2], closed: [false; 2], moved: 0, moving: false, bounce: Bounce::new(spec) }
     }
     fn touch(&self, ctx: &mut Ctx, contact: usize, closed: bool) {
-        match self.contacts[contact] {
-            Some(branch) if closed => ctx.close_branch(branch, CONTACT_OHMS, 0.0),
-            Some(branch) => ctx.open_branch(branch),
-            None => {}
-        }
+        contact::set(ctx, self.contacts[contact], closed, CONTACT_OHMS, 0.0);
     }
     /// The next quarter on the way to `position`: one of the contacts changes.
     fn step(&mut self, ctx: &mut Ctx) {

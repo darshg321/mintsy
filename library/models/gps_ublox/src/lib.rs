@@ -122,7 +122,7 @@ impl GpsUblox {
             lon: spec.param_f64("lon", -122.4194),
             altitude: spec.param_f64("altitude", 20.0),
             velocity: [0.0; 3],
-            satellites: spec.param_f64("sats", 14.0) as u8,
+            satellites: spec.param_f64("sats", 14.0).clamp(0.0, 32.0) as u8,
             fix: true,
             boot_baud: baud,
             rx: None,
@@ -243,8 +243,8 @@ impl GpsUblox {
         for n in 0..self.satellites {
             // GPS, Galileo, BeiDou and GLONASS in turn, spread over the sky
             let system = [0, 2, 3, 6][usize::from(n % 4)];
-            let strength = 28 + (n * 7) % 20;
-            out.extend([system, n + 1, strength, 15 + (n * 11) % 70]);
+            let spread = |step: u16, most: u16| (u16::from(n) * step % most) as u8;
+            out.extend([system, n + 1, 28 + spread(7, 20), 15 + spread(11, 70)]);
             out.extend((i16::from(n) * 47 % 360).to_le_bytes());
             out.extend(3_i16.to_le_bytes());
             out.extend(if self.has_fix() { 0x1F_u32 } else { 0x13 }.to_le_bytes()); // tracked, used, healthy

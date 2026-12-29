@@ -18,6 +18,9 @@ const LOOK_AGAIN: u32 = 1;
 /// Between switching on and off there is at least this much, also where a datasheet gives one threshold for both. Otherwise a chip
 /// whose start pulls its supply down a little, and with it the divider at this pin, would switch for ever.
 const GAP: f64 = 0.05;
+/// Goes with the part and its output when the voltage there is set wrong. An overload of the same output is another trouble, and neither may
+/// hide the other.
+pub(crate) const FEEDBACK: &str = "its feedback";
 
 /// An input with too little to start from. Every supply passes there when it comes, and its capacitors take a while when it goes: only one that
 /// stays there is a mistake.
@@ -57,6 +60,11 @@ impl LowInput {
             (None, _) => *self = Self::default(),
         }
     }
+}
+
+/// The voltage at the input of a converter that does not run because of it: there is one, but less than it starts at.
+pub(crate) fn too_low(running: bool, input: Option<f64>, start: f64) -> Option<f64> {
+    input.filter(|volts| !running && *volts > 0.5 && *volts < start)
 }
 
 /// The pin that switches a regulator on.
@@ -323,7 +331,7 @@ impl Part for Ldo {
             && ctx.volts(feedback).unwrap_or(0.0) < self.vref * 0.3
         {
             let (name, net, volts) = (ctx.reference(), ctx.net_name(output.pin), ctx.volts(output.pin).unwrap_or(0.0));
-            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net, FEEDBACK], || {
                 format!("{name} gets no feedback from {net}, so it runs up to {volts:.1} V and takes everything on {net} with it")
             });
             return;
@@ -483,7 +491,7 @@ impl Part for Buck {
             self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
         } else if token == LowInput::LOOK_AGAIN {
             self.settle(ctx);
-            self.low.look_again(ctx, self.vin.filter(|vin| !self.running && *vin > 0.5 && *vin < self.vin_min));
+            self.low.look_again(ctx, too_low(self.running, self.vin, self.vin_min));
             self.check(ctx);
         } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
@@ -508,7 +516,7 @@ impl Part for Buck {
             && (volts < min - 0.01 || volts > max + 0.01)
         {
             let net = ctx.net_name(output.pin);
-            ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, &net, FEEDBACK], || {
                 format!("the divider sets {name} to {volts:.2} V on {net}, but it is made for {min:.1} to {max:.1} V")
             });
         }
@@ -523,7 +531,7 @@ impl Part for Buck {
         }
         let input = ctx.net_name(pins.input);
         let sensed = pins.feedback.and_then(|pin| ctx.volts(pin));
-        let is_low = self.low.is_wrong(ctx, self.vin.filter(|vin| !self.running && *vin > 0.5 && *vin < self.vin_min));
+        let is_low = self.low.is_wrong(ctx, too_low(self.running, self.vin, self.vin_min));
         match self.vin {
             Some(vin) if is_low => {
                 let needed = self.vin_min;
@@ -539,7 +547,7 @@ impl Part for Buck {
                         format!("{name} cannot reach its set voltage from {vin:.2} V in: {net} only gets {volts:.2} V")
                     });
                 } else {
-                    ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+                    ctx.report(Severity::Error, Kind::Power, &[&name, &net, FEEDBACK], || {
                         format!(
                             "{name} gets no feedback from {net}, so it runs up to {volts:.1} V and takes everything on {net} with it"
                         )

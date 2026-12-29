@@ -10,7 +10,7 @@ mod tty;
 mod usbfs;
 
 use crate::pace::{AHEAD, BEHIND, Pace};
-use crate::{Board, Computer, FRAME};
+use crate::{Board, Computer, FRAME, QUIET};
 use board::{Ns, SerialPort};
 use caller::{Caller, long};
 use files::Files;
@@ -27,8 +27,6 @@ use usbfs::{Context, Handle};
 
 /// Serial ports that can appear in the course of a run. One is used up when its device goes while a program has it open.
 const TERMINALS: usize = 32;
-/// How long the board runs at a time while no program uses a device.
-const QUIET: Ns = 1_000_000;
 /// A read that found nothing for this long is one that listens. It is no reason to hurry.
 const LISTENING: Ns = 50_000_000;
 /// What is still in the buffers when the program ends has this long to go out.
@@ -233,7 +231,6 @@ impl Desk {
         self.handles[at].answer(call, &mut Context { computer: &mut self.computer, now, taken, next: &mut self.next })
     }
 
-    /// Lets the drivers and the programs have what came, and the board what they sent.
     /// Moves data between the programs and the board. True when a program got something.
     fn exchange(&mut self, board: &mut dyn Board) -> bool {
         let mut gave = false;

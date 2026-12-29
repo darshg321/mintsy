@@ -246,21 +246,7 @@ impl Bench {
     }
     /// Register address, repeated start, `count` bytes.
     pub fn i2c_read(&mut self, address: u8, register: u8, count: usize) -> Option<Vec<u8>> {
-        if by_edges() {
-            return self.i2c_ask_by_edges(address, &[register], count);
-        }
-        let (scl, sda) = (Some(self.pin("SCK")), Some(self.pin("MOSI")));
-        if self.fabric.i2c_start(scl, sda, address, false) != I2cResult::Ack || !self.fabric.i2c_write(scl, register) {
-            self.fabric.i2c_stop(scl);
-            return None;
-        }
-        if self.fabric.i2c_start(scl, sda, address, true) != I2cResult::Ack {
-            return None;
-        }
-        let bytes = (0..count).map(|_| self.fabric.i2c_read(scl)).collect();
-        self.fabric.i2c_stop(scl);
-        self.wait(25 * US * (3 + count as u64));
-        Some(bytes)
+        self.i2c_ask(address, &[register], count)
     }
     /// `count` bytes without naming a register first.
     pub fn i2c_receive(&mut self, address: u8, count: usize) -> Option<Vec<u8>> {

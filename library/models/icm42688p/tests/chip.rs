@@ -341,6 +341,12 @@ fn firmware_mistakes_are_reported() {
     b.write_reg(0x65, 1 << 3);
     b.wait(2 * MS);
     assert_eq!(finding_codes(&b), ["signal"]);
+    // that one does not hide what comes after it: a register right after a sensor was switched on (14.36)
+    b.write_reg(0x4E, 0);
+    b.wait(50 * MS);
+    b.write_reg(0x4E, 0x0F);
+    b.write_reg(0x65, 1 << 3);
+    assert_eq!(finding_codes(&b), ["signal"; 2]);
 }
 
 /// Table 9: reserved pads go to GND or nowhere.

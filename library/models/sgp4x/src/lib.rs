@@ -6,6 +6,7 @@ use board::{Figures, Kind, Model, Ns, Part, PartSpec, Setting};
 use kit::bus::I2C;
 use kit::bus::sensirion::{Answer, Wait, crc, serial};
 use kit::bus::shell::{self, Device, Io, MS};
+use kit::bus::warn::warn_about;
 use kit::bus::{Air, number_in, unknown};
 use kit::noise::{Noise, noise_factor};
 use serde_json::{Value, json};
@@ -218,7 +219,7 @@ impl Device for Sgp4x {
             }
             (2, Some(command)) if !command.has_parameters() => self.run(io, command, DEFAULTS),
             (5 | 8, _) if crc(&self.received[self.count - 3..self.count - 1]) != value => {
-                io.warn(Kind::Signal, |name| {
+                warn_about(io, Kind::Signal, "its checksum", |name| {
                     format!("{name} got a parameter with a wrong checksum and ignores the command 0x{code:04X}")
                 });
                 return false;
