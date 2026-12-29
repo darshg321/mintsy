@@ -122,6 +122,13 @@ impl Protocol {
         })
     }
 
+    /// What the computer has set is gone with the supply.
+    pub fn forget(&mut self) {
+        self.orders.clear();
+        (self.baud, self.format, self.lines) = (115_200, [0, 0, 8], [false; 2]);
+        (self.flow, self.registers) = ([0; 16], [0; 256]);
+    }
+
     fn descriptor(&self, kind: u8, index: u8) -> Option<Vec<u8>> {
         match (kind, index) {
             (1, 0) => Some(self.device.clone()),

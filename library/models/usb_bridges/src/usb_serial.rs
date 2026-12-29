@@ -259,7 +259,13 @@ impl Part for UsbSerial {
                 channel.ready = false;
                 let baud = channel.sender.baud;
                 channel.sender.reset(ctx, baud);
+                if self.protocol.is_some() {
+                    // a chip that comes back waits for a driver to set it up; RTS and DTR rest until then
+                    channel.to_send.clear();
+                    (channel.set, channel.sends_break) = ([false; 2], false);
+                }
             }
+            self.protocol.iter_mut().for_each(Protocol::forget);
             ctx.cancel(ENUMERATED);
             return;
         }

@@ -101,6 +101,7 @@ fn nothing_changes_without_write_enable_or_while_busy() {
     assert_eq!(b.transfer(&[0x05, 0, 0])[1..], [0x03, 0x03]);
     assert_eq!(read(&mut b, 0, 1), [0xFF], "reads are ignored while busy");
     b.transfer(&command(0x02, 1, &[0x22]));
+    assert_eq!(b.fabric.findings().len(), 2, "one for the missing write enable, one for the write while it was busy");
     wait_ready(&mut b);
     assert_eq!(read(&mut b, 0, 2), [0x11, 0xFF]);
     // erase with a missing address byte does nothing

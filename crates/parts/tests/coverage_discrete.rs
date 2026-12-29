@@ -190,3 +190,14 @@ fn a_gate_has_a_limit_in_each_direction() {
     assert_eq!(limits(0.0, 21.0), ["limits"]);
     assert_eq!(limits(20.0, 2.0), ["limits"]);
 }
+
+/// Too much voltage at the gate does not hide too much current through the channel.
+#[test]
+fn a_transistor_can_have_two_troubles() {
+    let fabric = board(&[
+        "B1 Battery POS=/G NEG=GND volts:21",
+        "R1 Resistor 1=/G 2=/D ohms:4",
+        "Q1 NMosfet G=/G S=GND D=/D vgs_max:20 rds_on:0.1 amps_max:3",
+    ]);
+    assert_eq!(codes(&fabric), ["limits"; 2], "{:#?}", fabric.findings());
+}
