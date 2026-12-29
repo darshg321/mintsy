@@ -128,8 +128,7 @@ pub struct Served {
 }
 
 impl Served {
-    /// `page` is the address of its page, for those who ask.
-    pub fn new(name: &str, session: &Session, page: Option<String>) -> Result<Self, String> {
+    pub fn new(name: &str, session: &Session) -> Result<Self, String> {
         let path = folder()?.join(format!("{name}.sock"));
         if UnixStream::connect(&path).is_ok() {
             return Err(format!("a board called {name} is running already"));
@@ -144,9 +143,9 @@ impl Served {
                     own_door.close();
                     return;
                 }
-                let (session, used, page) = (own_session.clone(), own_used.clone(), page.clone());
+                let (session, used) = (own_session.clone(), own_used.clone());
                 std::thread::spawn(move || {
-                    let _ = answer(stream, &session, page.as_deref(), &used, started); // the client went away
+                    let _ = answer(stream, &session, &used, started); // the client went away
                 });
             }
         });
@@ -164,7 +163,7 @@ impl Drop for Served {
     }
 }
 
-fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &AtomicU64, started: Instant) -> std::io::Result<()> {
+fn answer(stream: UnixStream, session: &Session, used: &AtomicU64, started: Instant) -> std::io::Result<()> {
     let mut output = stream.try_clone()?;
     for line in BufReader::new(stream).lines() {
         let line = line?;
@@ -177,7 +176,7 @@ fn answer(stream: UnixStream, session: &Session, page: Option<&str>, used: &Atom
             let name = request["command"].as_str().ok_or("no command")?;
             let given = request["arguments"].as_object().cloned().unwrap_or_default();
             if name == "sessions" {
-                return Ok(json!({ "board": session.live().spec.name, "page": page, "process": host::process_id() }));
+                return Ok(json!({ "board": session.live().spec.name, "process": host::process_id() }));
             }
             on_board(session, name, given)
         });

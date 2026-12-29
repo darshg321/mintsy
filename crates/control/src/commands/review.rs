@@ -352,7 +352,7 @@ mod tests {
     #[test]
     fn a_review_is_made_beside_the_board() {
         crate::keep_apart();
-        let desk = Desk::new(Keep::Here, None);
+        let desk = Desk::new(Keep::Here);
         let call = |name: &str, args: Value| desk.call(name, args.as_object().unwrap().clone());
         let board = concat!(env!("CARGO_MANIFEST_DIR"), "/../kicad/tests/files/kicad9/board.kicad_pcb");
         call("load", json!({ "board": board, "temporary": true, "paused": true, "name": "review-test" })).unwrap();

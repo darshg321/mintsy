@@ -1,4 +1,4 @@
-//! What a command takes: names, types and a line about each, from which the command line, the MCP server and the page make
+//! What a command takes: names, types and a line about each, from which the command line, the MCP server and the app make
 //! their own form.
 use serde_json::{Map, Value, json};
 

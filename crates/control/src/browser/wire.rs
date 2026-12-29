@@ -27,7 +27,7 @@ pub fn running() -> Vec<String> {
 pub struct Served(String);
 
 impl Served {
-    pub fn new(name: &str, _: &Session, _: Option<String>) -> Result<Self, String> {
+    pub fn new(name: &str, _: &Session) -> Result<Self, String> {
         names().insert(name.to_owned());
         Ok(Self(name.to_owned()))
     }
@@ -55,7 +55,7 @@ impl Remote {
         is_there.then(|| Self(name.to_owned())).ok_or_else(|| format!("no board called {name} is running; `load` starts one"))
     }
     pub fn about(name: &str) -> Option<Value> {
-        Self::connect(name).ok().map(|remote| json!({ "board": remote.0, "page": null }))
+        Self::connect(name).ok().map(|remote| json!({ "board": remote.0 }))
     }
     pub fn wait_for_the_end(&self) {}
     pub fn call(&self, _: &str, _: &Map<String, Value>) -> Result<Value, String> {

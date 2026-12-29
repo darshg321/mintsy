@@ -892,7 +892,7 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
-as KiCad does, and draws the board for the page. `kicad::draw_schematic` draws the sheets: paths and texts with
+as KiCad does, and draws the board for the app. `kicad::draw_schematic` draws the sheets: paths and texts with
 what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
 KiCad's (`font.rs`). `tests/files/look` has one of everything beside what KiCad plots of it. A file newer than the versions known is read as far as possible, with a note, never
 refused for its number alone. A project may lack the schematic or the board file; what is there is used. `kicad-cli` is only a reference
@@ -901,11 +901,12 @@ while developing: its netlist of the same project must equal ours.
 ### One set of commands
 
 Every feature is a command in one registry (crate `control`): name, one-line description, typed arguments and result as JSON. The command
-line, the MCP server (`boardsim mcp`, stdio) and the page are thin and generated or driven from it. A feature that is missing in one of
-them is a bug, and a test compares them.
+line, the MCP server (`boardsim mcp`, stdio) and the app are thin and generated or driven from it. A feature that is missing in one of
+them is a bug, and a test compares them. Nothing of it listens on the network: programs reach a running board through a socket in a folder that only
+its owner can open.
 
 A running board is a session. `boardsim run` starts one; other `boardsim` calls and agents attach to it and see the same
-board as the page. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
+board as the app. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
 a board, see what is missing, add parts, program, run, measure and judge it without a person.
 
 **Serial ports of this computer** are shared as far as that is possible: `serial read` and `serial write` have a closed port only while they run, and the process that
@@ -1017,14 +1018,6 @@ style of kicad; stuff like settings menu for the app etc should also exist where
 - **Settings** (`Ctrl+,`, and in the menu): a window with a search field and few groups. Appearance: theme (system, dark, light), size of the interface, colours of the board (from KiCad
   or ours), what labels show. Mouse and keys: zoom and drag as in KiCad or as on a touchpad, all keys. Simulation: speed, contact bounce, plugging USB into this computer
   by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/boardsim/settings.toml` and can be reached by command (`config`).
-
-**The page** (`crates/app/web`) stays as it is for looking at a board from a phone or another computer. It gets repairs, no new features.
-How it is made: plain modules in `crates/app/web`, no framework, nothing from elsewhere, under 160 kB in all. `live.js` holds the board as
-it is now and `glance.js` puts it into words; `board.js` draws `kicad::draw`, or a sketch of the schematic when there is no board file;
-`hands.js` is everything that can be touched; `inspect.js` is what stands beside the board, `tools.js` what opens below it. `events.rs`
-sends everything once and then only what is new, ten times a second. `web/test` runs all of it without a browser: `run.mjs` does what a
-person does, `picture.mjs` writes the board as an SVG file to look at. A new command needs nothing here: the search field and a form
-made from the table reach it.
 
 ### Online
 

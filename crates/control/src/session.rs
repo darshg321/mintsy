@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
-/// The page shows ten states a second. Putting one together takes about a millisecond.
+/// The app shows ten states a second. Putting one together takes about a millisecond.
 const PUBLISH_EVERY: Duration = Duration::from_millis(100);
 /// Wait for orders while nothing runs.
 const IDLE: Duration = Duration::from_millis(250);
@@ -48,19 +48,6 @@ type Reply = Sender<Result<Value, String>>;
 
 enum Order {
     Do(&'static Command, Args, Reply),
-    /// A program on the network takes a serial port, uses it, and leaves it.
-    Attach {
-        client: u64,
-        port: usize,
-        output: Sender<Vec<u8>>,
-    },
-    Data {
-        client: u64,
-        data: Vec<u8>,
-    },
-    Detach {
-        client: u64,
-    },
     /// The settings of the program have changed.
     Suppose(Usual),
     End,
@@ -235,16 +222,6 @@ impl Session {
     /// For whoever only looks.
     pub fn watch(&self) -> Arc<Watch> {
         self.shared.clone()
-    }
-
-    pub fn attach(&self, client: u64, port: usize, output: Sender<Vec<u8>>) -> Result<(), String> {
-        self.orders.send(Order::Attach { client, port, output }).map_err(|_| GONE.to_owned())
-    }
-    pub fn data(&self, client: u64, data: Vec<u8>) -> Result<(), String> {
-        self.orders.send(Order::Data { client, data }).map_err(|_| GONE.to_owned())
-    }
-    pub fn detach(&self, client: u64) {
-        let _ = self.orders.send(Order::Detach { client });
     }
 }
 
@@ -460,14 +437,6 @@ impl Runner {
                 }
                 self.finish_waiting();
             }
-            Order::Attach { client, port, output } => self.world.terminals.attach(client, port, output),
-            Order::Data { client, data } => {
-                if let Some(port) = self.world.terminals.port_of(client) {
-                    // a device that is not there hears nothing, as in reality
-                    let _ = self.world.terminals.send(&mut self.world.computer, port, &data);
-                }
-            }
-            Order::Detach { client } => self.world.terminals.detach(client),
             Order::Suppose(usual) => self.world.suppose(usual),
             Order::End => self.ending = true,
         }

@@ -25,7 +25,7 @@ fn given(value: Value) -> Map<String, Value> {
     if let Value::Object(map) = value { map } else { Map::new() }
 }
 fn alone(board: &str) -> Result<f64, String> {
-    let desk = Desk::new(Keep::Here, None);
+    let desk = Desk::new(Keep::Here);
     desk.call("load", given(json!({ "board": board, "temporary": true })))?;
     desk.call("speed", given(json!({ "to": "max" })))?;
     let now = || desk.session().map_or(0, |(_, session)| session.live().now);

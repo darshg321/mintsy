@@ -1,4 +1,4 @@
-//! A real program on this computer that has the board of a session plugged in, while the page, agents and hands go on using it.
+//! A real program on this computer that has the board of a session plugged in, while the app, agents and hands go on using it.
 use crate::world::World;
 use board::Ns;
 use host::fs::File;

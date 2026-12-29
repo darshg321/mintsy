@@ -64,7 +64,7 @@ fn from_an_unknown_part_to_the_right_reading() {
     fs::create_dir_all(&library).unwrap();
     fs::copy(source.join("thermometer.net"), folder.join("thermometer.net")).unwrap();
     let board = folder.join("thermometer.net");
-    let agent = Agent(Desk::new(Keep::Here, None));
+    let agent = Agent(Desk::new(Keep::Here));
 
     let loaded = agent.call("load", json!({ "board": board, "temporary": true }));
     assert_eq!(loaded["library_lacks"]["missing"][0]["parts"], json!(["U3"]), "{loaded}");

@@ -45,14 +45,10 @@ struct Boards {
     gone: Option<String>,
 }
 
-/// Starts a page for a board and returns its address.
-pub type Page = fn(&Arc<Desk>, &str) -> Option<String>;
-
 /// Shared by all clients of a program. It is only locked to find a board, not while a command runs.
 pub struct Desk {
     keep: Keep,
     boards: Mutex<Boards>,
-    page: Option<Page>,
     compiles: AtomicBool,
 }
 
@@ -64,9 +60,9 @@ const PATIENCE: Duration = Duration::from_secs(20);
 const START_LIMIT: Duration = Duration::from_secs(120);
 
 impl Desk {
-    pub fn new(keep: Keep, page: Option<Page>) -> Arc<Self> {
+    pub fn new(keep: Keep) -> Arc<Self> {
         use_folders();
-        Arc::new(Self { keep, boards: Mutex::default(), page, compiles: AtomicBool::new(false) })
+        Arc::new(Self { keep, boards: Mutex::default(), compiles: AtomicBool::new(false) })
     }
     /// Models that a board needs and that have not been compiled are compiled when it is loaded, which can take a minute. Only
     /// for programs that show `progress`; otherwise a finding says which command does it.
@@ -248,7 +244,7 @@ impl Desk {
         for name in running_boards() {
             let is_current = current.as_ref() == Some(&name);
             listed.push(match Remote::about(&name) {
-                Some(about) => json!({ "name": name, "current": is_current, "board": about["board"], "page": about["page"] }),
+                Some(about) => json!({ "name": name, "current": is_current, "board": about["board"] }),
                 None => json!({ "name": name, "current": is_current, "trouble": "its program does not answer" }),
             });
         }
@@ -273,7 +269,6 @@ impl Desk {
         self.choose(&name);
         let mut result = Map::new();
         result.insert("name".into(), json!(name));
-        result.insert("page".into(), Remote::about(&name).unwrap_or_default()["page"].take());
         match target {
             Target::Running(_) => _ = result.insert("attached".into(), json!(true)),
             Target::Project { is_new, .. } => _ = result.insert("is_new_project".into(), json!(is_new)),
@@ -317,9 +312,8 @@ impl Desk {
             boards.current = Some(name.clone());
             name
         };
-        let page = self.page.and_then(|page| page(self, &name));
         // without a socket the board still runs, only nobody else can reach it
-        let served = Served::new(&name, &session, page).ok().map(Arc::new);
+        let served = Served::new(&name, &session).ok().map(Arc::new);
         if let Some(own) = self.boards().own.get_mut(&name) {
             own.served = served;
         }
@@ -522,7 +516,7 @@ mod tests {
             format!("(net (code \"{pin}\") (name \"{name}\") (node (ref \"R1\") (pin \"{pin}\") (pintype \"passive\")))")
         };
         let text = format!("(export (version \"E\") (components {part}) (nets {} {}))", net("A", 1), net("GND", 2));
-        let desk = Desk::new(Keep::Here, None);
+        let desk = Desk::new(Keep::Here);
         let load = |given: Value| desk.call("load", given.as_object().unwrap().clone()).unwrap();
         let mut names = Vec::new();
         for place in ["one", "two"] {
@@ -542,7 +536,7 @@ mod tests {
 
     #[test]
     fn without_a_board_it_says_what_to_do() {
-        let desk = Desk::new(Keep::Here, None);
+        let desk = Desk::new(Keep::Here);
         let measure = || desk.call("measure", json!({ "at": "GND" }).as_object().unwrap().clone()).unwrap_err();
         assert!(measure().contains("`load` one first"), "{}", measure());
         desk.choose("no-such-board-anywhere");

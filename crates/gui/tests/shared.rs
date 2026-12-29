@@ -14,7 +14,7 @@ impl Other {
     fn new() -> Self {
         linked::register();
         control::keep_apart();
-        Self(Desk::new(Keep::Here, None))
+        Self(Desk::new(Keep::Here))
     }
     fn call(&self, command: &str, given: Value) -> Value {
         let given = if let Value::Object(given) = given { given } else { Map::new() };

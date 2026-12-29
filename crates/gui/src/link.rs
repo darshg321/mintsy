@@ -76,7 +76,7 @@ impl Link {
     /// `watched`: files and folders that the window reads again when somebody changes them.
     pub fn new(wake: Wake, watched: Vec<PathBuf>) -> Self {
         control::progress::listen(|text| text.clone_into(&mut lock(&WORK)));
-        let desk = Desk::new(Keep::Here, None);
+        let desk = Desk::new(Keep::Here);
         desk.compile_models(); // the start page shows how far it is
         let (hands, errands) = mpsc::channel::<Errand>();
         let (pictures, jobs) = mpsc::channel::<Job>();
