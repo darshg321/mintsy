@@ -19,8 +19,8 @@
    "why": "While the programs ran no supply of a chip dipped by a thousandth."
   },
   {
-   "what": "The lines from sockets are protected",
-   "why": "Each has an array or diodes against static discharge on its net."
+   "what": "The lines from J1 are protected against static discharge",
+   "why": "Each that leads to a chip has an array or diodes against static discharge on its net."
   },
   {
    "what": "Narrowest plated hole: 0.3 mm",
