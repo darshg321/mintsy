@@ -203,6 +203,8 @@ cited! {
         ohms: Option<[f64; 2]>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         mm: Option<f64>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        smaller: bool,
         /// What the datasheet says about the part without it.
         #[serde(default)]
         without: Without,

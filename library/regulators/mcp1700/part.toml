@@ -30,6 +30,24 @@ amps_max = { value = 0.25, page = 3, source = "DC characteristics, 2.5 V and up,
 quiescent_ua = { value = 1.6, page = 3, source = "DC characteristics, typical", quote = "Input Quiescent Iq — 1.6 4 µA" }
 source_nh = { value = 6000, page = 9, source = "figure 2-19, read from the plot, within a factor of two", quote = "Dynamic Load Step", derived = "0.25 V for 100 mA with 1 uF: (V / I)^2 * C" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+ohms = [0, 2]
+without = "oscillates"
+page = 13
+source = "5.2 output"
+quote = "A minimum output capacitance of 1.0 µF is required for small signal stability"
+derived = "the ESR can be 0 to 2 Ω, same page"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+smaller = true
+page = 11
+source = "4.4 input voltage"
+quote = "1 µF of capacitance will ensure stable operation of the LDO circuit"
+
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*"]
 page = 11

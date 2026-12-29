@@ -57,6 +57,22 @@ vbus_volts = { value = 2.7, page = 13, source = "table 3.7, input high voltage, 
 pull_up_ohms = { value = 180000, page = 13, source = "table 3.7, weak pull-up current, typical", quote = "Weak Pull-Up Current IPU VDD = 3.6 -30 -20 -10 μA", derived = "3.6 V / 20 µA" }
 pin_pf = { value = 7, page = 13, source = "GPIO, typical", quote = "Pin Capacitance CIO — 7 — pF" }
 
+[[capacitor]]
+at = "VREGIN"
+uf = 4.7
+without = "fails"
+page = 5
+source = "figure 2.1"
+quote = "4.7 µF and 0.1 µF bypass capacitors required for each power pin placed as close to the pins as possible"
+
+[[capacitor]]
+at = "VREGOUT"
+uf = 4.7
+without = "fails"
+page = 5
+source = "figure 2.1, VDD"
+quote = "4.7 µF and 0.1 µF bypass capacitors required for each power pin placed as close to the pins as possible"
+
 [[package]]
 footprint = ["*QFN-28*", "*QFN28*"]
 page = 28

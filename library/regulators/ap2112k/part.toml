@@ -33,6 +33,21 @@ discharge_ohms = { value = 60, page = 8, source = "electrical characteristics, R
 quiescent_ua = { value = 55, page = 8, source = "electrical characteristics, 3.3 V version, typical", quote = "Quiescent Current VIN = 4.3V, IOUT = 0mA — 55 80 µA" }
 source_nh = { value = 230, page = 11, source = "load transient, read from the plot", quote = "0mA ... 600mA", derived = "7 mV for 600 mA in about 20 us with 1 uF: V / (dI/dt)" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+without = "oscillates"
+page = 1
+source = "features"
+quote = "Stable with 1.0µF Flexible Cap"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+page = 2
+source = "typical applications circuit"
+quote = "It is recommended to use X7R or X5R dielectric capacitor if 1.0µF ceramic capacitor is selected as input/output capacitors"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
 page = 2

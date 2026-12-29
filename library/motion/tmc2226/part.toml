@@ -43,6 +43,32 @@ version = { value = 0x21, page = 25, source = "table 5.1, IOIN", quote = "VERSIO
 [params]
 ioin = ["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "SPREAD", "DIR"] # table 5.1, by bit
 
+[[capacitor]]
+at = "CPI"
+to = "CPO"
+uf = 0.022
+without = "fails"
+page = 9
+source = "2.2 signal descriptions, CPI"
+quote = "Tie to CPO using 22nF 50V capacitor"
+
+[[capacitor]]
+at = "VCP"
+to = "VS"
+uf = 0.1
+without = "fails"
+page = 9
+source = "2.2 signal descriptions, VCP"
+quote = "Tie to VS using 100nF ca"
+
+[[capacitor]]
+at = "5VOUT"
+uf = 2.2
+without = "fails"
+page = 9
+source = "2.2 signal descriptions, 5VOUT"
+quote = "Attach 2.2µF to 4.7µF ceramic capacitor to GND near to pin"
+
 [[package]]
 footprint = ["*HTSSOP-28*", "*TSSOP-28*"]
 page = 9

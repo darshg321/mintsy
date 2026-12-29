@@ -58,6 +58,22 @@ run_ma = { value = 9.0, page = 601, source = "table 658, BOOTSEL mode, idle: DVD
 sleep_ma = { value = 0.39, page = 601, source = "table 658, DVDD, typical", quote = "Sleep 0.39 4.5 - - - - mA" }
 dormant_ma = { value = 0.18, page = 601, source = "table 658, DVDD, typical", quote = "Dormant 0.18 4.2 - - - - mA" }
 
+[[capacitor]]
+at = "VREG_VIN"
+uf = 1
+without = "fails"
+page = 155
+source = "2.10.1 application circuit"
+quote = "The regulator must have 1 μF capacitors placed close to its input (VREG_VIN) and output (VREG_VOUT) pins"
+
+[[capacitor]]
+at = "VREG_VOUT"
+uf = 1
+without = "fails"
+page = 155
+source = "2.10.1 application circuit"
+quote = "The regulator must have 1 μF capacitors placed close to its input (VREG_VIN) and output (VREG_VOUT) pins"
+
 [[package]]
 footprint = ["*QFN-56*", "*QFN56*"]
 page = 589

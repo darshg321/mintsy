@@ -26,7 +26,8 @@ FB = ["VFB", "VSENSE", "FEEDBACK"]
 EN = ["ENA", "ON", "CE", "SHDN"]
 VIN = ["IN", "PVIN", "AVIN"]
 GND = ["PGND", "AGND", "GNDPAD"]
-NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+BST = ["BOOT", "VBST", "CB", "BS", "CBOOT"]
+NC = ["SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
 vref = { value = 0.768, page = 6, source = "section 5.5, continuous mode, typical", quote = "VFB threshold voltage VO = 1.05 V, continuous mode operation 749 768 787 mV" }
@@ -43,12 +44,37 @@ en_float = { value = false, page = 3, source = "table 4-1", quote = "Active high
 amps_max = { value = 4.2, page = 6, source = "section 5.5, current limit, typical", quote = "Current limit DC current, VOUT = 1.05 V, L1 = 1.5 µH 3.3 4.2 5.1 A" }
 quiescent_ua = { value = 120, page = 6, source = "section 5.5, not switching, typical", quote = "Operating – non-switching TPS563201 120 200 ... µA" }
 
+[[capacitor]]
+at = "coil"
+uf = 20
+without = "fails"
+page = 15
+source = "7.2.2.3 output capacitor selection"
+quote = "Recommended values range from 20 µF to 68 µF"
+
+[[capacitor]]
+at = "VIN"
+uf = 10
+without = "fails"
+page = 15
+source = "7.2.2.4 input capacitor selection"
+quote = ["require an input decoupling capacitor", "TI recommends a ceramic capacitor over 10 µF for the decoupling capacitor"]
+
+[[capacitor]]
+at = "BST"
+to = "SW"
+uf = 0.1
+without = "fails"
+page = 3
+source = "table 4-1, VBST"
+quote = "Connect 0.1 µF capacitor between VBST and SW pins"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*TSOT*"]
 page = 3
 source = "table 4-1; the TPS562201 is the same"
 quote = ["GND 1", "SW 2", "VIN 3", "VFB 4", "EN 5", "VBST 6"]
-pads = { 1 = "GND", 2 = "SW", 3 = "VIN", 4 = "FB", 5 = "EN", 6 = "NC" }
+pads = { 1 = "GND", 2 = "SW", 3 = "VIN", 4 = "FB", 5 = "EN", 6 = "BST" }
 
 [[match]]
 when = [{ id = ["TPS563201*"] }]

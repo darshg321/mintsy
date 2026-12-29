@@ -41,6 +41,14 @@ product = { value = "USB Serial", source = "not in the datasheet: as lsusb shows
 crystal_hz = { value = 12000000, page = 8, source = "table 6.4, FCLK, typical", quote = "Frequency of input clock in XI 11.98 12.00 12.02 MHz" }
 pull_up_ohms = { value = 47000, page = 8, source = "table 6.3, IUP, typical", quote = "Sunk current of input with integrated pull-up resistor 3 70 200 uA", derived = "3.3 V / 70 µA" }
 
+[[capacitor]]
+at = "V3"
+uf = 0.1
+without = "fails"
+page = 4
+source = "5.1, supply"
+quote = "the V3 pin should connect with a 0.1uF decoupling capacitor"
+
 [[package]]
 footprint = ["*SO*-16*", "*SOP16*"]
 page = 3

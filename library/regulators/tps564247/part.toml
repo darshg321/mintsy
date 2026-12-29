@@ -37,6 +37,23 @@ duty_max = { value = 0.95, page = 11, source = "section 7.3.5", quote = "can sup
 amps_max = { value = 6.0, page = 5, source = "section 6.5, valley current, typical", quote = "Overcurrent threshold Valley current setpoint 4.5 6 7.5 A" }
 quiescent_ua = { value = 400, page = 5, source = "section 6.5, FCCM version", quote = "switching, ECO version ... 400 µA" }
 
+[[capacitor]]
+at = "coil"
+uf = 22
+uf_max = 100
+without = "oscillates"
+page = 16
+source = "table 8-3, minimum COUT"
+quote = ["Minimum COUT (μF) Typical COUT (μF)(1) Maximum COUT (μF)", "0.33 0.82 2.2 22 44 100"]
+
+[[capacitor]]
+at = "VIN"
+uf = 10
+without = "fails"
+page = 16
+source = "8.2.2.4 input capacitor selection"
+quote = ["requires an input decoupling capacitor", "TI recommends a ceramic capacitor over 10 µF for the decoupling capacitor"]
+
 [[match]]
 when = [{ id = ["TPS564247*"] }]
 

@@ -36,6 +36,15 @@ recharge_drop = { value = 0.15, page = 4, source = "electrical characteristics, 
 switch_ohms = { value = 0.65, page = 4, source = "electrical characteristics, RON, typical", quote = "650", derived = "650 mΩ" }
 supply_amps = { value = 0.00015, page = 3, source = "electrical characteristics, ICC while charging, typical", quote = "RPROG=10K ● 150 500 μA" }
 
+[[capacitor]]
+at = "VCC"
+uf = 1
+without = "fails"
+page = 6
+source = "VCC, pin 4"
+quote = "1μF 电容器"
+derived = "by at least one capacitor of 1 µF, in Chinese"
+
 [[package]]
 footprint = ["*SOT-23-5*", "*SOT23-5*", "*SOT-25*"]
 page = 6

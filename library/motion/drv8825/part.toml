@@ -48,6 +48,32 @@ shutdown_c = { value = 160, page = 6, source = "protection circuits, typical", q
 pull_down_ohms = { value = 100000, page = 14, source = "indexer", quote = "MODEx have internal pulldown resistors of 100 k" }
 microsteps = { value = [1, 2, 4, 8, 16, 32, 32, 32], page = 13, source = "table 1, by MODE2, MODE1 and MODE0", quote = ["0 0 0 Full step", "0 0 1 1/2 step", "0 1 0 1/4 step", "0 1 1 8 microsteps/step", "1 0 0 16 microsteps/step", "1 0 1 32 microsteps/step"] }
 
+[[capacitor]]
+at = "CP1"
+to = "CP2"
+uf = 0.01
+without = "fails"
+page = 22
+source = "11.1 layout guidelines"
+quote = ["A low-ESR ceramic capacitor must be placed in between the CPL and CPH pins", "0.01-μF"]
+
+[[capacitor]]
+at = "VCP"
+to = "VM"
+uf = 0.1
+without = "fails"
+page = 22
+source = "11.1 layout guidelines"
+quote = ["A low-ESR ceramic capacitor must be placed in between the VMA and VCP pins", "0.1-μF"]
+
+[[capacitor]]
+at = "VREG"
+uf = 0.47
+without = "fails"
+page = 3
+source = "table 5-1, V3P3OUT"
+quote = "Bypass to GND with a 0.47-μF 6.3-V ceramic capacitor"
+
 [[package]]
 footprint = ["*HTSSOP-28*", "*TSSOP-28*"]
 page = 3

@@ -23,6 +23,24 @@ vin_abs = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = 
 amps_max = { value = 0.6, page = 3, source = "output current limit, typical", quote = "Output Current Limit VOUT = 90% VOUT(nom) ICL 300 600 mA" }
 quiescent_ua = { value = 50, page = 1, source = "features, typical", quote = "Very Low Quiescent Current of Typ. 50" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+left_uf = 0.22
+without = "oscillates"
+page = 2
+source = "pin function description, OUT"
+quote = "A small ceramic capacitor with minimum value of 1 mF is needed from this pin to ground to assure stability"
+derived = "the file writes µ as m; page 13: stable with an effective 0.22 µF"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+page = 13
+source = "input capacitor selection"
+quote = "It is recommended to connect at least a 1 mF Ceramic X5R or X7R capacitor as close as possible to the IN pin"
+derived = "the file writes µ as m"
+
 [[package]]
 footprint = ["*XDFN4*", "*UDFN4*"]
 page = 2

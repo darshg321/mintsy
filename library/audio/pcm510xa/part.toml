@@ -30,6 +30,24 @@ pll_min_hz = { value = 1024000, page = 25, source = "table 11, the lowest BCK li
 lock_frames = { value = 16, page = 25, source = "9.3.5.3", quote = "ground level for 16 successive LRCK periods, then the internal PLL starts" }
 supply_amps = { value = 0.030, page = 10, source = "8.5, playing 1 kHz at 48 kHz, typical: AVDD with CPVDD here, DVDD on page 9", quote = "fS = 48 kHz 22 32 IDD AVDD / CPVDD supply current (6)", derived = "22 mA + 8 mA for DVDD at 3.3 V on page 9" }
 
+[[capacitor]]
+at = "CAPP"
+to = "CAPM"
+uf = 2.2
+without = "fails"
+page = 26
+source = "figure 24, typical application"
+quote = "CAPP 2.2mF"
+derived = "the flying capacitor of the charge pump; the file writes µ as m"
+
+[[capacitor]]
+at = "LDOO"
+uf = 0.1
+without = "fails"
+page = 28
+source = "10.2, LDOO"
+quote = "Should be used with a 0.1-µF decoupling cap"
+
 [[package]]
 footprint = ["*TSSOP-20*"]
 page = 5

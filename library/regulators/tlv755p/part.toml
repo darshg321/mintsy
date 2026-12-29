@@ -10,7 +10,7 @@ model = "Ldo"
 title = "SBVS320"
 revision = "D"
 url = "https://www.ti.com/lit/ds/symlink/tlv755p.pdf"
-sha256 = "9e9603a160ab1570d859064f676abad2f168d905bbbb23c4879d1582534651bb"
+sha256 = "4bbed22fab46dec7575f0b771569d1dbebf0987ce14ed1b655b0cdda69a73bdf"
 
 [functions]
 IN = ["VIN", "VI"]
@@ -28,6 +28,23 @@ amps_max = { value = 0.72, page = 5, source = "section 5.5, output current limit
 enable_volts = { value = 1.0, page = 6, source = "section 5.5, VHI", quote = "VHI EN pin high voltage (enabled) 1 V" }
 
 # table 4-1
+[[capacitor]]
+at = "OUT"
+uf = 1
+left_uf = 0.47
+without = "oscillates"
+page = 3
+source = "table 4-1, OUT"
+quote = ["A capacitor with a value of 1µF or larger is required from this pin to ground", "effective capacitance at the pin is greater than 0.47µF"]
+
+[[capacitor]]
+at = "IN"
+uf = 1
+without = "fails"
+page = 3
+source = "table 4-1, IN"
+quote = "A capacitor with a value of 1µF or larger is required from this pin to ground"
+
 [[package]]
 footprint = ["*WSON-6*", "*DRV*"]
 pads = { 1 = "OUT", 2 = "NC", 3 = "GND", 4 = "EN", 5 = "NC", 6 = "IN", 7 = "GND" }

@@ -32,6 +32,21 @@ idle_amps = { value = 0.00006, page = 4, source = "quiescent current in power sa
 volts = 3.3
 steps_down = true
 
+[[capacitor]]
+at = "VOUT"
+uf = 10
+without = "oscillates"
+page = 10
+source = "output capacitor selection"
+quote = "To ensure stability and excellent transient response, it is recommended to use a minimum of 10μF/X7R/1206 capacitors at the output"
+
+[[capacitor]]
+at = "VIN"
+uf = 10
+page = 10
+source = "input capacitor selection"
+quote = "At least a 10μF input capacitor is recommended"
+
 [[package]]
 footprint = ["*WDFN-10*", "*DFN-10*"]
 page = 2

@@ -37,6 +37,24 @@ VSSA = ["VSSA*"]
 "VREF-" = ["VREFN"]
 NRST = ["RST", "RESET"]
 
+[[capacitor]]
+at = "VCAP_1"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 78
+source = "table 18; one of 4.7 µF where there is only one such pin"
+quote = ["Capacitance of external capacitor 2.2 µF", "ESR of external capacitor <2Ω"]
+
+[[capacitor]]
+at = "VCAP_2"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 78
+source = "table 18; one of 4.7 µF where there is only one such pin"
+quote = ["Capacitance of external capacitor 2.2 µF", "ESR of external capacitor <2Ω"]
+
 [[match]]
 when = [{ id = ["*STM32F446RC*", "*STM32F446VC*", "*STM32F446ZC*", "*STM32F446MC*"] }]
 params = { flash_kib = 256 }

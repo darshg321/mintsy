@@ -26,6 +26,14 @@ run_ma = { value = [[4, 3, 5, 2], [8, 5, 10, 6]], page = 384, source = "section 
 down_ua = { value = 1, page = 384, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V,Regulator Disabled 1 5" }
 speed = { value = [[2.7, 8], [4.5, 16]], page = 386, source = "figure 29-1: volts, then the highest clock in MHz", quote = "Maximum speed vs. VCC", derived = "corners of the safe operating area" }
 
+[[capacitor]]
+at = "UCAP"
+uf = 1
+without = "fails"
+page = 259
+source = "21.3.3, design guidelines"
+quote = "Ucap capacitor should be 1µF (±10%) for correct operation"
+
 [[package]]
 footprint = ["*TQFP-44*", "*TQFP44*", "*QFP*44*"]
 [package.pads]

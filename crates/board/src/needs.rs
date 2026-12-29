@@ -18,6 +18,8 @@ const WIRE: f64 = 0.1;
 const ROUNDED: f64 = 0.8;
 /// Less than this part of what is asked for is as good as nothing.
 const NOTHING: f64 = 0.1;
+/// So much of its value a ceramic capacitor may have lost at the voltage it is used at: with less than half too much, nobody can tell.
+const LEFT: f64 = 0.5;
 
 /// What happens without the capacitor, by the words of the data sheet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default, Serialize, Deserialize)]
@@ -54,6 +56,9 @@ pub struct Need {
     /// How near it has to be, in millimetres.
     #[serde(default)]
     pub mm: Option<f64>,
+    /// Smaller ones may do, says the data sheet, or it names this one only as its example.
+    #[serde(default)]
+    pub smaller: bool,
     #[serde(default)]
     pub without: Without,
 }
@@ -99,13 +104,13 @@ pub struct Asked {
 
 impl Asked {
     pub fn microfarads(&self) -> f64 {
-        self.there.iter().map(|(_, farads)| farads * 1e6).sum()
+        self.there.iter().fold(0.0, |sum, (_, farads)| sum + farads * 1e6)
     }
 
     /// By the values in the schematic. `there` may be cut down to those that count.
     pub fn has(&self) -> Has {
         let own = self.microfarads();
-        if self.need.uf_max.is_some_and(|most| own * ROUNDED > most) {
+        if self.need.uf_max.is_some_and(|most| own * LEFT > most) {
             Has::TooMuch
         } else if own >= self.need.uf * ROUNDED {
             Has::Enough
@@ -146,6 +151,19 @@ fn is_ground(net: &str) -> bool {
     let name = net.rsplit('/').next().unwrap_or(net).to_uppercase();
     name.split(|c: char| !c.is_ascii_alphanumeric())
         .any(|word| word.starts_with("GND") || word.ends_with("GND") || matches!(word, "VSS" | "VSSA" | "0V" | "EARTH"))
+}
+
+/// Nets that at least two parts have at their ground pins, whatever their names are. The lower end of an adjustable regulator is one of
+/// a single part.
+fn grounds(spec: &BoardSpec) -> BTreeSet<&str> {
+    let mut users: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+    for part in &spec.parts {
+        let pins = part.pins.iter().filter(|pin| pin.name.ends_with("GND") || pin.name.starts_with("VSS"));
+        for net in pins.filter_map(|pin| pin.net.as_deref()) {
+            users.entry(net).or_default().insert(&part.reference);
+        }
+    }
+    users.into_iter().filter(|(_, parts)| parts.len() > 1).map(|(net, _)| net).collect()
 }
 
 /// Nets that are one piece of wire, by the name of one of them.
@@ -191,8 +209,8 @@ pub fn asked(spec: &BoardSpec) -> Vec<Asked> {
         pins.map(|pin| (pin.number.clone(), pin.net.clone())).collect()
     };
     let own = |part: &&PartSpec| !part.external && !part.reference.contains('/');
-    // capacitors by their two ends; a net that many pins call their ground is one, whatever its name
-    let ground = |net: &str| is_ground(net) || is_ground(wires.name(net));
+    let called = grounds(spec);
+    let ground = |net: &str| is_ground(net) || is_ground(wires.name(net)) || called.contains(net);
     let mut list = Vec::new();
     for part in spec.parts.iter().filter(own) {
         for need in Need::of(part) {
@@ -271,12 +289,20 @@ impl Core {
     pub(crate) fn look_at_needs(&mut self) {
         for asked in std::mem::take(&mut self.asked) {
             let (severity, says) = match (asked.has(), asked.need.without) {
+                (Has::Less, _) if asked.need.smaller => continue,
                 (Has::Nothing, Without::Worse) => (Severity::Warning, "has no capacitor"),
                 (Has::Nothing, _) => (Severity::Error, "has no capacitor"),
                 (Has::Less, Without::Oscillates | Without::Fails) => (Severity::Warning, "has less capacitance"),
                 (Has::TooMuch, _) => (Severity::Warning, "has more capacitance"),
                 (Has::Less | Has::Enough | Has::Unclear, _) => continue,
             };
+            // a processor that does not start without it says so itself
+            let is_told = |own: &crate::Finding| {
+                own.kind == Kind::Power && own.parts == [asked.part.as_str()] && own.message.contains(&asked.need.at)
+            };
+            if self.findings.iter().any(is_told) {
+                continue;
+            }
             let pin = format!("{} pin {}", asked.part, asked.pads.join(", "));
             let place = if asked.net.is_empty() { &pin } else { &asked.net };
             self.report(severity, Kind::Power, &[&asked.part, place], || {
@@ -341,6 +367,11 @@ mod tests {
         assert_eq!(has(vec![capacitor("C1", 0.1, "+3V3", "GND")]), Has::Nothing);
         // at the input, or to a signal, it is none
         assert_eq!(has(vec![capacitor("C1", 10.0, "+5V", "GND"), capacitor("C2", 10.0, "+3V3", "RESET")]), Has::Nothing);
+        // a ground by another name
+        let common = || part("U2", "Logic", json!({}), &[("GND", "COM"), ("VCC", "+5V")]);
+        let own = |need: PartSpec| PartSpec { pins: [&need.pins[..2], &common().pins[..1]].concat(), ..need };
+        let list = asked(&board(vec![own(ldo(1.0)), common(), capacitor("C1", 1.0, "COM", "+3V3")]));
+        assert_eq!(list[0].has(), Has::Enough);
         // a value that nobody can read
         assert_eq!(has(vec![part("C1", "Capacitor", json!({}), &[("1", "+3V3"), ("2", "GND")])]), Has::Unclear);
         // behind a piece of wire it counts, behind a bead not

@@ -25,6 +25,23 @@ vin_max = { value = 18.0, page = 3, source = "absolute maximum ratings", quote =
 vin_abs = { value = 18.0, page = 3, source = "absolute maximum ratings", quote = "VIN DC Supply Voltage -0.3 to +18 V" }
 amps_max = { value = 1.1, page = 4, source = "electrical characteristics, current limit, lowest", quote = "Current Limit (VIN-VOUT) = 5V 1. 1", derived = "1.1 A, printed with a blank in it" }
 
+[[capacitor]]
+at = "OUT"
+uf = 4.7
+without = "oscillates"
+page = 2
+source = "pin description, VOUT"
+quote = "A minimum of 4.7µF capacitor (0.15Ω ≤ ESR ≤ 0.5Ω) must be connected from this pin to ground to insure stability"
+derived = "the ESR is that of a tantalum; page 6 allows ceramic ones too"
+
+[[capacitor]]
+at = "IN"
+uf = 4.7
+without = "oscillates"
+page = 2
+source = "pin description, VIN"
+quote = "A minimum of 4.7µF capacitor (0.15Ω ≤ ESR ≤0.5Ω) must be connected from this pin to ground to insure stability"
+
 [[package]]
 footprint = ["*SOT-223*", "*SOT223*", "*SOT-89*", "*TO-252*"]
 pads = { 1 = "GND", 2 = "OUT", 3 = "IN", 4 = "OUT" }

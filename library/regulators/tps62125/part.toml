@@ -37,6 +37,23 @@ en_float = { value = false, page = 3, source = "pin functions", quote = "This pi
 amps_max = { value = 0.75, page = 5, source = "section 6.5, high-side current limit, typical", quote = "Switch current limit high-side ILIMF VIN = 12 V 600 750 900 mA" }
 quiescent_ua = { value = 13, page = 5, source = "section 6.5, asleep, typical", quote = "IOUT = 0 mA, device not switching, EN = VIN, 13 23 µA" }
 
+[[capacitor]]
+at = "coil"
+uf = 10
+without = "fails"
+page = 16
+source = "table 2, recommended LC output filter combinations"
+quote = ["OUTPUT CAPACITOR VALUE", "10 µF 2 x 10 µF 22 µF 47 µF"]
+
+[[capacitor]]
+at = "VIN"
+uf = 10
+smaller = true
+without = "fails"
+page = 17
+source = "8.2.2.7 input capacitor selection"
+quote = ["a low ESR input capacitor is required", "For most applications, a 10-µF ceramic capacitor is recommended"]
+
 [[package]]
 footprint = ["*WSON-8*", "*DSG*"]
 page = 3
