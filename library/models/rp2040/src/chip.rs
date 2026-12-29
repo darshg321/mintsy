@@ -20,6 +20,7 @@ const LONE_TURN: Cycles = 20_000;
 /// Supplies (table 650): IOVDD works from 1.62 V on, nothing survives more than 3.63 V.
 const IO_MIN: f64 = 1.62;
 const IO_MAX: f64 = 3.63;
+const ROM_END: u32 = 0x4000;
 /// The brown-out detector resets the chip when DVDD falls below 0.86 V (2.12.3), and it starts above 0.957 V (2.12.2).
 const CORE_START: f64 = 0.957;
 const CORE_STOP: f64 = 0.86;
@@ -74,6 +75,10 @@ pub struct Rp2040 {
     firmware: Option<String>,
     lockup: Option<String>,
     resets: u32,
+    /// The boot ROM waits at USB for a program, as it does with BOOTSEL held down. How many resets there had been when it began to.
+    loader: Option<u32>,
+    /// The pull-up of USB, at the last look.
+    on_usb: bool,
     restarts: [Option<Ns>; RESTARTS],
     /// Supply current in milliamperes, from the library entry: running at `RUN_MHZ`, with the clocks off, and dormant.
     current: [f64; 3],
@@ -160,6 +165,8 @@ impl Rp2040 {
             firmware,
             lockup: None,
             resets: 0,
+            loader: None,
+            on_usb: false,
             restarts: [None; RESTARTS],
             current: ["run_ma", "sleep_ma", "dormant_ma"].map(|key| spec.param_f64(key, 0.0)),
             amps: 0.0,
@@ -469,6 +476,22 @@ impl Rp2040 {
         self.draw();
     }
 
+    /// Only the boot ROM shows a USB device while the program counter is inside it. It ends with a reset, by the watchdog or by hand.
+    fn look_for_loader(&mut self, board: &mut Fabric) {
+        if let Some(resets) = self.loader {
+            if self.resets != resets || !matches!(self.held, Held::Running) {
+                self.loader = None;
+                board.loads(self.soc.part, false);
+            }
+        } else if self.soc.usb.is_up() != self.on_usb {
+            self.on_usb = !self.on_usb;
+            if self.on_usb && self.cpu(0).is_some_and(|cpu| cpu.pc() < ROM_END) {
+                self.loader = Some(self.resets);
+                board.loads(self.soc.part, true);
+            }
+        }
+    }
+
     /// Out of a reset by RUN or by the supply.
     fn start(&mut self, run_pin: bool) {
         self.soc.watchdog = crate::timer::Watchdog::new();
@@ -500,7 +523,9 @@ impl Rp2040 {
 
 impl Processor for Rp2040 {
     fn run_until(&mut self, board: &mut Box<Fabric>, until: Ns) -> Result<(), String> {
-        self.with(board, |chip| chip.go(until))
+        let result = self.with(board, |chip| chip.go(until));
+        self.look_for_loader(board);
+        result
     }
 
     fn status(&self) -> Value {
@@ -511,6 +536,7 @@ impl Processor for Rp2040 {
             Held::Starting(_) => "starting",
             Held::Running if self.dormant => "dormant",
             Held::Running if self.soc.clocks.complaint.is_some() => "no clock",
+            Held::Running if self.loader.is_some() => "waiting for a program over USB",
             Held::Running => "running",
         };
         let cores = self.cores.iter().flatten().map(|core| {
@@ -530,7 +556,7 @@ impl Processor for Rp2040 {
             "instructions": self.cores.iter().flatten().map(|core| core.cpu.instructions()).sum::<u64>(),
             "resets": self.resets,
             "usb": self.soc.usb.status(),
-            "in_rom": self.cpu(0).is_some_and(|cpu| cpu.pc() < 0x4000),
+            "in_rom": self.cpu(0).is_some_and(|cpu| cpu.pc() < ROM_END),
             "flash_window": format!("{:#010x}", xip::BASE),
             "pins": self.soc.gpio.describe(),
         })

@@ -289,6 +289,14 @@ pub struct Problem {
     pub cause: Option<usize>,
     /// Somebody has looked at it and does not want it counted for this board. It is still shown, as ignored.
     pub ignored: bool,
+    /// It was so until this time, in seconds: something was changed, and it has not come back since.
+    pub until: Option<f64>,
+}
+impl Problem {
+    /// More than a note, and it is so now.
+    pub fn is_open(&self) -> bool {
+        self.weight > Weight::Note && self.until.is_none()
+    }
 }
 /// A voltage over time.
 #[derive(Debug, Clone, PartialEq)]
@@ -364,12 +372,12 @@ impl Now {
     }
     /// Findings that count: no small notes, and nothing that follows from another one.
     pub fn serious(&self) -> impl Iterator<Item = &Problem> {
-        self.problems.iter().filter(|problem| problem.weight > Weight::Note && problem.cause.is_none() && !problem.ignored)
+        self.problems.iter().filter(|problem| problem.is_open() && problem.cause.is_none() && !problem.ignored)
     }
     /// Those about a part or a net.
     pub fn problems_at<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Problem> {
         let names = move |problem: &&Problem| problem.parts.iter().chain(&problem.nets).any(|other| other == name);
-        self.problems.iter().filter(|problem| problem.weight > Weight::Note && !problem.ignored).filter(names)
+        self.problems.iter().filter(|problem| problem.is_open() && !problem.ignored).filter(names)
     }
 
     /// Whether a window that shows the part `open` looks the same with both. Counters that nobody sees do not count.
@@ -502,6 +510,7 @@ fn problem(finding: &Value) -> Problem {
         courses: evidence.clone().filter_map(|e| course(&e["curve"])).collect(),
         evidence: evidence.map(|e| (text(&e["what"]), text(&e["shows"]))).collect(),
         ignored: false,
+        until: finding["over_ns"].as_f64().map(|ns| ns / 1e9),
         cause: finding["cause"].as_u64().and_then(|cause| usize::try_from(cause).ok()),
     }
 }

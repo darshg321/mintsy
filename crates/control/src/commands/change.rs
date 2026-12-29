@@ -1,5 +1,5 @@
 //! What is different on the board after a hand was at it.
-use super::look::{lamps, listed, processors, rails, volts, without_supply};
+use super::look::{lamps, listed, over, processors, rails, volts, without_supply};
 use crate::world::World;
 use board::Finding;
 use serde_json::{Map, Value, json};
@@ -94,11 +94,15 @@ impl Moment {
         add("usb_devices_gone", self.devices.difference(&now.devices).cloned().collect());
         add("usb_devices_new", now.devices.difference(&self.devices).cloned().collect());
         let is_new = |f: &&Finding| {
-            !self.findings.iter().any(|old| (old.kind, &old.message, &old.parts) == (f.kind, &f.message, &f.parts))
+            let same = |old: &Finding| {
+                (old.kind, &old.message, &old.parts, old.is_open()) == (f.kind, &f.message, &f.parts, f.is_open())
+            };
+            !self.findings.iter().any(same)
         };
         // their causes were places in the whole list
         let new: Vec<Finding> = now.findings.iter().filter(is_new).map(|f| Finding { cause: None, ..f.clone() }).collect();
         add("new_findings", listed(&new, false).into());
+        add("over", over(&new, false).into());
         let ports = world.ports();
         let said = ports.iter().enumerate().filter_map(|(at, port)| {
             let text = String::from_utf8_lossy(port.after(self.received.get(at).copied().unwrap_or(0))).into_owned();

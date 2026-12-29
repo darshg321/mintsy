@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::glance::{plain, volts};
 use crate::keys::{Action, DEEDS};
 use crate::link::Asked;
-use crate::live::{Board, Now, Weight};
+use crate::live::{Board, Now};
 use crate::stage::Thing;
 use crate::theme;
 use crate::widgets::{caption, cover, cut_label, dim, mono, row};
@@ -258,7 +258,7 @@ fn things(board: &Board, now: &Now) -> Vec<Hit> {
         .iter()
         .enumerate()
         .map(|(index, net)| hit(plain(net), volts(now.volts(index)), "net", Thing::Net(net.clone())));
-    let problems = now.problems.iter().filter(|problem| problem.weight > Weight::Note).filter_map(|problem| {
+    let problems = now.problems.iter().filter(|problem| problem.is_open()).filter_map(|problem| {
         let thing =
             problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net))?;
         Some(hit(&problem.message, String::new(), "problem", thing))

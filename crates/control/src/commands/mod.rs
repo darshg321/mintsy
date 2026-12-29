@@ -23,7 +23,7 @@ mod serial;
 mod sheets;
 mod time;
 
-pub use look::{is_good, listed, plan};
+pub use look::{is_good, listed, over, plan};
 pub(crate) use parts::compile;
 pub use record::png;
 
@@ -296,7 +296,8 @@ static COMMANDS: &[Command] = &[
         may("mhz", Kind::Number, "its frequency, 900 otherwise"),
     ], Does::Board(copper::field)),
     command("compare", "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds", &[
-        may("ms", Kind::Number, "how long, 500 otherwise"),
+        may("ms", Kind::Number, "how long in board time; otherwise until the problems of this board have come again, 15 minutes at most"),
+        may("do", Kind::One(&["start", "progress", "stop"]), "\"progress\" says how far it is, \"stop\" ends it with what is known by then"),
     ], Does::Board(copper::compare)),
     command("edge", "How an edge on a net arrives at each pin and at the wires beside it", &[
         need("net", Kind::Text, "a net like /SCK, or a pin like U2.6"),

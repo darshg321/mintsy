@@ -445,6 +445,8 @@ impl Avr8 {
         self.held = Held::Starting(self.now() + clocking.delay + cycles);
     }
     fn begin(&mut self) {
+        let part = self.soc.part;
+        self.soc.fabric.loads(part, false);
         if self.firmware.is_none() && self.flash.words().iter().all(|word| *word == 0xFFFF) {
             self.hold(Held::Empty, Severity::Warning, Kind::Program, "it has no program, so it does nothing");
             return;

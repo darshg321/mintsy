@@ -8,7 +8,9 @@
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod args;
 pub mod commands;
+mod compared;
 pub mod config;
+mod contents;
 mod desk;
 pub mod file;
 #[cfg(target_os = "linux")]
