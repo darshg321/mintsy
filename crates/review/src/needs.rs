@@ -13,6 +13,9 @@ const FAR_MM: f64 = 25.0;
 /// So much of its value left is what the example of a data sheet has too.
 const USUAL_LEFT: f64 = 0.35;
 
+/// More than the series resistance of any ceramic capacitor of a microfarad and more, in ohms.
+const CERAMIC_OHMS: f64 = 0.05;
+
 /// What is wrong with one of them, the worst first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum Lack {
@@ -21,6 +24,8 @@ enum Lack {
     TooSmall,
     LosesTooMuch,
     TooLarge,
+    /// The data sheet counts on a resistance that ceramic capacitors do not have.
+    NoResistance,
 }
 
 struct Point {
@@ -177,6 +182,7 @@ struct Real {
     low: f64,
     high: f64,
     mm: f64,
+    is_ceramic: bool,
 }
 
 fn reals(numbers: &Numbers, part: usize, asked: &Asked) -> Vec<Real> {
@@ -189,7 +195,7 @@ fn reals(numbers: &Numbers, part: usize, asked: &Asked) -> Vec<Real> {
         let nominal = farads * 1e6;
         let Some(index) = layout.parts.iter().position(|part| part.reference == *name) else {
             // the board file does not have it: the comparison of both says so
-            return Real { nominal, low: nominal, high: nominal, mm: 0.0 };
+            return Real { nominal, low: nominal, high: nominal, mm: 0.0, is_ceramic: false };
         };
         let near = |pad: &usize| {
             let straight = |own: &usize| layout.pads[*own].at.distance(layout.pads[*pad].at);
@@ -205,7 +211,7 @@ fn reals(numbers: &Numbers, part: usize, asked: &Asked) -> Vec<Real> {
         let case = crate::making::chip(&layout.parts[index]).and_then(|size| Case::imperial(crate::making::CHIPS[size]));
         let left = case.filter(|_| *farads > 2e-9).map(|case| under_voltage(*farads, volts, Dielectric::Ferroelectric, case));
         let (low, high) = left.map_or((nominal, nominal), |left| (left.low * 1e6, left.high * 1e6));
-        Real { nominal, low, high, mm: if mm.is_finite() { mm } else { 0.0 } }
+        Real { nominal, low, high, mm: if mm.is_finite() { mm } else { 0.0 }, is_ceramic: case.is_some() }
     };
     asked.there.iter().map(real).collect()
 }
@@ -242,7 +248,8 @@ fn judge(numbers: &Numbers, part: usize, asked: &Asked) -> Option<Point> {
             // where most of what there is stands
             let most = all.iter().filter(|own| own.mm > reach).max_by(|a, b| a.nominal.total_cmp(&b.nominal));
             let (size, away) = most.map_or((0.0, 0.0), |own| (own.nominal, own.mm));
-            let limit = need.mm.map_or_else(|| "near the pin".to_owned(), |mm| format!("within {mm} mm"));
+            let limit =
+                if need.close.is_some() { "close to the pin".to_owned() } else { format!("looked for within {reach:.0} mm") };
             let says = format!(
                 "{name} at {at}: {wants}, {limit}; {} there, and the {} are {away:.0} mm of copper away",
                 readable(nominal),
@@ -263,6 +270,13 @@ fn judge(numbers: &Numbers, part: usize, asked: &Asked) -> Option<Point> {
             point(soft, Lack::TooLarge, nominal, most, says)
         }
         _ => {
+            let least = need.ohms.map_or(0.0, |[least, _]| least);
+            if least > CERAMIC_OHMS && !near.is_empty() && near.iter().all(|own| own.is_ceramic) {
+                let says = format!(
+                    "{name} at {at}: at least {least} Ω in series with its capacitor; ceramic ones have some thousandths"
+                );
+                return point(Verdict::Minor, Lack::NoResistance, nominal, need.uf, says);
+            }
             let left = need.left_uf.filter(|left| high < *left);
             let much = (left.is_none() && need.uf > 0.0 && high < need.uf * USUAL_LEFT).then_some(need.uf);
             let wants = left.or(much)?;
@@ -288,6 +302,7 @@ fn remark(verdict: Verdict, points: &[&Point]) -> Option<Remark> {
         Lack::TooSmall => "Capacitors are smaller than data sheets ask for",
         Lack::LosesTooMuch => "Capacitors that data sheets ask for lose too much at their voltage",
         Lack::TooLarge => "Capacitors are larger than data sheets allow",
+        Lack::NoResistance => "Ceramic capacitors where data sheets count on some resistance",
     };
     let list = few(points.iter().map(|point| point.says.clone()).collect());
     let why = match verdict {
@@ -297,7 +312,13 @@ fn remark(verdict: Verdict, points: &[&Point]) -> Option<Remark> {
         ),
     };
     let how = "Place what the data sheet asks for beside the pin, with short, wide copper to it and to the ground.";
-    let how = if first.lack == Lack::TooLarge { "Take less, or a part that allows it." } else { how };
+    let how = match first.lack {
+        Lack::TooLarge => "Take less, or a part that allows it.",
+        Lack::NoResistance => {
+            "Take a tantalum capacitor or a small resistor in series there, or a regulator made for ceramic ones."
+        }
+        _ => how,
+    };
     Some(
         Remark::new("needed-capacitors", Area::Supplies, verdict, format!("{title}: {}", points.len()), why)
             .found("there", first.has, "µF")

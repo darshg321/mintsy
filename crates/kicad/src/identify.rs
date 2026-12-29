@@ -104,6 +104,10 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
             Ok(identified) if near_miss.is_some() && identified.coverage.status == Status::Unmodelled => break,
             Ok(mut identified) => {
                 identified.coverage.entry.clone_from(entry);
+                // what another part needs to work says nothing about this one
+                if let (Some(part), true) = (&mut identified.part, stand_in.is_some()) {
+                    part.params.remove(board::needs::PARAM);
+                }
                 // a model may want to know more than its entry says, like the version in the last letters
                 if let (Some(part), Some((_, text))) = (&mut identified.part, texts.get(*at))
                     && *text != component.value
