@@ -348,6 +348,16 @@ impl Tft {
         // the light follows the current; the eye and the picture format do not (gamma 2.2)
         let brightness = (light.powf(1.0 / 2.2) * 256.0) as u32;
         let flips = settings.inverse != self.normally_dark;
+        // what a colour in the memory looks like
+        let shade: [u8; 256] = std::array::from_fn(|colour| {
+            let colour = match settings.eight_colours {
+                true if colour & 0x80 != 0 => 0xFF, // 9.1.31
+                true => 0,
+                false => colour as u8,
+            };
+            let colour = if flips { !colour } else { colour };
+            if shows { ((u32::from(colour) * brightness) >> 8) as u8 } else { 0 }
+        });
         let swaps = (settings.access & BLUE_FIRST != 0) != self.blue_first;
         let (exchanged, columns_back, rows_back) = self.turned();
         let [wide, high] = if exchanged { [self.glass[1], self.glass[0]] } else { self.glass };
@@ -358,17 +368,9 @@ impl Tft {
                 let column = if columns_back { self.glass[0] - 1 - column } else { column };
                 let row = if rows_back { self.glass[1] - 1 - row } else { row };
                 let row = self.shown_row(row + self.offset[1]);
-                let mut pixel = self.pixels[row * self.memory[0] + column + self.offset[0]];
-                if self.settings.eight_colours {
-                    pixel = pixel.map(|colour| if colour & 0x80 != 0 { 0xFF } else { 0 }); // 9.1.31
-                }
-                if flips {
-                    pixel = pixel.map(|colour| !colour);
-                }
-                if swaps {
-                    pixel.reverse();
-                }
-                let pixel = if shows { pixel.map(|colour| ((u32::from(colour) * brightness) >> 8) as u8) } else { [0; 3] };
+                let [first, second, third] = self.pixels[row * self.memory[0] + column + self.offset[0]];
+                let [red, blue] = if swaps { [third, first] } else { [first, third] };
+                let pixel = [red, second, blue].map(|colour| shade[usize::from(colour)]);
                 rgb[(y * wide + x) * 3..][..3].copy_from_slice(&pixel);
             }
         }

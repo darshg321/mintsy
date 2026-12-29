@@ -89,22 +89,50 @@ impl Family {
 
 // ---- cells, compiled --------------------------------------------------------------------------------------------
 
+/// The rows of a function table, and which of them applies.
+#[derive(Debug)]
+struct Table {
+    rows: Vec<Row>,
+    inputs: usize,
+    /// Number of the row by the levels now and before, side by side. Empty for a cell with many inputs, where the rows are searched.
+    by_levels: Vec<u8>,
+}
+
+impl Table {
+    /// Up to so many inputs the list is worth its place.
+    const FEW: usize = 5;
+    const NONE: usize = u8::MAX as usize;
+
+    fn new(rows: Vec<Row>, inputs: usize) -> Self {
+        let levels = if inputs <= Self::FEW && rows.len() < Self::NONE { 1 << (2 * inputs) } else { 0 };
+        let row = |levels: u32| {
+            let (now, before) = (levels >> inputs, levels & ((1 << inputs) - 1));
+            rows.iter().position(|row| row.fits(now, before)).unwrap_or(Self::NONE) as u8
+        };
+        let by_levels = (0..levels).map(row).collect();
+        Self { rows, inputs, by_levels }
+    }
+    fn row(&self, now: u32, before: u32) -> Option<&Row> {
+        if self.by_levels.is_empty() {
+            return self.rows.iter().find(|row| row.fits(now, before));
+        }
+        self.rows.get(usize::from(self.by_levels[(now << self.inputs | before) as usize]))
+    }
+}
+
 #[derive(Debug)]
 struct Cell {
     inputs: Vec<usize>,
     outputs: Vec<usize>,
-    rows: Rc<Vec<Row>>,
+    table: Rc<Table>,
     /// Inputs that act on an edge in some row.
     clocks: u32,
 }
 
 impl Cell {
-    fn row(&self, now: u32, before: u32) -> Option<&Row> {
-        self.rows.iter().find(|row| row.fits(now, before))
-    }
     /// What an output does while the inputs rest: low, high, open, or `Keep` when it depends on the past.
     fn at_rest(&self, inputs: u32, output: usize) -> Out {
-        let Some(row) = self.row(inputs, inputs) else { return Out::Keep };
+        let Some(row) = self.table.row(inputs, inputs) else { return Out::Keep };
         let level = |high| if high { Out::High } else { Out::Low };
         match row.outputs[output] {
             Out::Copy => level(inputs & row.data != 0),
@@ -241,8 +269,8 @@ impl Logic {
         for text in &std::mem::take(&mut self.text) {
             let rows: Result<Vec<Row>, String> =
                 text.rows.iter().map(|row| Row::parse(row, text.inputs.len(), text.outputs.len())).collect();
-            let rows = Rc::new(rows?);
-            let clocks = rows.iter().fold(0, |all, row| all | row.rising | row.falling);
+            let table = Rc::new(Table::new(rows?, text.inputs.len()));
+            let clocks = table.rows.iter().fold(0, |all, row| all | row.rising | row.falling);
             let letters = |letters: &str| if letters.is_empty() { vec![None] } else { letters.chars().map(Some).collect() };
             let mut before = '0';
             for unit in letters(&text.units) {
@@ -263,7 +291,7 @@ impl Logic {
                     for node in &outputs {
                         self.nodes[*node].is_output = true;
                     }
-                    self.cells.push(Cell { inputs, outputs, rows: rows.clone(), clocks });
+                    self.cells.push(Cell { inputs, outputs, table: table.clone(), clocks });
                 }
                 before = unit.unwrap_or(before);
             }
@@ -333,7 +361,7 @@ impl Logic {
                 if now == before && !self.fresh {
                     continue;
                 }
-                let Some(row) = cell.row(now, before) else { continue };
+                let Some(row) = cell.table.row(now, before) else { continue };
                 for (out, node) in row.outputs.iter().zip(&cell.outputs) {
                     let level = Self::level(*out, self.driven[*node], now & row.data != 0);
                     self.next.push((*node, level));
@@ -377,7 +405,7 @@ impl Logic {
                 let cell = &self.cells[look.trailing_zeros() as usize];
                 look &= look - 1;
                 let (now, before) = (Self::bits(&self.now, &cell.inputs), Self::bits(&self.before, &cell.inputs));
-                let Some(row) = cell.row(now, before) else { continue };
+                let Some(row) = cell.table.row(now, before) else { continue };
                 for (out, node) in row.outputs.iter().zip(&cell.outputs) {
                     let level = Self::level(*out, self.driven[*node], now & row.data != 0);
                     if level != self.driven[*node] {
@@ -438,7 +466,7 @@ impl Logic {
     fn goes_high(&self, node: usize) -> bool {
         self.cells.iter().any(|cell| {
             let outputs = cell.outputs.iter().enumerate().filter(|(_, output)| **output == node);
-            outputs.into_iter().any(|(at, _)| cell.rows.iter().any(|row| !matches!(row.outputs[at], Out::Low | Out::Open)))
+            outputs.into_iter().any(|(at, _)| cell.table.rows.iter().any(|row| !matches!(row.outputs[at], Out::Low | Out::Open)))
         })
     }
 
