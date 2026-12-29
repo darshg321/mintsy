@@ -442,9 +442,12 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         supplies::look(board, out);
         radio::look(board, out);
     };
+    // the longest piece of all, and others wait for it: begun before anything else
+    let ground = |numbers: &numbers::Numbers, _: &mut Vec<Remark>| _ = numbers.supplies();
     // Most of these solve the copper for their question, which takes a while on large boards, so they do it at the same time. Within a group one
     // may ask what those before it have said.
-    let groups: [&[Rules]; 9] = [
+    let groups: [&[Rules]; 10] = [
+        &[(&[Area::Supplies], &ground)],
         &[(&[Area::Making, Area::Assembly], &made)],
         &[(&Area::ALL, &drawn)],
         &[(&[Area::Heat], &heat::look)],
