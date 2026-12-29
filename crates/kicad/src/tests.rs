@@ -3,6 +3,8 @@ use crate::harness::Plug;
 use crate::netlist::{Component, Pin};
 use board::PinSpec;
 
+mod polarity;
+
 type Pads<'a> = &'a [(&'a str, &'a str, &'a str)];
 
 /// Pads are (number, symbol pin name, net); "-" is unconnected.

@@ -229,6 +229,10 @@ impl Cpu {
                 Code::Sbis => skip_if!(load!(op.k as u16, time - 1) & d != 0),
                 Code::Sbrc => skip_if!(reg!(d) & r == 0),
                 Code::Sbrs => skip_if!(reg!(d) & r != 0),
+                Code::Erased => {
+                    self.nothing |= pc == 1;
+                    skip_if!(reg!(31u8) & 0x80 != 0);
+                }
                 Code::Cpse => skip_if!(reg!(d) == reg!(r)),
                 Code::Bst => sreg = sreg & !T | u8::from(reg!(d) & r != 0) * T,
                 Code::Bld => reg!(d) = reg!(d) & !r | u8::from(sreg & T != 0) * r,

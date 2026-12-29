@@ -5,6 +5,8 @@ use board::{BoardSpec, Finding, Kind, PartSpec, PinSpec, Severity};
 use library::models::{self, Model};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod backwards;
+
 /// `kinds`: electrical type of pads from the schematic symbols, by (reference, pad number). `left_open`: nets that end at a part which is
 /// left out on purpose, "do not populate".
 pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>, left_open: &BTreeSet<String>) -> Vec<Finding> {
@@ -14,6 +16,7 @@ pub fn run(spec: &BoardSpec, kinds: &BTreeMap<(String, String), String>, left_op
     board.outputs(&mut findings);
     board.capacitors(&mut findings);
     board.lonely_nets(left_open, &mut findings);
+    board.lights(&mut findings);
     findings
 }
 

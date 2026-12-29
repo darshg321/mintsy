@@ -56,7 +56,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if board != "-" && !is("ask") {
         let app = harness.state_mut().as_mut().ok_or("no app")?;
         let physics = if is("ideal") { "ideal" } else { "real" };
-        app.start.load(&app.link, board, serde_json::json!({ "temporary": true, "physics": physics }));
+        app.start.load(&app.link, board, serde_json::json!({ "temporary": true, "physics": physics }), None);
         while harness.state().as_ref().is_some_and(|app| app.board.is_none()) && begin.elapsed() < Duration::from_secs(400) {
             pass(&mut harness, 0.02);
         }

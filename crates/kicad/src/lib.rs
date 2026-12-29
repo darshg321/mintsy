@@ -1,6 +1,7 @@
 //! `KiCad` project in, `BoardSpec` out: netlist import, part identification, copper check, harness and faults.
 //! See DESIGN.md.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod arrow;
 mod bridges;
 mod checks;
 mod copper;
@@ -182,6 +183,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
 
     let (copper, routed) = if let Some((pcb, islands)) = &mut board {
         bridges::settle(&library, &mut netlist, pcb, islands);
+        pcb.mark(&mut netlist);
         let report = copper::compare(&netlist, pcb, islands);
         let routed = (source == Source::Copper).then(|| copper::as_routed(&netlist, pcb, islands));
         (report, routed)

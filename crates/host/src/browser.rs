@@ -64,6 +64,8 @@ pub fn home_dir() -> Option<PathBuf> {
 pub fn temp_dir() -> PathBuf {
     PathBuf::from("/tmp")
 }
+/// There is nothing to tidy up.
+pub fn sweep_temp() {}
 pub fn process_id() -> u32 {
     1
 }

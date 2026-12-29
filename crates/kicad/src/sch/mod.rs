@@ -144,6 +144,7 @@ impl Parts {
             description: if own_description.is_empty() { of_library.unwrap_or_default() } else { own_description },
             fields,
             fitted: !design.attributes(sheet, symbol).dnp,
+            arrow: library.and_then(|library| library.arrow.clone()),
             ..Component::default()
         });
     }

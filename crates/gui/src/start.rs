@@ -59,6 +59,8 @@ struct Loading {
     since: Instant,
     /// A board of another program is being switched off, to be loaded here.
     is_stopping: bool,
+    /// What the window showed when this was asked for. By the time of the answer it can show the new board already.
+    before: Option<String>,
 }
 
 #[derive(Default)]
@@ -95,13 +97,13 @@ impl Start {
         Self { is_old: true, examples: shelf::examples(), ..Self::default() }
     }
     /// `more`: what `load` is told besides the board.
-    pub fn load(&mut self, link: &Link, path: &str, more: Value) {
+    pub fn load(&mut self, link: &Link, path: &str, more: Value, before: Option<String>) {
         (self.failed, self.elsewhere, self.question) = (None, None, None);
         crate::link::forget_work();
         let path = expand(path.trim()).to_string_lossy().into_owned();
         let mut given = more;
         given["board"] = json!(path);
-        self.loading = Some(Loading { asked: link.ask("load", given), path, since: Instant::now(), is_stopping: false });
+        self.loading = Some(Loading { asked: link.ask("load", given), path, since: Instant::now(), is_stopping: false, before });
     }
     pub const fn is_loading(&self) -> bool {
         self.loading.is_some()
@@ -162,21 +164,24 @@ pub fn catch_up(app: &mut App) {
     }
 }
 fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
-    let Loading { path, is_stopping, .. } = loading;
+    let Loading { path, is_stopping, before, .. } = loading;
     match answer {
-        Ok(_) if is_stopping => app.start.load(&app.link, &path, json!({})),
-        Ok(board) if board["attached"] == true && board["name"] != app.board.as_ref().map_or("", |own| own.name.as_str()) => {
+        Ok(_) if is_stopping => app.start.load(&app.link, &path, json!({}), before),
+        Ok(board) if board["attached"] == true && board["name"] != before.as_deref().unwrap_or_default() => {
             let session = board["name"].as_str().unwrap_or_default().to_owned();
             app.start.elsewhere = Some((path, session));
             // the one that is here stays the one that commands are for
-            if let Some(own) = app.board.as_ref().map(|board| board.name.clone()) {
+            if let Some(own) = before {
                 app.tell("use", json!({ "name": own }));
             }
             app.start.is_open = true;
         }
         Ok(board) => {
             // the window shows one board, and what nobody sees should not go on running
-            if let Some(old) = app.board.as_ref().map(|board| board.name.clone()).filter(|old| board["name"] != old.as_str()) {
+            let name = board["name"].as_str().unwrap_or_default();
+            let others =
+                if host::IN_BROWSER { before.into_iter().filter(|old| old != name).collect() } else { app.link.others(name) };
+            for old in others {
                 app.tell("stop", json!({ "name": old }));
             }
             // whoever opens again what is open wants it as its files are now: they were changed in KiCad, or dropped on the page once more
@@ -195,7 +200,7 @@ fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
         #[cfg(target_arch = "wasm32")]
         Err(error) if error.starts_with("no project yet") => {
             let project = crate::online::place(&path);
-            app.start.load(&app.link, &path, json!({ "project": project }));
+            app.start.load(&app.link, &path, json!({ "project": project }), before);
         }
         #[cfg(not(target_arch = "wasm32"))]
         Err(error) if error.starts_with("no project yet") => app.start.ask_for_a_place(&path),
@@ -258,7 +263,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                     json!({ "project": folder })
                 }
             };
-            app.start.load(&app.link, &board, more);
+            app.start.load(&app.link, &board, more, app.shown());
         }
         return;
     }
@@ -275,7 +280,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         Some(Wish::TakeOver) => {
             if let Some((path, session)) = app.start.elsewhere.take() {
                 let asked = app.link.ask("stop", json!({ "name": session }));
-                app.start.loading = Some(Loading { asked, path, since: Instant::now(), is_stopping: true });
+                app.start.loading = Some(Loading { asked, path, since: Instant::now(), is_stopping: true, before: app.shown() });
             }
         }
     }

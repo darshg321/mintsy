@@ -12,6 +12,7 @@ struct Symbol {
     extends: Option<String>,
     fields: BTreeMap<String, String>,
     pins: Vec<Pin>,
+    arrow: Option<[String; 2]>,
 }
 
 fn tools(inside: &str) -> PathBuf {
@@ -35,6 +36,7 @@ fn symbols() -> Vec<Component> {
             while let Some(base) = symbol.extends.take().and_then(|base| read.get(&base)) {
                 symbol.extends.clone_from(&base.extends);
                 symbol.pins.clone_from(&base.pins);
+                symbol.arrow.clone_from(&base.arrow);
                 for (name, text) in &base.fields {
                     symbol.fields.entry(name.clone()).or_insert_with(|| text.clone());
                 }
@@ -52,6 +54,8 @@ fn symbols() -> Vec<Component> {
                 fitted: true,
                 pins: symbol.pins,
                 bridged: Vec::new(),
+                arrow: symbol.arrow,
+                marks: None,
             });
         }
     }
@@ -72,7 +76,8 @@ fn symbol(node: sexpr::Node) -> (String, Symbol) {
         }
         node.children("symbol").for_each(|unit| pins(unit, found));
     }
-    let mut symbol = Symbol { extends: node.text("extends").map(str::to_owned), ..Symbol::default() };
+    let extends = node.text("extends").map(str::to_owned);
+    let mut symbol = Symbol { extends, arrow: crate::arrow::of_symbol(node), ..Symbol::default() };
     pins(node, &mut symbol.pins);
     let fields = node.children("property").filter_map(|field| Some((field.arg(0)?.to_owned(), field.arg(1)?.to_owned())));
     symbol.fields = fields.filter(|(_, text)| !text.is_empty()).collect();
@@ -261,4 +266,59 @@ fn pinouts_against_the_symbols_of_others() {
     // they are not there on every computer, but where they are, most of the library is in them
     assert!(kicad.pairs.is_empty() || kicad.pairs.len() > 800 && kicad.entries() > 120, "{} symbols", kicad.pairs.len());
     assert!(boards.pairs.is_empty() || boards.entries() > 60, "{} entries on boards", boards.entries());
+}
+
+/// Symbols of `KiCad` that are drawn with triangle and bar and have an A and a K at their pins: both must say the same.
+#[test]
+fn drawings_of_diodes_against_their_names() {
+    let (mut same, mut wrong, mut undrawn) = (0, Vec::new(), Vec::new());
+    for component in symbols() {
+        let pad = |name: &str| component.pins.iter().find(|pin| pin.function == name).map(|pin| pin.number.clone());
+        let [Some(anode), Some(cathode)] = [pad("A"), pad("K")] else { continue };
+        if component.pins.len() != 2 {
+            continue;
+        }
+        match &component.arrow {
+            None => undrawn.push(component.symbol.clone()),
+            Some(arrow) if *arrow == [anode, cathode] => same += 1,
+            Some(_) => wrong.push(component.symbol.clone()),
+        }
+    }
+    println!("{same} agree, not drawn as a diode: {undrawn:?}");
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(same + undrawn.len() == 0 || same > 500 && undrawn.len() * 20 < same, "{same} agree, {} are not seen", undrawn.len());
+}
+
+/// The marks of footprints on the boards of others against the names of the pins that go to their pads.
+#[test]
+fn marks_of_diodes_against_their_names() {
+    fn boards(folder: &Path, depth: u32, found: &mut Vec<PathBuf>) {
+        for path in std::fs::read_dir(folder).into_iter().flatten().flatten().map(|item| item.path()) {
+            if path.is_dir() && depth > 0 {
+                boards(&path, depth - 1, found);
+            } else if path.extension().is_some_and(|extension| extension == "kicad_pcb") {
+                found.push(path);
+            }
+        }
+    }
+    let mut all = Vec::new();
+    boards(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.ref/boards"), 8, &mut all);
+    let (mut same, mut wrong) = (0, Vec::new());
+    for path in &all {
+        let Ok(pcb) = crate::pcb::Pcb::load(path) else { continue };
+        for part in &pcb.parts {
+            let pad = |names: &[&str]| {
+                part.pins.iter().find(|pin| names.contains(&pin.function.as_str())).map(|pin| pin.number.clone())
+            };
+            let ends = [pad(&["A"]), pad(&["K", "C"])];
+            match (&part.marks, ends) {
+                (Some(marks), [Some(anode), Some(cathode)]) if *marks == [anode.clone(), cathode.clone()] => same += 1,
+                (Some(_), [Some(_), Some(_)]) => wrong.push(format!("{} {}", path.display(), part.reference)),
+                _ => {}
+            }
+        }
+    }
+    println!("{same} agree");
+    assert!(wrong.is_empty(), "{wrong:?}");
+    assert!(all.is_empty() || same > 100, "{same} agree");
 }

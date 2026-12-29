@@ -13,6 +13,8 @@ use serde::Serialize;
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
 
+/// What is said about a diode without names at its pins, in a symbol that is not drawn as one and a footprint that `KiCad` does not have.
+const WHICH_WAY: &str = "neither symbol nor footprint says which end is which";
 /// Pads in the evidence of a finding.
 const MOST_SHOWN: usize = 8;
 
@@ -351,7 +353,7 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     };
     // a drawing that names every pin leaves no question open, whatever its footprint is called
     let mut is_open = false;
-    let NamedPins { pins, nameless, wrong } = found.unwrap_or_else(|| {
+    let NamedPins { pins, nameless, wrong, is_guess: turned } = found.unwrap_or_else(|| {
         let drawn = named(None);
         is_open = !rule.package.is_empty() && !drawn.nameless.is_empty();
         if is_open { by_count().unwrap_or(drawn) } else { drawn }
@@ -380,6 +382,9 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
                 .to_owned(),
         );
     }
+    if turned {
+        why.push(format!("{WHICH_WAY}: pad 1 is taken for the cathode"));
+    }
     if ends.is_some_and(|(_, is_guess)| is_guess) {
         why.push("pads that face each other are taken as one resistor".to_owned());
     }
@@ -390,7 +395,7 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
     }
     let status = match rule.kind {
         Kind::Mechanical => Status::Mechanical,
-        _ if rule.assumed.is_some() || unread.is_some() || is_open => Status::Assumed,
+        _ if rule.assumed.is_some() || unread.is_some() || is_open || turned => Status::Assumed,
         _ => Status::Modelled,
     };
     let mut identified = finish(component, model.name, rule.kind, status, why.join("; "), params, pins);
@@ -400,6 +405,16 @@ fn apply(library: &Library, rule: &Rule, captures: &Captures, component: &Compon
         part.takes = part.pins.iter().filter(is_supply).map(|pin| pin.number.clone()).collect();
     }
     identified.findings.extend(contradiction(component, &wrong));
+    if wrong.is_empty() {
+        identified.findings.extend(backwards(component, identified.part.as_ref(), has_direction(rule)));
+    }
+    if turned {
+        let name = &component.reference;
+        let sentence = format!(
+            "{WHICH_WAY} of {name}: the simulation takes pad 1 for the cathode, as KiCad does, and may have it backwards"
+        );
+        identified.findings.push(finding(Severity::Info, board::Kind::Library, &[name], &[], sentence));
+    }
     Ok(identified)
 }
 
@@ -423,6 +438,8 @@ struct NamedPins {
     nameless: Vec<String>,
     /// Where the symbol says something else.
     wrong: Vec<Contradiction>,
+    /// A diode for which only custom says which end is the cathode.
+    is_guess: bool,
 }
 
 impl NamedPins {
@@ -444,8 +461,20 @@ fn name_pins(
     let mut pins = Vec::with_capacity(component.pins.len());
     let mut nameless = Vec::new();
     let mut wrong = Vec::new();
+    let turns = component.pins.len() == 2 && has_direction(rule);
+    let mut is_guess = false;
     for pin in &component.pins {
-        let by_symbol = if rule.by_pad { None } else { role_of(rule, model.roles, &pin.function) };
+        let by_name = || role_of(rule, model.roles, &pin.function);
+        // many symbols of diodes leave it to the number of the pad, "A" and "K", or to the drawing
+        let is_number = pin.number.bytes().all(|byte| byte.is_ascii_digit());
+        let by_number = || if turns && !is_number { role_of(rule, model.roles, &pin.number) } else { None };
+        let by_drawing = || {
+            let [anode, cathode] = component.arrow.as_ref().or(component.marks.as_ref()).filter(|_| turns)?;
+            (pin.number == *anode).then_some("A").or((pin.number == *cathode).then_some("K")).map(str::to_owned)
+        };
+        let named = if rule.by_pad { None } else { by_name().or_else(by_number) };
+        let is_drawn = named.is_none();
+        let by_symbol = if rule.by_pad { None } else { named.or_else(by_drawing) };
         let by_datasheet = package.and_then(|package| package.pads.get(&pin.number)).cloned();
         // CBUS3 of an FT232R is also its PWREN: the entry knows both names
         let is_same = |datasheet: &String| {
@@ -456,13 +485,16 @@ fn name_pins(
             && symbol != datasheet
             && !is_same(datasheet)
         {
-            wrong.push(Contradiction { pad: pin.number.clone(), symbol: pin.function.clone(), library: datasheet.clone() });
+            let drawn = if is_drawn { format!("{symbol} (as drawn)") } else { pin.function.clone() };
+            wrong.push(Contradiction { pad: pin.number.clone(), symbol: drawn, library: datasheet.clone() });
         }
         // A pin with a name we do not know is not what its pad number suggests: pad 1 of a crystal is OSC1, but
         // the "EN" on pad 1 of a powered oscillator is not. Two-pin parts leave no room for that mistake.
         let unnamed = pin.function.is_empty() || pin.function == pin.number || component.pins.len() == 2;
         let by_datasheet = by_datasheet.or_else(|| ends?.get(&pin.number).cloned());
-        let role = by_datasheet.or(by_symbol).or_else(|| rule.pads.get(&pin.number).filter(|_| unnamed).cloned());
+        let role = by_datasheet.or(by_symbol);
+        is_guess |= turns && role.is_none();
+        let role = role.or_else(|| rule.pads.get(&pin.number).filter(|_| unnamed).cloned());
         let name = role.unwrap_or_else(|| {
             let plain = clean(&pin.function);
             let harmless = model.roles.is_empty() || matches!(plain.as_str(), "EP" | "EH" | "NC" | "PAD");
@@ -482,7 +514,31 @@ fn name_pins(
             wrong.push(more);
         }
     }
-    NamedPins { pins, nameless, wrong }
+    // KiCad's own symbols are drawn as its footprints are
+    let is_kicads = ["Device:", "Diode:", "LED:"].iter().any(|library| component.symbol.starts_with(library));
+    NamedPins { pins, nameless, wrong, is_guess: is_guess && !is_kicads }
+}
+
+/// A diode whose footprint is marked the other way round than its symbol: somebody who goes by the mark puts it in backwards.
+fn backwards(component: &Component, part: Option<&PartSpec>, turns: bool) -> Option<Finding> {
+    let [anode, cathode] = component.marks.as_ref().filter(|_| turns)?;
+    let role = |pad: &str| part?.pins.iter().find(|pin| pin.number == pad).map(|pin| pin.name.as_str());
+    (role(anode) == Some("K") && role(cathode) == Some("A")).then(|| {
+        let name = &component.reference;
+        let sentence = format!(
+            "the symbol of {name} and the marks of its footprint do not agree about which end is which: pad {anode} is the cathode in the \
+             symbol and the anode on the board. The simulation follows the symbol"
+        );
+        finding(Severity::Warning, board::Kind::Library, &[name], &[], sentence)
+    })
+}
+
+/// Whether the two ends of the part are an anode and a cathode.
+fn has_direction(rule: &Rule) -> bool {
+    let mut roles: Vec<&str> = rule.pads.values().map(String::as_str).collect();
+    roles.sort_unstable();
+    roles.dedup();
+    roles == ["A", "K"]
 }
 
 /// One of the two has the pinout of another part or package, and which one it is cannot be known here.

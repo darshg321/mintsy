@@ -214,4 +214,17 @@ fn erased_flash_runs_through_to_the_start() {
     cpu.reset(100);
     cpu.run(&mut flash, &mut bus, 20_000);
     assert!(cpu.cycles() >= 20_000);
+    assert!(cpu.found_nothing());
+
+    let mut flash = Flash::new(MEGA328);
+    // the last word before the end counts R20 up; an erased word is SBRS R31, 7, so it is left out if that bit is set
+    flash.set(0x3FFF, &[0x9543]);
+    for (r31, count) in [(0, 1), (0x80, 0)] {
+        let mut cpu = Cpu::new(MEGA328);
+        cpu.reset(0x3FFE);
+        cpu.data_mut()[31] = r31;
+        cpu.run(&mut flash, &mut bus, cpu.cycles() + 4);
+        assert_eq!(cpu.data()[20], count);
+        assert!(cpu.found_nothing() && !cpu.found_nothing(), "it says so once for every time");
+    }
 }

@@ -473,3 +473,21 @@ fn a_rail_that_the_program_has_switched_off() {
     let (severity, message) = found("/STRAP").unwrap();
     assert!(severity == Severity::Warning && message.contains("+SENS does not give U5"), "{severity:?} {message}");
 }
+
+/// The way from the USB port is there and a diode stands in it: which one is no riddle for the reader.
+#[test]
+fn a_diode_that_keeps_the_supply_away_is_named() {
+    let chip = "U6 Logic 1A=GND 1B=GND 1Y=/Y VCC=+5V GND=GND family:HC function:\"00\"";
+    let found = |diode: &str| {
+        let mut fabric = modified(&["U5 REMOVED", "Q1 REMOVED", diode], &[USB, chip]);
+        for _ in 0..8 {
+            fabric.advance_to(fabric.now() + 100_000_000);
+            fabric.inspect();
+        }
+        let finding = fabric.findings().iter().find(|finding| finding.kind == board::Kind::Power && finding.is_about("U6"));
+        finding.map(|finding| finding.evidence.iter().map(|line| format!("{}: {}", line.what, line.shows)).collect::<Vec<_>>())
+    };
+    assert_eq!(found("D4 Diode A=/VBUS K=+5V vf:0.35 amps_max:1"), None);
+    let shown = found("D4 Diode A=+5V K=/VBUS vf:0.35 amps_max:1").unwrap();
+    assert!(shown.iter().any(|line| line.starts_with("D4 lets nothing through: ") && line.ends_with("/VBUS")), "{shown:?}");
+}

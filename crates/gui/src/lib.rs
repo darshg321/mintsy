@@ -9,7 +9,7 @@ mod connect;
 mod controls;
 mod cut;
 mod describe;
-mod glance;
+pub mod glance;
 mod grips;
 mod hands;
 mod icons;

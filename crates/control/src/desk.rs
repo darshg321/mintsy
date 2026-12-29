@@ -102,6 +102,10 @@ impl Desk {
         let name = boards.current.as_ref()?;
         Some((name.clone(), boards.own.get(name)?.session.clone()))
     }
+    /// The boards of this program but this one.
+    pub fn others(&self, name: &str) -> Vec<String> {
+        self.boards().own.keys().filter(|own| *own != name).cloned().collect()
+    }
     /// How long nobody has used the boards of this program from outside.
     pub fn idle(&self) -> Option<Duration> {
         self.boards().own.values().filter_map(|own| own.served.as_ref()).map(|served| served.idle()).min()

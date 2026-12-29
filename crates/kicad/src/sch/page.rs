@@ -1,4 +1,5 @@
 //! One `.kicad_sch` file: what is drawn on it, as numbers and names, not yet connected.
+use crate::arrow;
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
 use std::collections::BTreeMap;
@@ -57,6 +58,8 @@ pub struct Symbol {
     /// Pins that are joined inside the part: groups of numbers.
     pub jumpers: Vec<Vec<String>>,
     pub same_numbers_are_joined: bool,
+    /// Pads of the anode and the cathode, if it is drawn as a diode.
+    pub arrow: Option<[String; 2]>,
     /// Left, top, right, bottom of body and pins, relative to its place.
     pub bounds: Option<[i32; 4]>,
 }
@@ -312,6 +315,7 @@ impl Reader {
             }
             self.draw(part, (unit, style), &mut symbol)?;
         }
+        symbol.arrow = arrow::of_symbol(node);
         Ok(symbol)
     }
 

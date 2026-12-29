@@ -233,15 +233,19 @@ impl App {
     }
     /// Opens a project, by its folder or by the `KiCad` project it comes from. A board that has none yet gets asked for one.
     pub fn load(&mut self, path: &str) {
-        self.start.load(&self.link, path, json!({}));
+        self.start.load(&self.link, path, json!({}), self.shown());
     }
     /// Makes the project of a board in this folder and opens it.
     pub fn load_into(&mut self, path: &str, folder: &std::path::Path) {
-        self.start.load(&self.link, path, json!({ "project": folder }));
+        self.start.load(&self.link, path, json!({ "project": folder }), self.shown());
     }
     /// Loads a board without keeping anything of it.
     pub fn look(&mut self, path: &str) {
-        self.start.load(&self.link, path, json!({ "temporary": true }));
+        self.start.load(&self.link, path, json!({ "temporary": true }), self.shown());
+    }
+    /// The board in the window.
+    pub fn shown(&self) -> Option<String> {
+        self.board.as_ref().map(|board| board.name.clone())
     }
 
     /// Makes something the chosen thing and shows it beside the board.

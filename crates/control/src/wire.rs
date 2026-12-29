@@ -20,6 +20,7 @@ static APART: OnceLock<PathBuf> = OnceLock::new();
 /// From now on this program neither sees nor shows a board outside of a folder of its own. Every test calls this first: a board
 /// that somebody uses on this computer must not make it fail, and it must not touch that board.
 pub fn keep_apart() {
+    host::sweep_temp();
     APART.get_or_init(|| host::temp_dir().join(format!("boardsim-apart-{}", host::process_id())));
 }
 
@@ -29,6 +30,7 @@ fn folder() -> Result<PathBuf, String> {
     let folder = |name: &str| std::env::var_os(name).map(PathBuf::from).filter(|folder| host::fs::is_dir(folder));
     let folder = if cfg!(test) {
         // tests must not depend on the boards that somebody runs on this computer, nor on each other
+        host::sweep_temp();
         host::temp_dir().join(format!("boardsim-test-{}-{:?}", host::process_id(), std::thread::current().id()))
     } else if let Some(own) = APART.get().cloned().or_else(|| folder(SESSIONS)) {
         own

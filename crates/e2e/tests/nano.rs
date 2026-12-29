@@ -15,6 +15,30 @@ fn avrdude() -> Option<[PathBuf; 2]> {
     versions.flatten().map(|version| files(version.path())).find(|files| files.iter().all(|file| file.is_file()))
 }
 
+/// A new Nano: the power LED is lit, and that there is no sketch yet is a remark, whatever the chip does on its way through empty flash.
+#[test]
+fn without_a_sketch_nothing_is_wrong() {
+    if !is_here("nano") {
+        return;
+    }
+    if !tools("avr/e2e/optiboot_atmega328.hex").is_file() {
+        return missing("Optiboot");
+    }
+    let session = Session::load(&board("nano"), &[]);
+    session.run(3.0);
+    let findings = session.ask("findings", &json!({ "all": true }));
+    let said = findings.to_string();
+    assert!(said.contains("IC3 has no sketch yet"), "{said}");
+    assert!(!said.contains("\"error\"") && !said.contains("\"warning\""), "{said}");
+    assert_ne!(session.led("PWR0"), "off", "{}", session.state());
+    // the wrong way round it stays dark, and that is said
+    session.stop();
+    let session = Session::load(&board("nano"), &["swap PWR0.1 PWR0.2"]);
+    session.run(0.5);
+    assert_eq!(session.led("PWR0"), "off");
+    assert!(session.has_finding("silent", "PWR0"), "{}", session.ask("findings", &json!({})));
+}
+
 /// avrdude pulls DTR, which resets the chip through C4; Optiboot takes the sketch and gives it back for comparison. Then the sketch
 /// itself talks over the same cable.
 #[test]

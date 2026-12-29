@@ -436,6 +436,10 @@ impl Link {
     pub fn count(&self) -> usize {
         state(|state| usize::from(state.seen.board.is_some()))
     }
+    /// Only the simulation knows whether there are any.
+    pub fn others(&self, _name: &str) -> Vec<String> {
+        Vec::new()
+    }
     /// The page is being closed. The simulation keeps by itself what has to be kept.
     pub fn end(&self) {}
 }

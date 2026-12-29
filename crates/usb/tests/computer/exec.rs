@@ -227,20 +227,23 @@ change(termios.TIOCMBIC, termios.TIOCM_DTR)
 print(hex(lines()))
 change(termios.TIOCMSET, termios.TIOCM_DTR)
 print(hex(lines()), os.isatty(port))
-# three seconds of text, thrown away while it goes out: what is on the wire already still comes, the rest never does
+# half a minute of text, thrown away while it goes out: what is on the wire already still comes, the rest never does. A busy computer may let
+# seconds pass between two lines of this
 def speed(baud):
     settings[4] = settings[5] = baud
     termios.tcsetattr(port, termios.TCSANOW, settings)
 speed(termios.B300)
-os.write(port, b"left over " * 9)
+there = lambda: os.read(port, 4096) if select.select([port], [], [], 0)[0] else b""
+print(os.write(port, b"left over " * 90))
 termios.tcflush(port, termios.TCIOFLUSH)
+time.sleep(1)
+came = there()
 time.sleep(5)
-came = os.read(port, 4096) if select.select([port], [], [], 0)[0] else b""
-print(len(came) < 90)
+print(len(came) < 900, there())
 speed(termios.B115200)
 "#;
     let (code, text) = python(&mut fabric, script);
-    assert_eq!((code, text.as_str()), (Some(0), "True 0x26\n0x24\n0x22 True\nTrue\n"));
+    assert_eq!((code, text.as_str()), (Some(0), "True 0x26\n0x24\n0x22 True\n900\nTrue b''\n"));
     let channel = &state(&fabric, "U6")["channels"]["B"];
     assert_eq!((&channel["baud"], &channel["dtr"], &channel["rts"]), (&json!(115_246), &json!(false), &json!(false)), "closed");
 }
