@@ -39,6 +39,37 @@ pub struct I2sPins {
     pub sends: bool,
 }
 
+/// A side of something flat, seen from the front.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Edge {
+    Top,
+    Right,
+    Bottom,
+    Left,
+}
+impl Edge {
+    #[must_use]
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Top => Self::Bottom,
+            Self::Right => Self::Left,
+            Self::Bottom => Self::Top,
+            Self::Left => Self::Right,
+        }
+    }
+}
+
+/// How a display lies on its module: held so that its picture is the right way up. With the place of the pins on a board this says
+/// how the picture stands there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mount {
+    /// Where its row of pins is.
+    pub pins: Edge,
+    /// Roles of two pins in the order in which one reads: from left to right, or from the top down.
+    pub from: &'static str,
+    pub to: &'static str,
+}
+
 /// What a display shows, or a monitor displays.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Screen {

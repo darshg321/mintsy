@@ -34,7 +34,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             // a page has those of its browser
             if !host::IN_BROWSER {
-                window(ui);
+                window(ui, app.board.as_ref().is_some_and(|board| board.is_elsewhere));
                 ui.add_space(APART);
             }
             if app.board.is_some() {
@@ -48,8 +48,9 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         });
     });
 }
-fn window(ui: &mut Ui) {
-    if icons::button(ui, Icon::Close, "Close the window and switch the board off", "", false).clicked() {
+fn window(ui: &mut Ui, is_elsewhere: bool) {
+    let close = if is_elsewhere { "Close the window. The board goes on" } else { "Close the window and switch the board off" };
+    if icons::button(ui, Icon::Close, close, "", false).clicked() {
         ui.send_viewport_cmd(ViewportCommand::Close);
     }
     if icons::button(ui, Icon::Larger, "Fill the screen", "", false).clicked() {
@@ -117,7 +118,10 @@ fn name(app: &mut App, ui: &mut Ui, end: f32) {
     button.widget_info(|| WidgetInfo::labeled(Role::Button, true, format!("{name}: other boards, switch off")));
     icons::focus_ring(ui, &button);
     let has_room = ui.cursor().left() + 80.0 + TIME + TABS <= end;
-    if has_room && app.board.as_ref().is_some_and(|board| board.project.is_none()) {
+    if has_room && app.board.as_ref().is_some_and(|board| board.is_elsewhere) {
+        let text = dim(ui, "shared");
+        ui.label(text).on_hover_text(crate::start::ELSEWHERE);
+    } else if has_room && app.board.as_ref().is_some_and(|board| board.project.is_none()) {
         let text = dim(ui, "not saved");
         ui.label(text)
             .on_hover_text("This board is only looked at. Its menu can make it a project, which keeps everything about it.");
@@ -129,9 +133,8 @@ fn name(app: &mut App, ui: &mut Ui, end: f32) {
     egui::Popup::menu(&button).gap(4.0).show(|ui| {
         ui.set_min_width(260.0);
         if app.board.is_some() {
-            let folder =
-                if app.board.as_ref().is_some_and(|board| board.project.is_some()) { Action::ShowFiles } else { Action::Keep };
-            for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff, folder] {
+            let folder = app.board.as_ref().and_then(|board| crate::menus::folder(board));
+            for action in [Action::Restart, Action::PowerCycle, Action::SwitchOff].into_iter().chain(folder) {
                 if entry(app, ui, action) {
                     wanted = Some(action);
                 }

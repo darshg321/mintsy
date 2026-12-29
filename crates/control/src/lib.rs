@@ -18,6 +18,7 @@ mod guest;
 mod guest;
 mod keeper;
 mod line;
+mod mounted;
 pub mod parcel;
 mod plugged;
 pub mod progress;
@@ -39,6 +40,6 @@ pub use line::HOLD;
 #[cfg(target_os = "linux")]
 pub use line::hold;
 pub use serial::Terminal;
-pub use session::{Drawn, Live, Session, turn};
-pub use wire::{Remote, keep_apart};
+pub use session::{Drawn, Live, Session, Watch, turn};
+pub use wire::{Remote, keep_apart, running};
 pub use world::{Plan, World};

@@ -14,7 +14,7 @@ type Result<T = Answer> = std::result::Result<T, String>;
 
 /// The settings of a part with their present values.
 pub fn offered(world: &mut World, part: &str) -> Vec<Value> {
-    let settings = world.board().settings(part);
+    let settings = world.settings_of(part);
     if settings.is_empty() {
         return Vec::new();
     }
@@ -52,7 +52,7 @@ pub fn set(world: &mut World, args: &Args) -> Result {
     let key = args.must("key");
     let value = args.value("value").cloned().unwrap_or_default();
     if let Err(error) = world.set(&part, key, value) {
-        let known: Vec<&str> = world.board().settings(&part).iter().map(|setting| setting.key).collect();
+        let known: Vec<&str> = world.settings_of(&part).iter().map(|setting| setting.key).collect();
         return Err(match known[..] {
             _ if !error.contains("no setting") => format!("{part}: {error}"),
             [] => format!("{part}: nothing can be changed there"),

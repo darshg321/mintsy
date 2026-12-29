@@ -2,10 +2,11 @@
 use crate::config::Usual;
 use crate::guest::Program;
 use crate::keeper::{Keeper, Memories};
+use crate::mounted;
 use crate::plugged::Wish;
 use crate::record::Probe;
 use crate::serial::{Terminal, Terminals};
-use board::{Fabric, Finding, Kind, Ns, PartSpec, PinId, SettingKind, Severity};
+use board::{Fabric, Finding, Kind, Ns, PartSpec, PinId, Screen, Setting, SettingKind, Severity};
 use host::time::{Duration, Instant};
 use kicad::{Changes, Harness, Loaded, Source, State, load_with};
 use machine::Machine;
@@ -66,6 +67,8 @@ pub struct World {
     pub real_time: bool,
     /// What the user changed on parts, to be done again after a restart.
     pub settings: BTreeMap<(String, String), Value>,
+    /// Displays whose pictures do not stand upright on the board, by degrees (`mounted`).
+    lies: BTreeMap<String, u16>,
     /// Plugs that the user put in or pulled out.
     pub plugged: BTreeMap<String, bool>,
     /// What is due at a time: supplies come back.
@@ -95,6 +98,8 @@ pub struct World {
 
 /// The setting of buttons and switches whether they do.
 const BOUNCE: &str = "bounce";
+/// The setting of displays by how many degrees their picture is turned, clockwise.
+const TURNED: Setting = Setting::number("turned", "Picture turned by", [0.0, 270.0], 90.0, "°");
 
 impl World {
     pub fn new(plan: Plan) -> Result<Self, String> {
@@ -136,7 +141,7 @@ impl World {
 
     fn start(mut plan: Plan, state: State, memories: &Memories, loads: bool) -> Result<Self, String> {
         plan.changes.faults.splice(0..0, state.faults);
-        let Built { loaded, ways, machine, computer } = build(&mut plan, memories, loads)?;
+        let Built { loaded, ways, machine, computer, lies } = build(&mut plan, memories, loads)?;
         let mut world = Self {
             plan,
             ways,
@@ -154,6 +159,7 @@ impl World {
             program: None,
             real_time: false,
             settings: BTreeMap::new(),
+            lies,
             plugged: state.plugged,
             due: Vec::new(),
             moves: Vec::new(),
@@ -231,7 +237,7 @@ impl World {
         if let Some(keeper) = &mut self.keeper {
             keeper.refresh_parts();
         }
-        let Built { mut loaded, ways, machine, computer } = build(&mut plan, &memories, true)?;
+        let Built { mut loaded, ways, machine, computer, lies } = build(&mut plan, &memories, true)?;
         if let Some(keeper) = &mut self.keeper {
             for part in filled {
                 keeper.forget(part)?;
@@ -243,7 +249,8 @@ impl World {
             loaded.notes.append(&mut keeper.notes);
         }
         self.end_program("the board was switched on again from the start");
-        (self.plan, self.loaded, self.ways, self.machine, self.computer) = (plan, loaded, ways, machine, computer);
+        (self.plan, self.loaded, self.ways, self.machine, self.computer, self.lies) =
+            (plan, loaded, ways, machine, computer, lies);
         self.last_use = 0;
         self.cables = None;
         self.join(); // the devices of the new board
@@ -399,6 +406,12 @@ impl World {
         if let ("connected", Some(plugged), true) = (key, value.as_bool(), self.is_plug(part)) {
             return self.plug(part, plugged);
         }
+        if key == TURNED.key && self.machine.board().screen(part).is_some() {
+            let degrees = value.as_f64().filter(|degrees| degrees % 90.0 == 0.0).map(|degrees| degrees.rem_euclid(360.0) as u16);
+            let degrees = degrees.ok_or("a picture is turned by 0, 90, 180 or 270 degrees, clockwise")?;
+            self.settings.insert((part.to_owned(), key.to_owned()), json!(degrees));
+            return Ok(());
+        }
         // a text that was typed is something that happened, not a state
         let known = self.machine.board().settings(part);
         let happens = known.iter().any(|setting| setting.key == key && matches!(setting.kind, SettingKind::Text));
@@ -424,7 +437,28 @@ impl World {
     }
     /// What a part says about itself.
     pub fn state_of(&mut self, part: &str) -> Value {
-        self.machine.board().state(part)
+        let mut state = self.machine.board().state(part);
+        if state.is_object() && self.machine.board().screen(part).is_some() {
+            state[TURNED.key] = json!(self.turned(part));
+        }
+        state
+    }
+    /// What can be changed about a part.
+    pub fn settings_of(&mut self, part: &str) -> Vec<Setting> {
+        let board = self.machine.board();
+        let mut all = board.settings(part);
+        all.extend(board.screen(part).map(|_| TURNED));
+        all
+    }
+    /// By how many degrees the picture of a display is turned, clockwise: as somebody has said, or as its module lies on the board.
+    pub fn turned(&self, part: &str) -> u16 {
+        let said = self.settings.get(&(part.to_owned(), TURNED.key.to_owned())).and_then(Value::as_u64);
+        said.map_or_else(|| self.lies.get(part).copied().unwrap_or(0), |degrees| degrees as u16)
+    }
+    /// What a display shows, as somebody sees it who looks at the board.
+    pub fn screen(&mut self, part: &str) -> Option<Screen> {
+        let degrees = self.turned(part);
+        self.machine.board().screen(part).map(|screen| mounted::turn(screen, degrees))
     }
     /// The USB devices that a computer sees now, in words.
     pub fn usb_devices(&self) -> Vec<String> {
@@ -598,6 +632,7 @@ struct Built {
     ways: Vec<board::Program>,
     machine: Machine,
     computer: Computer,
+    lies: BTreeMap<String, u16>,
 }
 
 fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, String> {
@@ -623,7 +658,11 @@ fn build(plan: &mut Plan, memories: &Memories, loads: bool) -> Result<Built, Str
         usb::load_programs(&mut machine);
     }
     let computer = Computer::new(&mut machine, loaded.spec.parts.iter().map(|part| part.reference.as_str()));
-    Ok(Built { loaded, ways, machine, computer })
+    let mounts = machine.board().mounts();
+    // the drawing is only read for boards with a display
+    let drawing = (!mounts.is_empty()).then(|| kicad::draw(&loaded.pcb).ok()).flatten();
+    let lies = drawing.map_or_default(|drawing| mounted::turned(&loaded.spec, &mounts, &loaded.sits_at, &drawing));
+    Ok(Built { loaded, ways, machine, computer, lies })
 }
 
 #[cfg(test)]

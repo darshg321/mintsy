@@ -61,7 +61,7 @@ pub use figures::Figures;
 pub use finding::{Evidence, Finding, Kind, Story};
 pub use guard::part as guarded_part;
 pub use measure::{Meter, PartReading, PinReading};
-pub use media::{I2sFrame, I2sPins, Screen, Sound};
+pub use media::{Edge, I2sFrame, I2sPins, Mount, Screen, Sound};
 pub use model::Model;
 pub use module::{FINGERPRINT, Module, NewPart, NewProcessor};
 pub use noise::{Field, Radiator, Rate, Spectrum, Traffic};

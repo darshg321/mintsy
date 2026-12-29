@@ -469,6 +469,9 @@ impl App {
             self.say(news);
         }
         if is_new {
+            if let Some(old) = self.board.as_ref().filter(|old| old.is_elsewhere && seen.board.is_none()) {
+                self.say(format!("{} has been switched off.", old.name));
+            }
             self.meet(seen.board.as_ref());
         }
         self.board = seen.board;
@@ -527,6 +530,7 @@ impl App {
         self.programs.typed.retain(|_, typed| !typed.is_empty());
         self.supplied.forget();
         self.power.forget();
+        self.start.refresh();
         if let Some(board) = board {
             if is_other {
                 self.look_again(board);

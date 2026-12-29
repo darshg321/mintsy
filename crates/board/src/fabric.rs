@@ -729,6 +729,11 @@ impl Fabric {
         let part = self.part(reference)?.0 as usize;
         self.parts[part].as_mut()?.screen()
     }
+    /// How the displays of the board lie on their modules, by part, as far as that is known.
+    pub fn mounts(&self) -> std::collections::BTreeMap<String, crate::Mount> {
+        let named = self.core.part_info.iter().zip(&self.parts);
+        named.filter_map(|(info, part)| Some((info.reference.clone(), part.as_ref()?.mount()?))).collect()
+    }
     /// The sound a part made since the last call.
     pub fn take_sound(&mut self, reference: &str) -> Vec<Sound> {
         let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_mut());

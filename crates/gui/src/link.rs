@@ -5,7 +5,7 @@ use crate::live::{Board, Now, Watcher};
 use crate::picture::Picture;
 use crate::plan;
 use crate::schematic;
-use control::{Desk, Keep, Live};
+use control::{Desk, Keep, Live, Watch};
 use eframe::egui::ColorImage;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -31,6 +31,9 @@ impl Asked {
     /// The answer, once.
     pub fn take(&self) -> Option<Answer> {
         lock(&self.0).take()
+    }
+    pub fn is_there(&self) -> bool {
+        lock(&self.0).is_some()
     }
 }
 
@@ -73,7 +76,16 @@ pub struct Link {
     end: Arc<AtomicBool>,
     /// A watched file is another one than before.
     changed: Arc<AtomicBool>,
+    boards: Arc<Boards>,
     ignored: Arc<Mutex<Option<Vec<Value>>>>,
+}
+
+/// Which boards run on this computer, whoever started them. Only looked for while somebody wants to know.
+#[derive(Debug, Default)]
+struct Boards {
+    is_wanted: AtomicBool,
+    /// Others than before.
+    changed: AtomicBool,
 }
 
 /// What `control` says while something takes long, like "Working out the copper of the board, 40 %".
@@ -118,6 +130,7 @@ impl Link {
             wake: wake.clone(),
             end: Arc::default(),
             changed: Arc::default(),
+            boards: Arc::default(),
             ignored: Arc::default(),
         };
         // one after the other: a button is never let go before it was pressed
@@ -131,9 +144,10 @@ impl Link {
             }
         });
         let files = Files { stamps: stamps(&watched), watched, looked: Instant::now(), changed: link.changed.clone() };
+        let runs = Runs { boards: link.boards.clone(), names: Vec::new(), looked: Instant::now() };
         let (seen, open, end) = (link.seen.clone(), link.open.clone(), link.end.clone());
         let ignored = link.ignored.clone();
-        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, sheets: None, files, ignored };
+        let mut follower = Follower { desk, seen, open, wake, end, drawn: None, sheets: None, files, runs, ignored };
         spawn("follower", move || follower.run());
         link
     }
@@ -183,6 +197,11 @@ impl Link {
     /// Whether somebody has changed a watched file, once.
     pub fn files_changed(&self) -> bool {
         self.changed.swap(false, Ordering::Relaxed)
+    }
+    /// Somebody looks at a list of boards and wants to hear when another one runs. Returns whether that is so, once.
+    pub fn boards_changed(&self, is_wanted: bool) -> bool {
+        self.boards.is_wanted.store(is_wanted, Ordering::Relaxed);
+        self.boards.changed.swap(false, Ordering::Relaxed)
     }
     /// Opens the folder of a file with the program that the system has for folders.
     pub fn show_in_files(&self, file: &Path) {
@@ -248,6 +267,10 @@ impl Link {
     pub fn others(&self, name: &str) -> Vec<String> {
         self.desk.others(name)
     }
+    /// Whether the board of this name runs in this program, and not in a terminal or an agent.
+    pub fn has(&self, name: &str) -> bool {
+        self.desk.has(name)
+    }
 
     /// Switches the boards of this program off, and waits until their USB devices have left the computer.
     pub fn end(&self) {
@@ -278,6 +301,7 @@ struct Follower {
     /// The same for the schematic, which is several files.
     sheets: Option<Sheets>,
     files: Files,
+    runs: Runs,
     /// A new list of problems that are not counted.
     ignored: Arc<Mutex<Option<Vec<Value>>>>,
 }
@@ -318,30 +342,55 @@ impl Files {
     }
 }
 
+/// Looks which boards run.
+struct Runs {
+    boards: Arc<Boards>,
+    names: Vec<String>,
+    looked: Instant,
+}
+impl Runs {
+    fn look(&mut self, wake: &Wake) {
+        const EVERY: Duration = Duration::from_millis(500);
+        if !self.boards.is_wanted.load(Ordering::Relaxed) || self.looked.elapsed() < EVERY {
+            return;
+        }
+        self.looked = Instant::now();
+        let names = control::running();
+        if names != self.names {
+            self.names = names;
+            self.boards.changed.store(true, Ordering::Relaxed);
+            wake();
+        }
+    }
+}
+
 impl Follower {
     fn run(&mut self) {
         let mut watcher = Watcher::default();
         let mut last = 0;
+        let mut watched: Option<Arc<Watch>> = None;
         while !self.end.load(Ordering::Relaxed) {
             self.files.look(&self.wake);
-            let session = self.desk.session().filter(|(_, session)| !session.live().ended);
-            let Some((name, session)) = session else {
+            self.runs.look(&self.wake);
+            let Some((name, watch)) = self.desk.watch().filter(|(_, watch)| !watch.live().ended) else {
                 if std::mem::take(&mut *lock(&self.seen)).board.is_some() {
                     (self.wake)();
                 }
                 std::thread::sleep(LOOK);
                 continue;
             };
-            let live = session.live();
+            let live = watch.live();
+            // another board can have the name of the last one
+            let is_same = watched.replace(watch.clone()).is_some_and(|old| Arc::ptr_eq(&old, &watch));
             let shown = lock(&self.seen).board.clone();
-            if shown.is_some_and(|board| board.name == name && board.generation == live.generation) {
+            if shown.filter(|_| is_same).is_some_and(|board| board.name == name && board.generation == live.generation) {
                 let news = lock(&self.ignored).take();
                 let is_new = news.is_some();
                 watcher.ignored = news.unwrap_or(std::mem::take(&mut watcher.ignored));
                 if is_new {
                     self.follow(&mut watcher, &live);
                 }
-                let Some(live) = session.next(last, PATIENCE) else { continue };
+                let Some(live) = watch.next(last, PATIENCE) else { continue };
                 last = live.sequence;
                 self.follow(&mut watcher, &live);
                 continue;
@@ -386,7 +435,8 @@ impl Follower {
             Arc::new(Picture { is_sketch: true, ..sketch })
         });
         let schematic = self.schematic(&live.drawn);
-        Ok(Board::new(name, live, (picture, schematic), &about, &settings, &controls))
+        let board = Board::new(name, live, (picture, schematic), &about, &settings, &controls);
+        Ok(Board { is_elsewhere: !self.desk.has(name), ..board })
     }
 
     /// `None` when there is no schematic, or none that can be read.

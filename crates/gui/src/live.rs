@@ -33,6 +33,8 @@ pub struct Board {
     pub laid: bool,
     /// The folder of its project. A board that is only looked at has none.
     pub project: Option<PathBuf>,
+    /// Another program runs it: a terminal or an agent. It goes on without this window.
+    pub is_elsewhere: bool,
     /// How it was looked at the last time, from its `view.toml`.
     pub view: Map<String, Value>,
     /// The file that each processor runs.
@@ -157,6 +159,7 @@ impl Board {
             plugs: controls["plugs"].as_array().into_iter().flatten().map(read_plug).collect(),
             supplies: texts(&about["supplies"]).iter().filter_map(|net| nets.get(net)).copied().collect(),
             project: about["project"]["folder"].as_str().map(PathBuf::from),
+            is_elsewhere: false,
             view: about["view"].as_object().cloned().unwrap_or_default(),
             missing,
             roughly: lacks("roughly"),

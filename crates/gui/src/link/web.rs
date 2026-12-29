@@ -51,6 +51,9 @@ impl Asked {
     pub fn take(&self) -> Option<Answer> {
         self.0.take()
     }
+    pub fn is_there(&self) -> bool {
+        self.0.0.lock().unwrap_or_else(PoisonError::into_inner).is_some()
+    }
 }
 /// A small picture that is being made.
 #[derive(Debug, Clone, Default)]
@@ -439,6 +442,13 @@ impl Link {
     /// Only the simulation knows whether there are any.
     pub fn others(&self, _name: &str) -> Vec<String> {
         Vec::new()
+    }
+    /// There are no other programs.
+    pub fn has(&self, _name: &str) -> bool {
+        true
+    }
+    pub fn boards_changed(&self, _is_wanted: bool) -> bool {
+        false
     }
     /// The page is being closed. The simulation keeps by itself what has to be kept.
     pub fn end(&self) {}

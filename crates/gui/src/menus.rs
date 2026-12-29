@@ -32,6 +32,11 @@ fn group(ui: &mut Ui, name: &str, add: impl FnOnce(&mut Ui)) {
     });
 }
 
+/// What can be done about the folder of a board: only looked at, it can get one, by whoever runs it.
+pub fn folder(board: &Board) -> Option<Action> {
+    if board.project.is_some() { Some(Action::ShowFiles) } else { (!board.is_elsewhere).then_some(Action::Keep) }
+}
+
 /// The button at the top left.
 pub fn main(app: &mut App, ui: &mut Ui) {
     let button = icons::button(ui, Icon::Menu, "Menu", &app.keys.words(Action::Menu), false);
@@ -55,7 +60,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             }
             if let Some(board) = &board {
                 ui.separator();
-                list(ui, &[if board.project.is_some() { Action::ShowFiles } else { Action::Keep }]);
+                folder(board).into_iter().for_each(|action| list(ui, &[action]));
             }
             ui.separator();
             list(ui, &[Action::Settings, Action::Keys]);
