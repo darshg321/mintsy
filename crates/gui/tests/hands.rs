@@ -159,6 +159,21 @@ fn every_command_is_found_and_has_a_form() {
     }
 }
 
+/// The magnifier is where everybody looks for a part first.
+#[test]
+fn the_magnifier_finds_what_is_on_the_board() {
+    let mut bench = Bench::new();
+    for (wanted, is_it) in [
+        ("U1", (|thing| matches!(thing, Thing::Part { name, .. } if name == "U1")) as fn(&Thing) -> bool),
+        ("+3V3", |thing| matches!(thing, Thing::Net(net) if net == "+3V3")),
+    ] {
+        bench.click_on("Find anything");
+        bench.write(wanted);
+        bench.key(Modifiers::NONE, Key::Enter);
+        assert!(bench.app().chosen.as_ref().is_some_and(is_it), "{wanted}: {:?}", bench.app().chosen);
+    }
+}
+
 #[test]
 fn a_form_carries_out_its_command() {
     let mut bench = Bench::new();

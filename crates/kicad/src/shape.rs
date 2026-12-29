@@ -308,4 +308,48 @@ mod tests {
         assert!(!is_button(&part("SW1", "Switch:SW_DIP_x02", "1=A 2=A 3=B 4=B")));
         assert!(!is_button(&part("U1", "own:TACT_CONTROLLER", "1=A 2=A 3=B 4=B")));
     }
+
+    /// Somebody begins to describe a button that worked already, and a chip that nobody knows.
+    #[test]
+    fn an_entry_that_is_not_finished_takes_nothing_away() {
+        linked::register();
+        let folder = std::env::temp_dir().join(format!("boardsim-unfinished-{}", std::process::id()));
+        for (id, number) in [("own-button", "PTS525"), ("own-chip", "XY999")] {
+            std::fs::create_dir_all(folder.join(id)).unwrap();
+            // as `parts new` leaves it: the "?" are still to be filled in
+            let entry = r#"name = "NUMBER"
+description = "Push button"
+manufacturer = "?"
+parts = ["NUMBER"]
+status = "assumed"
+leaves_out = "?"
+model = "Switch"
+[[datasheet]]
+title = "?"
+url = "?"
+[[package]]
+footprint = ["*"]
+[package.pads]
+"1" = "1"
+"2" = "1"
+"3" = "2"
+"4" = "2"
+[[match]]
+when = [{ id = ["NUMBER*"] }]
+"#
+            .replace("NUMBER", number);
+            std::fs::write(folder.join(id).join("part.toml"), entry).unwrap();
+        }
+        let library = library::Library::open(&[library::Shelf { folder: folder.clone(), user: true, index: false }]).unwrap();
+        let button = Component { value: "PTS525".into(), ..part("SW1", "own:SW_Push_Dual", "1=A 2=A 3=B 4=B") };
+        let found = crate::identify::identify(&library, &button);
+        assert_eq!(found.part.unwrap().model, "Switch", "{:?}", found.coverage);
+        assert!(found.coverage.why.contains("push button") && found.coverage.why.contains("mistake"), "{:?}", found.coverage);
+        assert!(found.findings.iter().any(|own| own.message.contains("not simulated the way its entry says")));
+        let chip = Component { value: "XY999".into(), ..part("U1", "own:XY999", "1=A 2=B") };
+        let found = crate::identify::identify(&library, &chip);
+        assert_eq!(found.part.unwrap().model, "Unmodelled");
+        assert!(found.findings.iter().any(|own| own.message.contains("does nothing here")));
+        std::fs::remove_dir_all(folder).unwrap();
+    }
 }
