@@ -13,7 +13,15 @@ pub fn matches(pattern: &str, text: &str) -> Option<Captures> {
 fn walk(pattern: &[u8], text: &[u8], captures: &mut Captures) -> bool {
     match pattern.first() {
         None => text.is_empty(),
-        Some(b'*') => (0..=text.len()).any(|skip| walk(&pattern[1..], &text[skip..], captures)),
+        Some(b'*') => match &pattern[1..] {
+            [] => true,
+            rest @ [b'*' | b'{', ..] => (0..=text.len()).any(|skip| walk(rest, &text[skip..], captures)),
+            // nearly all patterns go on with a letter, and nearly no text has it
+            [next, rest @ ..] => {
+                let mut places = text.iter().enumerate().filter(|(_, byte)| byte.eq_ignore_ascii_case(next));
+                places.any(|(at, _)| walk(rest, &text[at + 1..], captures))
+            }
+        },
         Some(b'{') => {
             let Some(end) = pattern.iter().position(|b| *b == b'}') else { return false };
             let inside = String::from_utf8_lossy(&pattern[1..end]).into_owned();
@@ -61,6 +69,8 @@ mod tests {
         assert!(matches("STM32F405?G*", "stm32f405?gt6").is_some());
         assert!(matches("*LGA-14*", "easyeda2kicad:LGA-14_L3.0").is_some());
         assert!(matches("BMP280", "BMP280X").is_none());
+        assert!(matches("*a*bc", "xabbc").is_some() && matches("*a*bc", "xabcb").is_none());
+        assert!(matches("a**", "a").is_some() && matches("*", "").is_some() && matches("*a", "").is_none());
         assert!(matches("", "").is_some());
     }
 
