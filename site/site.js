@@ -48,7 +48,7 @@ for (const place of document.querySelectorAll("[data-live]")) {
     const still = place.querySelector("picture");
     const { width, height } = place.querySelector("img");
     const frame = document.createElement("iframe");
-    Object.assign(frame, { src: place.dataset.live, title: "boardsim with the demo board" });
+    Object.assign(frame, { src: place.dataset.live, title: "Mintsy with the demo board" });
     frame.style.aspectRatio = `${width} / ${height}`;
     still.replaceWith(frame);
     frame.focus();

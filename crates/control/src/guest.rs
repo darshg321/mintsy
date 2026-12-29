@@ -119,7 +119,7 @@ impl Program {
 /// The output of a program that nobody watches goes into a file without a name.
 pub fn catch(command: &mut Command) -> Result<File, String> {
     let failed = |error: std::io::Error| format!("cannot keep the output of the program: {error}");
-    let path = host::temp_dir().join(format!("boardsim-exec-{}-{:?}.txt", host::process_id(), std::thread::current().id()));
+    let path = host::temp_dir().join(format!("mintsy-exec-{}-{:?}.txt", host::process_id(), std::thread::current().id()));
     let _ = host::fs::remove_file(&path);
     // `append`, because the program and what it starts share the file
     let file = File::options().create_new(true).append(true).read(true).open(&path).map_err(failed)?;

@@ -55,7 +55,7 @@ def all(root, here):
     # Packages and the online version are there only after somebody has built them.
     packages = {}
     folder = Path(os.environ.get("PACKAGES", root / ".tools/linux/out"))
-    for kind, pattern in (("deb", f"boardsim_{version}_*.deb"), ("archive", f"boardsim-{version}-*.tar.xz")):
+    for kind, pattern in (("deb", f"mintsy_{version}_*.deb"), ("archive", f"mintsy-{version}-*.tar.xz")):
         found = sorted(folder.glob(pattern), key=os.path.getmtime)
         if found:
             data = found[-1].read_bytes()

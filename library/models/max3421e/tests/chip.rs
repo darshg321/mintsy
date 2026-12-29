@@ -395,7 +395,7 @@ impl Disk {
 
 #[test]
 fn a_memory_stick_holds_files() {
-    let folder = std::env::temp_dir().join(format!("boardsim-stick-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-stick-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     std::fs::write(folder.join("NOTE.TXT"), "on the stick").expect("file");
     let mut host = host("UsbStick", json!({ "folder": folder.display().to_string(), "size_mb": 256 }));
@@ -404,7 +404,7 @@ fn a_memory_stick_holds_files() {
     assert_eq!(configuration[14..17], [8, 6, 0x50]);
     let mut disk = Disk { host, toggles: [false; 2], tag: 0 };
     let (inquiry, status) = disk.command(&[0x12, 0, 0, 0, 36, 0], 36, None);
-    assert_eq!((inquiry.len(), &inquiry[8..16], status), (36, &b"BoardSim"[..], 0));
+    assert_eq!((inquiry.len(), &inquiry[8..16], status), (36, &b"Mintsy  "[..], 0));
     assert_eq!(disk.command(&[0; 6], 0, None).1, 0, "ready");
     let (capacity, _) = disk.command(&[0x25, 0, 0, 0, 0, 0, 0, 0, 0, 0], 8, None);
     assert_eq!(capacity, [0, 7, 0xFF, 0xFF, 0, 0, 2, 0], "256 MB in blocks of 512");

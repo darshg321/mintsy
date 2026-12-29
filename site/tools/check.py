@@ -110,14 +110,14 @@ def commands():
     own = {"open", "run", "page", "mcp", "help"}
     for file in pages():
         for block in re.findall(r"<(?:pre|code)[^>]*>(.*?)</(?:pre|code)>", file.read_text(), re.S):
-            for line in re.findall(r"(?:^|\$ )boardsim ([a-z].*)$", re.sub(r"<[^>]+>", "", html.unescape(block)), re.M):
+            for line in re.findall(r"(?:^|\$ )mintsy ([a-z].*)$", re.sub(r"<[^>]+>", "", html.unescape(block)), re.M):
                 words = line.split(" -- ")[0].split()
                 name = next((name for name in (" ".join(words[:2]), words[0]) if name in known or name in own), None)
                 if name is None:
-                    wrong(file.relative_to(SITE), f"there is no command: boardsim {line}")
+                    wrong(file.relative_to(SITE), f"there is no command: mintsy {line}")
                 for option in re.findall(r"--([a-z_-]+)", " ".join(words)) if name in known and name not in own else ():
                     if f"--{option.replace('-', '_')}" not in known[name] and option not in ("json", "on"):
-                        wrong(file.relative_to(SITE), f"boardsim {name} has no --{option}")
+                        wrong(file.relative_to(SITE), f"mintsy {name} has no --{option}")
 
 
 def light(colour):
@@ -139,7 +139,7 @@ def colours():
             found = contrast(table[front], table[back])
             if found < least:
                 # The other themes are the work of others and are shown as they are. Ours have to be right.
-                (wrong if name.startswith("boardsim") or name.startswith("high") else lambda *words: print("note:", *words))(
+                (wrong if name.startswith("mintsy") or name.startswith("high") else lambda *words: print("note:", *words))(
                     f"theme {name}", f"{front} on {back} is {found:.2f}, less than {least}")
 
 
@@ -201,7 +201,7 @@ def live():
         page.run("document.querySelector('.live a.button').click()")
         for _ in range(60):
             time.sleep(1)
-            seconds = page.run("document.querySelector('.live iframe').contentWindow.boardsim?.about?.()?.seconds ?? 0")
+            seconds = page.run("document.querySelector('.live iframe').contentWindow.mintsy?.about?.()?.seconds ?? 0")
             if seconds > 1:
                 print(f"the live board has run for {seconds:.1f} s")
                 return

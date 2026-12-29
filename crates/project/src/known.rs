@@ -28,7 +28,7 @@ pub struct Place {
 }
 
 impl Known {
-    /// `~/.config/boardsim/projects.txt`, and the trash of the desktop.
+    /// `~/.config/mintsy/projects.txt`, and the trash of the desktop.
     pub fn usual() -> Result<Self> {
         let none = "this user has no home folder";
         Ok(Self { list: host::config_dir().ok_or(none)?.join("projects.txt"), trash: host::trash_dir().ok_or(none)? })

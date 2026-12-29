@@ -1,5 +1,5 @@
 //! How long real boards take. Run by hand: `cargo test --profile fast -p e2e --test speed -- --ignored --nocapture --test-threads=1`,
-//! with `BOARDSIM_BOARDS="pico corne"` only these.
+//! with `MINTSY_BOARDS="pico corne"` only these.
 #![allow(clippy::unwrap_used)]
 use machine::Machine;
 use std::path::Path;
@@ -16,12 +16,12 @@ fn cpu_seconds() -> f64 {
 #[ignore = "measures time"]
 fn boards() {
     linked::register();
-    let only = std::env::var("BOARDSIM_BOARDS").ok();
+    let only = std::env::var("MINTSY_BOARDS").ok();
     let boards = [("mini-air", 6), ("ultisense", 4), ("icey", 3), ("pico", 4), ("corne", 2), ("picorom", 2)];
     for (name, seconds) in boards.into_iter().filter(|(name, _)| only.as_ref().is_none_or(|only| only.contains(name))) {
         let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards").join(name);
         let mut loaded = kicad::load_board(&folder, kicad::Source::Schematic, &[]).unwrap();
-        if std::env::var("BOARDSIM_PHYSICS").is_ok_and(|physics| physics == "ideal") {
+        if std::env::var("MINTSY_PHYSICS").is_ok_and(|physics| physics == "ideal") {
             loaded.physics = kicad::Physics::Ideal;
         }
         let mut best = f64::INFINITY;

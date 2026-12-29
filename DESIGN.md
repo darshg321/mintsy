@@ -1,4 +1,4 @@
-# BoardSim design
+# Mintsy design
 
 Simulates a KiCad board running its real, unmodified firmware. Signals only: DC voltages, logic levels,
 buses. No inductance, no transients, no EMI.
@@ -43,8 +43,8 @@ One process, one thread for the simulation. Rust only, no C or Python dependenci
 | `host` | files, time and threads of the computer, or what a browser has instead |
 | `online` | the app as a page: the simulation in a worker, storage, examples |
 | `msp` | MSP and CLI client for Betaflight over a byte stream |
-| `app` | the `boardsim` binary |
-| `gui` | the desktop app `boardsim-gui` |
+| `app` | the `mintsy` binary |
+| `gui` | the desktop app `mintsy-gui` |
 
 ## cortexm
 
@@ -294,9 +294,9 @@ Everything known about a part is one folder, `library/<category>/<id>/`, with a 
 datasheet and the figures taken from it, how far to trust it, and which model simulates it. Tests and notes lie beside it. Entries
 are read from disk when a board is loaded, from these folders, where a later one adds parts or replaces the entry of the same name:
 
-1. `library/` of the program: beside the program or above it, in `share/boardsim/`, or in `$BOARDSIM_HOME`,
-2. `~/.config/boardsim/library`, for a user's own parts,
-3. every folder in `$BOARDSIM_LIBRARY`,
+1. `library/` of the program: beside the program or above it, in `share/mintsy/`, or in `$MINTSY_HOME`,
+2. `~/.config/mintsy/library`, for a user's own parts,
+3. every folder in `$MINTSY_LIBRARY`,
 4. `library/` next to the `board.toml` or the project.
 
 All entries together would take most of the time that loading takes. So what is needed to list them and to recognise a part (`Head`)
@@ -304,7 +304,7 @@ is kept in an index, `.index.json` in the library folder, and only the entries t
 made anew for every file whose size, time or content has changed; it is never needed, and never written beside a board. An entry with
 a mistake does not keep the board from loading: its part does nothing, and a finding names file, line and field. A library that is
 not there at all is an error. `library/models/` has the models with code, `library/datasheets/` the documents.
-`boardsim parts list` lists the entries, `boardsim parts show BMP280` shows one.
+`mintsy parts list` lists the entries, `mintsy parts show BMP280` shows one.
 
 **Modules made of parts.** An entry with the model `Module` lists under `[[inside]]` what is on it (`ref`, `value`, `symbol`, `wires` to its pads or to
 nets of its own, `at` and `size` in millimetres seen from above with pad 1 at the top left). When a board is loaded these parts take their place
@@ -316,14 +316,14 @@ Two transistors in one case are such a module too. Files of a project write "U5~
 **Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
 compiler and the `board` crate, the number for all sources of the crate and of the path crates it uses, so a file that does not fit is
 never loaded. Loading a board never compiles: a model without its file does nothing there, and one finding names all such parts.
-`boardsim parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `boardsim run` and the app do that by
-themselves and show how far they are. What the compiler leaves behind for crates of a user lies in `~/.cache/boardsim/compiler/<fingerprint>`, once for all his libraries;
+`mintsy parts build [MODEL..]` compiles what is missing or changed, all in one call of cargo; `mintsy run` and the app do that by
+themselves and show how far they are. What the compiler leaves behind for crates of a user lies in `~/.cache/mintsy/compiler/<fingerprint>`, once for all his libraries;
 of other versions only the last one is kept. A program that runs for long, like the app and the MCP server, sees new entries and models with
-the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.boardsim]`; that pays for processors
+the next `load`. A crate asks for link-time optimisation with `lto = "fat"` in `[package.metadata.mintsy]`; that pays for processors
 only, and cargo leaves it out silently for a crate that is built as a Rust library at the same time, so `loader::build` compiles these alone.
 A crate in a user's `models/` is written exactly like those of the library (`board.workspace = true`) and needs no workspace of its own.
 
-`tools/package.sh FOLDER` packs an installed program: `boardsim`, `library/` with its compiled models and index, and the sources that
+`tools/package.sh FOLDER` packs an installed program: `mintsy`, `library/` with its compiled models and index, and the sources that
 somebody needs who writes a model. It starts without a compiler and never writes outside the caches in `library/`.
 
 ```toml
@@ -402,7 +402,7 @@ How to add a part, by hand or by an agent. Every step is a command, on the comma
 
 1. `parts new U3 BOARD` makes the entry from the symbol of U3: pads, names, maker's number, link of the datasheet. What only the datasheet knows
    is a `?`. `--model Ldo` names what simulates it (`parts models` lists them) and with it the figures that are needed. A name that nobody
-   has makes a crate in `models/<name>/`: a small example that works, with a test. It goes into `~/.config/boardsim/library`, or `--into FOLDER`.
+   has makes a crate in `models/<name>/`: a small example that works, with a test. It goes into `~/.config/mintsy/library`, or `--into FOLDER`.
 2. `parts fetch NAME` gets the datasheet and writes down its hash. If the maker no longer gives the document of an entry, the Internet Archive is
    asked for it; another hash is refused.
 3. Fill in the figures and the pinout, each with page and quote, and turn the example into the chip. A model reads all its numbers from the entry.
@@ -491,7 +491,7 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
   with traffic four times its longest pause. What does not come back was true until then. So a model reports every time, without a flag of its own for "said
   already" (the engine counts), or clears that flag when its chip starts; `Fabric::settled` ends one at once. Processors call `Fabric::loads` while a computer writes
   their program. Lists show what is so now, then `over`; `check`, counters and the app count only the first.
-- What boardsim cannot do is of the kind `library` with the severity `info` (`Finding::is_limit`): shown as "limit", never as a fault, and never counted.
+- What Mintsy cannot do is of the kind `library` with the severity `info` (`Finding::is_limit`): shown as "limit", never as a fault, and never counted.
 - The same at many pins of one part is one line with the pins in it (`control/src/alike.rs`). Give the label of a pin as one of the `refs`.
 - What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
   gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
@@ -681,7 +681,7 @@ that computer does:
   transfers of programs that talk to a device themselves.
 - `load_programs` plays the programming tool for the programs with `over`: an iCE40 through the MPSSE of an FTDI chip. What
   goes wrong is the finding `program-not-loaded`.
-- `exec` is `boardsim exec BOARD -- program args`: a real, unmodified program runs on this computer and finds the simulated
+- `exec` is `mintsy exec BOARD -- program args`: a real, unmodified program runs on this computer and finds the simulated
   board plugged in (pyftdi, iceprog, pyserial, esptool, a terminal program, a shell with all of them).
 
 **How `exec` works.** Three things that Linux gives every user, so there is no root, no kernel module, and nothing that
@@ -721,7 +721,7 @@ know when changing it:
 - Devices come one after the other, and only on a port whose last device has gone from `/sys`. The driver calls a port free a moment
   before the kernel has cleared it up, and would take the new device for the old one.
 - The board has to run in steps of `usb::FRAME` while there is traffic. The programs' timeouts run on the clock on the wall.
-- A test that needs the port skips itself without the setup, takes the lock `boardsim-vhci.lock` in the temporary folder, and touches only
+- A test that needs the port skips itself without the setup, takes the lock `mintsy-vhci.lock` in the temporary folder, and touches only
   devices below `vhci_hcd.0`: a real board may be plugged in. `tools/check-usb.sh` checks a whole board with real programs.
 - Whoever opens a port of the board has to be another process than the one that runs the board. A call to the driver may wait until the
   device leaves, the device leaves when its line closes, and the line closes when the process ends, which waits for the call.
@@ -788,7 +788,7 @@ needs is loaded from the library when the board is loaded, nothing else.
   goes on (`board::guard`, `board::chip_guard`). A processor borrows the board through `board::lend`, which brings it back in that case too.
 - What a processor module costs: nothing while running. Whole boards need as many instructions as with the chips linked in and optimised
   with them (thin LTO): Mini-Air 6 % fewer, ESP32-S3 2 to 3 % fewer, Icey 0 to 2 % more, results the same to the bit. Chips with a core in a
-  crate of its own ask for `lto = "fat"` (`[package.metadata.boardsim]`): that is 9 % for the STM32F405 and 2 % for the ESP32-S3, for 25 to 50 s of
+  crate of its own ask for `lto = "fat"` (`[package.metadata.mintsy]`): that is 9 % for the STM32F405 and 2 % for the ESP32-S3, for 25 to 50 s of
   compiling with 0.3 GB. `crates/machine/examples/board_speed.rs` measures it, on any board, loaded or `--linked`.
 - After loading, the first thing shown is: which parts are simulated, which only roughly, and which are not in the library yet.
   The board still runs with the others.
@@ -820,7 +820,7 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
   a new one named after the board is made in it, and that is said. Cancel leaves nothing behind.
 - The command line and MCP have nobody to ask in a window: `load` of a KiCad project without a project ends with what is missing and how to say it
   (`--project DIR`); an agent then asks its user or uses what it was told. `--temporary` runs a board without saving anything, and says so. `check` needs no project.
-- Opening the same KiCad project again, from anywhere, finds its project: the program keeps a list of the known project folders in `~/.config/boardsim`, paths only. A
+- Opening the same KiCad project again, from anywhere, finds its project: the program keeps a list of the known project folders in `~/.config/mintsy`, paths only. A
   project that was moved is asked for once; opening a project folder itself always works. `projects` lists them, `project new/rename/move/copy/delete` handle them; a deleted one goes to the trash.
 - Saving happens by itself, there is no save button. What a real board would remember after losing power is remembered, no more and no less: memories and the
   positions of switches, not the RAM. `reset --as-new` gives a board as it comes from the factory.
@@ -829,7 +829,7 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 - Writing is safe: whole files, renamed into place; a crash or a full disk costs at most the last seconds and never the project. One running session per
   project; a second one attaches to it. Old runs and recordings are never deleted unasked; their size is shown.
 - A project folder is complete: copied to another computer or put into git (with a `.gitignore` for the large files) it works there.
-- **Own parts** are made in the user's library (`~/.config/boardsim/library`), where every board finds them. Whatever a board uses of it is copied into `library/` of its project when it is switched on, entries and
+- **Own parts** are made in the user's library (`~/.config/mintsy/library`), where every board finds them. Whatever a board uses of it is copied into `library/` of its project when it is switched on, entries and
   crates, with the modules that are built already. `library/copies.toml` says where each copy came from and what it was then: as long as nobody has changed the copy, it follows the original. What was changed or put there
   by hand belongs to the project, and in a project its own library counts most (`project/src/parts.rs`).
 - What the drawing does not say is told once, with `value PART 12MHz` (`--figures`, `--fitted`, `--as-drawn`), or by a click on the value in the app. It stands in `board.toml` under `[parts.Y1]`; the KiCad files stay as they are.
@@ -845,8 +845,8 @@ the setting `save` and the parameter `image`. A program is flashed once, when it
 built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
 
 **Tests stay away from the user.** `host/src/own.rs` is the only place that knows where settings, caches, notes and the trash of a user are. A program that cargo has built as a test or an
-example gets others there by itself: a folder of its own in `/tmp`, and for what takes long to make `target/debug/tests`. A program that a test starts needs `BOARDSIM_APART=FOLDER` and
-stops without it (`common::boardsim` in `crates/app/tests`). Neither plugs its boards into the USB of this computer unless a test says `usb connect`. `online/tests/sources.rs`, which every landing runs
+example gets others there by itself: a folder of its own in `/tmp`, and for what takes long to make `target/debug/tests`. A program that a test starts needs `MINTSY_APART=FOLDER` and
+stops without it (`common::mintsy` in `crates/app/tests`). Neither plugs its boards into the USB of this computer unless a test says `usb connect`. `online/tests/sources.rs`, which every landing runs
 first, finds whoever goes another way. Programs that are packed for others know nothing of this.
 
 Names of files in commands are meant from the folder in which they are typed: arguments of the kinds `File` and `NameOrFile` are written out by `args::place_files` before a command goes to the program that runs the board.
@@ -855,10 +855,10 @@ Names of files in commands are meant from the folder in which they are typed: ar
 
 The owner, Dec 28: "once its done also make it easy to install on linux". The last step, when the rest stands; until then nothing may be built that stands in its way.
 
-- **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./boardsim.deb`), and for every
+- **One download, one step, no compiler, no Rust, no KiCad.** A `.deb` for Pop!_OS, Ubuntu and Debian (double click or `apt install ./mintsy.deb`), and for every
   other distribution one archive with an install script that needs no root and puts everything under `~/.local`. Both can be removed without a trace, apart from
   the projects, which the user has put where they are.
-- **What is in it:** `boardsim`, `boardsim-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
+- **What is in it:** `mintsy`, `mintsy-gui`, the library with all modules ready built, the menu entry with icon and file type, shell completions, licences of
   everything used. The datasheets are not in it (size, copyright): `parts fetch` gets the one that is asked for.
 - **Virtual USB** works with the `.deb` for whoever sits at the computer, see "Other programs see a real board"; the archive prints the setup, as today.
 - **Own parts with code** need Rust; the sources of the interface come along, and `parts build` says what is missing.
@@ -867,7 +867,7 @@ The owner, Dec 28: "once its done also make it easy to install on linux". The la
 - Checked in clean virtual machines of five distributions: install, run a board, the app with Wayland and X11, USB, sleep, a newer version, remove.
 - How: `tools/release.sh` builds both in a closed-off Ubuntu 22.04 (`tools/build-root.sh`, `bwrap`, no root, no network), the same bytes for the same commit and programs of examples;
   `tools/linux/` has what belongs to a desktop, `tools/linux/make.sh` puts it together, `tools/test-release.sh` tries it in `qemu`. The version stands in `Cargo.toml` only.
-  KiCad keeps its files: boardsim offers itself for `.kicad_pro`, but in an entry of its own (`run-in-boardsim.desktop`) that comes after KiCad's.
+  KiCad keeps its files: Mintsy offers itself for `.kicad_pro`, but in an entry of its own (`run-in-mintsy.desktop`) that comes after KiCad's.
 - Nothing is uploaded or published without the owner's word.
 
 ### Datasheets
@@ -890,7 +890,7 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 
 ### KiCad files
 
-boardsim reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
+Mintsy reads the files themselves: `.kicad_pro`, `.kicad_sch` with its sheets, `.kicad_pcb`, of KiCad 7 and every later version. KiCad does not
 have to be installed, and nothing of the program or its normal tests calls it. The `crates/kicad` reader builds the nets from the drawing
 as KiCad does, and draws the board for the app. `kicad::draw_schematic` draws the sheets: paths and texts with
 what each of them is, for its colour, and what it belongs to (part and pad, net, sheet), with free places for voltages and currents. Letters are our own, as wide as
@@ -901,11 +901,11 @@ while developing: its netlist of the same project must equal ours.
 ### One set of commands
 
 Every feature is a command in one registry (crate `control`): name, one-line description, typed arguments and result as JSON. The command
-line, the MCP server (`boardsim mcp`, stdio) and the app are thin and generated or driven from it. A feature that is missing in one of
+line, the MCP server (`mintsy mcp`, stdio) and the app are thin and generated or driven from it. A feature that is missing in one of
 them is a bug, and a test compares them. Nothing of it listens on the network: programs reach a running board through a socket in a folder that only
 its owner can open.
 
-A running board is a session. `boardsim run` starts one; other `boardsim` calls and agents attach to it and see the same
+A running board is a session. `mintsy run` starts one; other `mintsy` calls and agents attach to it and see the same
 board as the app. Results are short by default, complete on request, and errors say what to do next, so that an AI agent can load
 a board, see what is missing, add parts, program, run, measure and judge it without a person.
 
@@ -954,7 +954,7 @@ and for machines without the setup.
   (`usb/src/watchdog.rs`) closes the lines of a board that hangs; those of one that dies close by themselves.
 - The thread that answers the kernel must never wait for the kernel: no file of a device in `/dev` is opened there, and nothing in `/sys` is read that takes the lock of the
   device (`uevent` does on some kernels, and then the USB of the whole computer stands still).
-- With the `.deb`, whoever sits at the computer needs no setup: polkit lets him start `/usr/lib/boardsim/plug-in` as root, twenty lines that load the driver and hand
+- With the `.deb`, whoever sits at the computer needs no setup: polkit lets him start `/usr/lib/mintsy/plug-in` as root, twenty lines that load the driver and hand
   it a socket, and udev gives him the devices (`uaccess`). Nobody has to be put into a group or to log in again. Over ssh the setup is needed.
 
 ### The app
@@ -970,10 +970,10 @@ desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, wi
 - Docks, all closed at first, their sizes remembered: left a list of what is on the board, right what is chosen, below the tools as tabs, only
   those that the board has something for. A click on the board opens the right one and moves nothing, because the next click may follow.
 - **Ctrl+Shift+P finds everything that can be done, Ctrl+P every part, net and pin.** A command without a place of its own gets a form there, made
-  from the table. Every action has a key, tooltips show it, and `Ctrl+K` changes it (`~/.config/boardsim/keys.json`).
+  from the table. Every action has a key, tooltips show it, and `Ctrl+K` changes it (`~/.config/mintsy/keys.json`).
 - Problems are shown as an editor shows them: a mark at the part, the sentence under the mouse, F8 to the next.
 - Two themes, dark and light, as the system has it. All colours are in one table (`theme.rs`), and a test measures their contrast.
-- The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
+- The app is a program of its own, `mintsy-gui`, so that `mintsy` (command line, MCP) stays small. `mintsy` without arguments opens it. The simulation
   runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
 - It also shows a board that a terminal or an agent has switched on, live: `Desk::watch` follows the chosen board, whoever runs it (`wire::follow`: after
   `{"command": "follow"}` a connection carries `Live` as parcels, as between page and worker). Everybody sees and does the same. Closing the window, or opening another
@@ -1017,7 +1017,7 @@ style of kicad; stuff like settings menu for the app etc should also exist where
   gives what fits the thing under the pointer.
 - **Settings** (`Ctrl+,`, and in the menu): a window with a search field and few groups. Appearance: theme (system, dark, light), size of the interface, colours of the board (from KiCad
   or ours), what labels show. Mouse and keys: zoom and drag as in KiCad or as on a touchpad, all keys. Simulation: speed, contact bounce, plugging USB into this computer
-  by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/boardsim/settings.toml` and can be reached by command (`config`).
+  by itself. Library and projects: folders. Everything acts at once, has a "back to default", is kept in `~/.config/mintsy/settings.toml` and can be reached by command (`config`).
 
 ### Online
 
@@ -1124,7 +1124,7 @@ radio pins and a balun, heat of several parts at once. Radiation is right within
 ### The copper in the running circuit
 
 `board` runs the circuit and knows no layout, `physics` knows copper and no circuit; `crates/circuit` makes the one for the other. `circuit::lay(&loaded, fabric)` gives the
-fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cache/boardsim/copper` (by a hash of the board file, the parts and what feeds the supplies). Without a layout, or with
+fabric a `board::Copper`, worked out on a thread of its own and kept in `~/.cache/mintsy/copper` (by a hash of the board file, the parts and what feeds the supplies). Without a layout, or with
 `physics = "ideal"` under `[board]`, wires are ideal and none of this costs anything.
 
 - **Edges** (`wires.rs`). Who drives a wire, how strongly, and whether it was driven or let go decides what arrives. That is asked once and kept (`Way`): for each listening pin the delay and the further changes, for each
@@ -1179,7 +1179,7 @@ all the things to a differnet program that would detect that board plugged in". 
    word from us, what the library lacks is added in the general way, real public firmware runs, its USB device is there for other programs, faults act as they should.
 2. **What they need**: processors ECP5, RP2040 and other Cortex-M chips (more STM32 families from one common base), AVR; HDMI/DVI pictures, SDRAM, stepper drivers with motors, heaters and
    thermistors that belong together, SD over SDIO, common sensors and supplies.
-3. **Themes**: several, all from one table of colours that a user can copy and change (`~/.config/boardsim/themes/*.toml`): two of our own, dark and light, some known free palettes with
+3. **Themes**: several, all from one table of colours that a user can copy and change (`~/.config/mintsy/themes/*.toml`): two of our own, dark and light, some known free palettes with
    their licence, high contrast. The board follows its own colours or the theme's.
 4. **Installing** as described above.
 5. **Online version**: the app compiled to WebAssembly, the library linked in, everything computed in the visitor's browser, nothing sent anywhere. Drop a KiCad project or open an example; programs from a
@@ -1188,7 +1188,7 @@ all the things to a differnet program that would detect that board plugged in". 
    clips of the app instead of drawings of it; our own words, colours, type and pictures, nothing copied. Try it online, download, how it works, the boards that run, for AI agents, the honest list of what is not simulated, documentation. It is served locally for
    the owner to look at; it goes on the internet only by his word.
 7. **End to end, last of all**, by somebody who has built none of it, on a clean system without our sources: from the site, by the online version and by the installer, with a board nobody here has seen; add what the library
-   lacks as a user or an agent would, run real firmware, press, plug, measure, record; then other programs that know nothing of boardsim (flasher, serial terminal, the maker's own tool) must find the
+   lacks as a user or an agent would, run real firmware, press, plug, measure, record; then other programs that know nothing of Mintsy (flasher, serial terminal, the maker's own tool) must find the
    board as they find a real one; close, open again, everything is there; remove it without a trace. What fails is repaired and the whole run is repeated.
 
 ## Acceptance

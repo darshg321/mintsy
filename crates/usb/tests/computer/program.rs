@@ -95,7 +95,7 @@ fn a_chip_without_the_engine() {
 #[test]
 fn a_board_file_loads_a_bitstream_through_a_usb_chip() {
     let data = bitstream(104_090);
-    let file = std::env::temp_dir().join(format!("boardsim-over-{}.bin", std::process::id()));
+    let file = std::env::temp_dir().join(format!("mintsy-over-{}.bin", std::process::id()));
     std::fs::write(&file, &data).expect("writes");
     let program =
         |pins| Program { processor: "U2".into(), file: file.clone(), over: Some("U6".into()), pins, ..Program::default() };

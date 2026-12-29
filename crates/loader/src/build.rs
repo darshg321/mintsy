@@ -150,7 +150,7 @@ struct Toolchain {
     cargo: PathBuf,
     /// Name of the toolchain for `rustup`, if another one than usual is needed.
     release: Option<String>,
-    /// The sources of `BoardSim`.
+    /// The sources of `Mintsy`.
     program: PathBuf,
 }
 
@@ -174,7 +174,7 @@ pub fn can_build() -> Result<(), String> {
 impl Toolchain {
     fn find() -> Result<Self, BuildError> {
         if host::IN_BROWSER {
-            return Err(error("a browser cannot compile models: that takes the installed BoardSim"));
+            return Err(error("a browser cannot compile models: that takes the installed Mintsy"));
         }
         let Some(cargo) = tool("cargo") else {
             return Err(error(
@@ -183,7 +183,7 @@ impl Toolchain {
             ));
         };
         let program =
-            program_folder().ok_or_else(|| error("the sources of BoardSim that this takes are not beside the library"))?;
+            program_folder().ok_or_else(|| error("the sources of Mintsy that this takes are not beside the library"))?;
         // "rustc 1.101.0 (4fe83d837 2026-12-22)"
         let there = tool("rustc").and_then(|rustc| Command::new(rustc).arg("--version").current_dir(&program).output().ok());
         let there = there.map_or_default(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned());
@@ -194,7 +194,7 @@ impl Toolchain {
         {
             let there = release(&there).unwrap_or_else(|| "none".to_owned());
             return Err(error(format!(
-                "that takes Rust {wanted}, with which this BoardSim is made, and this computer has {there}: install {wanted} with \
+                "that takes Rust {wanted}, with which this Mintsy is made, and this computer has {there}: install {wanted} with \
                  rustup, https://rustup.rs"
             )));
         }
@@ -337,7 +337,7 @@ fn few_at_once() -> Option<u64> {
     (gigabytes < 4).then_some(gigabytes.max(1))
 }
 
-/// In one step, because another `BoardSim` may be loading it.
+/// In one step, because another `Mintsy` may be loading it.
 pub(crate) fn put(from: &Path, to: &Path) -> std::io::Result<()> {
     let folder = to.parent().unwrap_or(Path::new("."));
     std::fs::create_dir_all(folder)?;
@@ -363,10 +363,10 @@ pub fn test(source: &Source, library: &Path) -> Result<Tested, BuildError> {
     // with the profile of modules, so that what both need is compiled once
     command.args(["test", "--profile", "module", "--no-fail-fast", "--package", &source.name, "--target-dir"]);
     command.arg(target);
-    let folders = std::env::var_os("BOARDSIM_LIBRARY").unwrap_or_default();
+    let folders = std::env::var_os("MINTSY_LIBRARY").unwrap_or_default();
     let folders = std::env::split_paths(&folders).filter(|folder| !folder.as_os_str().is_empty()).chain([library.to_owned()]);
-    command.env("BOARDSIM_LIBRARY", std::env::join_paths(folders).unwrap_or_default());
-    command.env("BOARDSIM_HOME", &toolchain.program);
+    command.env("MINTSY_LIBRARY", std::env::join_paths(folders).unwrap_or_default());
+    command.env("MINTSY_HOME", &toolchain.program);
     let output =
         command.stdin(Stdio::null()).output().map_err(|why| error(format!("the Rust compiler does not start: {why}")))?;
     let (said, wrong) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));

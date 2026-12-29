@@ -20,7 +20,7 @@ again.port1.onmessage = () => {
 };
 
 /** Called from inside the program, while it is busy. */
-globalThis.boardsim_progress = text => say({ progress: text });
+globalThis.mintsy_progress = text => say({ progress: text });
 
 const say = message => postMessage(message);
 function send(messages) {
@@ -38,7 +38,7 @@ function attempt(does) {
     return does();
   } catch (error) {
     simulation = undefined;
-    say({ crashed: globalThis.boardsim_trouble ?? String(error) });
+    say({ crashed: globalThis.mintsy_trouble ?? String(error) });
   }
 }
 
@@ -108,7 +108,7 @@ async function start({ program, keep, aside }) {
     // only one tab of this page at a time writes files
     const is_ours = await new Promise(resolve => {
       const hold = lock => (resolve(!!lock), lock && new Promise(() => {}));
-      navigator.locks.request("boardsim-files", { ifAvailable: true }, hold);
+      navigator.locks.request("mintsy-files", { ifAvailable: true }, hold);
     });
     const files = await Store.open();
     const there = await files.all();
@@ -117,7 +117,7 @@ async function start({ program, keep, aside }) {
       simulation.order(message);
     }
     if (is_ours) store = files;
-    else say({ unsaved: "BoardSim is open in another tab, which keeps the files" });
+    else say({ unsaved: "Mintsy is open in another tab, which keeps the files" });
   } catch (error) {
     say({ unsaved: String(error) });
   }

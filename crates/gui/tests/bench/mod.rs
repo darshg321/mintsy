@@ -29,11 +29,11 @@ impl Drop for Bench {
 pub fn folder() -> PathBuf {
     static NUMBER: AtomicUsize = AtomicUsize::new(0);
     let folder =
-        std::env::temp_dir().join(format!("boardsim-gui-{}-{}", std::process::id(), NUMBER.fetch_add(1, Ordering::Relaxed)));
+        std::env::temp_dir().join(format!("mintsy-gui-{}-{}", std::process::id(), NUMBER.fetch_add(1, Ordering::Relaxed)));
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }
-/// The board of the tests of `boardsim`, with a second button from the supply to the boot pin.
+/// The board of the tests of `mintsy`, with a second button from the supply to the boot pin.
 pub fn demo(folder: &Path) -> String {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../app/tests/demo/demo.net");
     let part = "(comp (ref \"SW2\") (value \"SW_Push\") (footprint \"Button_Switch_SMD:SW_SPST_B3U-1000P\") (libsource (lib \"Switch\") (part \"SW_Push\") (description \"\")))";

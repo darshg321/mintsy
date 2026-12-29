@@ -101,13 +101,13 @@ fn listen(mut holder: Child, out: &SyncSender<Heard>) {
     let _ = holder.stderr.take().map(|mut errors| errors.read_to_string(&mut why));
     let _ = holder.wait();
     // the holder is this program too, and puts its name before what it says on a command line
-    let why = why.trim().trim_start_matches("boardsim: ");
+    let why = why.trim().trim_start_matches("mintsy: ");
     let why = if why.is_empty() { "the port was closed" } else { why };
     let _ = out.send(Heard::Ended(why.to_owned()));
 }
 
-/// What a port says that boardsim has let go of because another program wants it. The name of that program comes before it.
-pub const OTHERS: &str = "has this port open, so boardsim has let go of it until that is over";
+/// What a port says that Mintsy has let go of because another program wants it. The name of that program comes before it.
+pub const OTHERS: &str = "has this port open, so Mintsy has let go of it until that is over";
 
 /// Another process that has this file open, as far as this user may look: "esptool (4711)".
 #[cfg(target_os = "linux")]
@@ -226,7 +226,7 @@ mod tests {
     #[test]
     fn a_holder_that_has_much_to_say_ends_too() {
         // `yes` says its arguments again and again, and never looks at its input
-        let port = format!("/dev/boardsim-nobody-{}", std::process::id());
+        let port = format!("/dev/mintsy-nobody-{}", std::process::id());
         let mut line = RealLine::open(Path::new("yes"), &port, Line { baud: 9600, dtr: false, rts: false }).unwrap();
         until("it starts", || runs(&port));
         // it comes faster than it is read, and still nobody reads for ever

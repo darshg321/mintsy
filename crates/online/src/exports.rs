@@ -15,13 +15,13 @@ const KEPT: &str = "/home";
 pub(crate) fn tell_troubles() {
     std::panic::set_hook(Box::new(|why| {
         let why = JsValue::from_str(&why.to_string());
-        let _ = js_sys::Reflect::set(&js_sys::global(), &JsValue::from_str("boardsim_trouble"), &why);
+        let _ = js_sys::Reflect::set(&js_sys::global(), &JsValue::from_str("mintsy_trouble"), &why);
     }));
 }
 
 /// Hands a line about long work to the scripts at once, while this program goes on with it.
 fn progress(text: &str) {
-    let says = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("boardsim_progress"));
+    let says = js_sys::Reflect::get(&js_sys::global(), &JsValue::from_str("mintsy_progress"));
     if let Some(says) = says.ok().and_then(|says| says.dyn_into::<js_sys::Function>().ok()) {
         let _ = says.call1(&JsValue::NULL, &JsValue::from_str(text));
     }

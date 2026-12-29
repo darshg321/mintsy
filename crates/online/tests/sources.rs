@@ -131,7 +131,7 @@ fn nobody_finds_the_folders_of_the_user_alone() {
     assert!(files.len() > 300, "{}", files.len());
     // in pieces, or this file would be one of those that it looks for
     let folders = ["CONFIG", "CACHE", "STATE", "DATA"].map(|kind| format!("XDG_{kind}_HOME"));
-    let program = ["CARGO_BIN", "EXE_boardsim"].join("_");
+    let program = ["CARGO_BIN", "EXE_mintsy"].join("_");
     // reads the program as a file
     let allowed = ["host/src/own.rs", "app/tests/common/mod.rs", "app/tests/base.rs"];
     let mut wrong = Vec::new();
@@ -146,7 +146,7 @@ fn nobody_finds_the_folders_of_the_user_alone() {
     }
     assert!(
         wrong.is_empty(),
-        "use the folders of `host` (host/src/own.rs) and `common::boardsim` (app/tests/common):\n{}",
+        "use the folders of `host` (host/src/own.rs) and `common::mintsy` (app/tests/common):\n{}",
         wrong.join("\n")
     );
 }

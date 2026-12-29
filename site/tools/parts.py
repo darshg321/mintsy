@@ -22,7 +22,7 @@ def data(facts, name):
 
 def choices(facts):
     """The themes of the app as buttons that need no script."""
-    files = sorted((facts["root"] / "crates/gui/themes").glob("*.toml"), key=lambda file: (not file.stem.startswith("boardsim"), file.stem))
+    files = sorted((facts["root"] / "crates/gui/themes").glob("*.toml"), key=lambda file: (not file.stem.startswith("mintsy"), file.stem))
     out = []
     for file in files:
         theme = tomllib.loads(file.read_text())
@@ -69,7 +69,7 @@ def verdicts(facts):
         rows = "".join(f'<dt>{html.escape(point["what"])}</dt><dd>{html.escape(point["why"])}</dd>' for point in points)
         columns.append(f'<div><p class="kind">{SIGNS[kind]}{heads[kind]}</p><dl>{rows}</dl></div>')
     return (f'<div class="rows verdicts">{"".join(columns)}</div>'
-            '<p class="under">From the review of the demo board that comes with boardsim, in the words of the program.</p>')
+            '<p class="under">From the review of the demo board that comes with mintsy, in the words of the program.</p>')
 
 
 def trial(facts):
@@ -91,7 +91,7 @@ def trial(facts):
                     f'{"" if at < 360 else " text-anchor=end"}>{text}</text>' for at, row, text in words)
     return (f'<figure class="shot"><div class="trial" tabindex="0"><svg viewBox="0 0 {wide} {line + 28}" role="img" aria-label="Timeline of {len(calls)} calls in {end // 60:.0f} minutes and {end % 60:.0f} seconds">'
             f'{notes}{ticks}<path class="axis" d="M0 {line}.5H{wide}"/>{minutes}</svg></div>'
-            f'<figcaption>{len(calls)} calls to boardsim, {end // 60:.0f} minutes and {end % 60:.0f} seconds from the first to the last. Each stroke is one. Between them the agent thinks, reads and writes. Short strokes were refused, with a sentence that says what to do instead.</figcaption></figure>')
+            f'<figcaption>{len(calls)} calls to mintsy, {end // 60:.0f} minutes and {end % 60:.0f} seconds from the first to the last. Each stroke is one. Between them the agent thinks, reads and writes. Short strokes were refused, with a sentence that says what to do instead.</figcaption></figure>')
 
 
 def gaps(facts):
@@ -232,7 +232,7 @@ def commands(facts):
         for one in mine:
             del left[one["name"]]
             given = "".join(f"<dt>{html.escape(name)}</dt><dd>{inline(about)}</dd>" for name, about in one["arguments"])
-            usage = html.escape(one["usage"].removeprefix("boardsim "))
+            usage = html.escape(one["usage"].removeprefix("mintsy "))
             rows.append(f'<div class="command" id="{one["name"].replace(" ", "-")}"><h3><code>{usage}</code></h3><p>{inline(one["about"])}</p>'
                         f'{f"<dl>{given}</dl>" if given else ""}</div>')
         if rows:
@@ -301,7 +301,7 @@ def boards(facts, ours=False):
 
 def credits(facts):
     rows = "".join(f'<li><b>{html.escape(board["name"])}</b> by {html.escape(board["by"])}.{source(facts, board)}</li>' for board in shown(facts) if not board.get("ours"))
-    return (f'<ul class="points">{rows}</ul><p>The pictures show these designs as boardsim draws them: its own colours, its labels and marks, no parts in three dimensions. '
+    return (f'<ul class="points">{rows}</ul><p>The pictures show these designs as mintsy draws them: its own colours, its labels and marks, no parts in three dimensions. '
             "The design itself was not changed. Where the licence of a board asks for it (CC BY-SA, CERN-OHL-S, GPL), the pictures and clips of it are under the same one.</p>")
 
 
@@ -340,7 +340,7 @@ def clock(facts):
         return ""
     columns = "".join(f'<div><h3>{html.escape(run["title"])}</h3><p class="heard">{html.escape(run["said"])}</p>'
                       f'<p>{html.escape(run["finding"] or "No findings.")}</p></div>' for run in data(facts, "physics")["runs"])
-    return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what boardsim found. A flash memory hangs on 33&nbsp;cm of clock line. '
+    return (f'<div class="rows">{columns}</div><p class="under">What the firmware wrote to the serial port, and what mintsy found. A flash memory hangs on 33&nbsp;cm of clock line. '
             "Computed from the copper as it is drawn, with usual values for what the datasheets leave out.</p>")
 
 

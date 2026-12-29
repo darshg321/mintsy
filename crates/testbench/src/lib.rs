@@ -21,9 +21,9 @@ pub fn by_edges() -> bool {
 }
 
 /// Something that a test needs is not on this computer, and the test ends without a result. Where everything should be there, that
-/// is a failure: with `BOARDSIM_E2E=all` in the environment.
+/// is a failure: with `MINTSY_E2E=all` in the environment.
 pub fn missing(what: impl std::fmt::Display) {
-    assert!(std::env::var_os("BOARDSIM_E2E").is_none_or(|which| which != "all"), "missing, and nothing may be skipped: {what}");
+    assert!(std::env::var_os("MINTSY_E2E").is_none_or(|which| which != "all"), "missing, and nothing may be skipped: {what}");
     println!("skipped: missing: {what}");
 }
 
@@ -114,7 +114,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
     parts::model(&spec)
 }
 
-/// The library of the program and those of the user, `$BOARDSIM_LIBRARY` among them.
+/// The library of the program and those of the user, `$MINTSY_LIBRARY` among them.
 pub fn library() -> &'static Library {
     static LIBRARY: LazyLock<Library> =
         LazyLock::new(|| Library::open(&Library::users(None)).unwrap_or_else(|why| panic!("{why}")));

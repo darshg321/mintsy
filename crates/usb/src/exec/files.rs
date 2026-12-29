@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 const COMMON: [&str; 6] = ["null", "zero", "full", "random", "urandom", "tty"];
 /// Where serial ports wait that have no name yet. A device file can only come into the program's `/dev` before it starts,
 /// but it can be renamed from outside later. A link would not do: programs look for a port under its real name.
-const SPARE: &str = "boardsim";
+const SPARE: &str = "mintsy";
 
 pub(super) struct Files(PathBuf);
 
@@ -23,7 +23,7 @@ impl Files {
     pub fn new() -> io::Result<Self> {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let place = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from).filter(|path| path.is_dir());
-        let name = format!("boardsim-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
+        let name = format!("mintsy-{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed));
         let files = Self(place.unwrap_or_else(std::env::temp_dir).join(name));
         fs::create_dir(&files.0)?;
         for folder in ["dev/bus/usb/001", "dev/pts", "dev/shm", "bus/usb/devices", "bus/usb/drivers", "class/tty"] {
@@ -85,7 +85,7 @@ impl Files {
     }
     /// Its folder below `/sys`.
     fn device(address: u8) -> String {
-        format!("devices/boardsim/usb1/{}", Self::place(address))
+        format!("devices/mintsy/usb1/{}", Self::place(address))
     }
 
     pub fn add_device(&self, address: u8, device: &Description) -> io::Result<()> {
@@ -160,7 +160,7 @@ impl Files {
         let of_its_own = !name.starts_with("ttyACM");
         let parent = match owner {
             Some((address, configuration, interface)) => Self::interface(address, configuration, interface),
-            None => "devices/boardsim/ports".to_owned(),
+            None => "devices/mintsy/ports".to_owned(),
         };
         let parent = if of_its_own { format!("{parent}/{name}") } else { parent };
         let folder = format!("{parent}/tty/{name}");

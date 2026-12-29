@@ -1,8 +1,8 @@
 #!/bin/sh
 set -e
-if [ "$1" = remove ] && [ -e /etc/apparmor.d/boardsim ]; then
+if [ "$1" = remove ] && [ -e /etc/apparmor.d/mintsy ]; then
     if [ -d /sys/kernel/security/apparmor ] && command -v apparmor_parser > /dev/null; then
-        apparmor_parser -R /etc/apparmor.d/boardsim || true
+        apparmor_parser -R /etc/apparmor.d/mintsy || true
     fi
-    rm -f /etc/apparmor.d/boardsim
+    rm -f /etc/apparmor.d/mintsy
 fi

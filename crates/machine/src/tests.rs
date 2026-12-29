@@ -45,7 +45,7 @@ fn codes(machine: &mut Machine) -> Vec<&'static str> {
 struct Image(PathBuf);
 impl Image {
     fn new(name: &str, data: &[u8]) -> Self {
-        let path = std::env::temp_dir().join(format!("boardsim-machine-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-machine-{}-{name}", std::process::id()));
         std::fs::write(&path, data).unwrap();
         Self(path)
     }

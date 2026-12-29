@@ -126,7 +126,7 @@ pub fn forget_work() {
 /// The simulation has ended by a mistake in the program: nothing will be answered any more.
 pub fn crashed(why: &str) {
     state(|state| {
-        let why = format!("The simulation has stopped because of a mistake in BoardSim: {why}. Load this page again to go on.");
+        let why = format!("The simulation has stopped because of a mistake in Mintsy: {why}. Load this page again to go on.");
         std::mem::take(&mut state.asked).into_values().for_each(|asked| asked.put(Err(why.clone())));
         state.seen = Seen { trouble: Some(why.clone()), ..Seen::default() };
         state.crashed = Some(why);

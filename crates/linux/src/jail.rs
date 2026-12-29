@@ -33,7 +33,7 @@ const STEPS: [&str; 4] = [
      kernel.apparmor_restrict_unprivileged_userns, or a container)",
     // Ubuntu gives everybody a namespace, but without any rights in it
     "AppArmor allows a namespace of their own only to programs that it knows (kernel.apparmor_restrict_unprivileged_userns); the .deb \
-     of BoardSim makes it known. Without that, `usb connect` lets a program that is started as usual find the board",
+     of Mintsy makes it known. Without that, `usb connect` lets a program that is started as usual find the board",
     "cannot put the simulated devices in place of the real ones",
     "cannot watch the system calls of the program",
 ];

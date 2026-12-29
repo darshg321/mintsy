@@ -62,7 +62,7 @@ impl Project {
     }
     /// The state that `harness` may have goes into its own file and not into this one.
     pub fn write_harness(&self, harness: &Harness) -> Result {
-        let head = "# Made by BoardSim, and written again when something is plugged in or programmed. It may be edited while the board is off.\n\n";
+        let head = "# Made by Mintsy, and written again when something is plugged in or programmed. It may be edited while the board is off.\n\n";
         let text = harness.to_text(&self.folder).map_err(|error| format!("{error:#}"))?;
         disk::write(&self.board_file(), format!("{head}{text}").as_bytes())
     }

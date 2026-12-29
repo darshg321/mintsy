@@ -144,7 +144,7 @@ impl Machine {
 fn maker(model: &str) -> Result<NewProcessor, String> {
     match loader::find(model)? {
         Some((_, Make::Processor(new))) => Ok(new),
-        _ => Err(format!("BoardSim has no CPU for {model}")),
+        _ => Err(format!("Mintsy has no CPU for {model}")),
     }
 }
 

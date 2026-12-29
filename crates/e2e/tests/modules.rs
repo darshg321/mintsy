@@ -11,7 +11,7 @@ const MS: Ns = 1_000_000;
 
 /// For the files of one test.
 fn folder(name: &str) -> PathBuf {
-    let folder = std::env::temp_dir().join(format!("boardsim-{name}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     folder
 }

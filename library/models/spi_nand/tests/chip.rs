@@ -170,7 +170,7 @@ fn contents_go_to_a_file_and_back() {
     let mut nand = Nand::new();
     nand.unlock();
     nand.write(700, 5, b"kept");
-    let file = std::env::temp_dir().join(format!("boardsim-nand-{}.img", std::process::id()));
+    let file = std::env::temp_dir().join(format!("mintsy-nand-{}.img", std::process::id()));
     nand.0.give("save", file.to_str().unwrap());
     let image = std::fs::read(&file).unwrap();
     assert_eq!((image.len(), &image[700 * 2176 + 5..][..4]), (65536 * 2176, &b"kept"[..]));

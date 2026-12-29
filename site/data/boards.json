@@ -22,7 +22,7 @@
   "alt": "The Arduino Nano from above, a narrow board with a row of pins on each long side and the processor standing on its corner in the middle.",
   "about": "The small Arduino: ATmega328P and FT232R.",
   "runs": "avrdude resets it over the USB cable, the boot loader takes a sketch and gives it back for comparison, and then the sketch talks over the same cable.",
-  "lacks": "Its four small lights stay dark: the drawing does not name their pins, and boardsim takes them the wrong way round.",
+  "lacks": "Its four small lights stay dark: the drawing does not name their pins, and Mintsy takes them the wrong way round.",
   "pace": "nano"
  },
  {
@@ -74,7 +74,7 @@
   "alt": "Both halves of the Corne keyboard from above, each with its rows of key switches and three keys for the thumb.",
   "about": "A keyboard in two halves, each with an RP2040.",
   "runs": "Both halves run QMK. The one with the USB cable finds out that it speaks for both, asks the other over a single wire, and types what is pressed on either.",
-  "lacks": "The two knobs that one can add are not in the library. boardsim warns that both halves sometimes drive the wire between them against each other.",
+  "lacks": "The two knobs that one can add are not in the library. Mintsy warns that both halves sometimes drive the wire between them against each other.",
   "pace": "corne"
  },
  {
@@ -135,7 +135,7 @@
   "picture": "board-icey",
   "when": "own_boards",
   "name": "Icey",
-  "by": "the author of boardsim",
+  "by": "the author of Mintsy",
   "alt": "Icey from above, a square FPGA board.",
   "about": "An FPGA board: iCE40, FT2232H, flash, SD card, USB host, VGA.",
   "runs": "Its own demos draw on a VGA monitor. The faults that the real board had are found here as well."
@@ -145,7 +145,7 @@
   "picture": "board-ultisense",
   "when": "own_boards",
   "name": "Ultisense",
-  "by": "the author of boardsim",
+  "by": "the author of Mintsy",
   "alt": "Ultisense from above, with a radio module and many small sensors.",
   "about": "An ESP32-S3 with a battery, speakers and many sensors.",
   "runs": "Its Arduino firmware finds the sensors on their buses and reads them."
@@ -155,7 +155,7 @@
   "picture": "board-mini-air",
   "when": "own_boards",
   "name": "Mini-Air",
-  "by": "the author of boardsim",
+  "by": "the author of Mintsy",
   "alt": "Mini-Air from above, a small flight controller.",
   "about": "A flight controller for small drones: STM32F405, gyroscope, barometer, video overlay.",
   "runs": "Betaflight flies it on simulated motors."
@@ -167,7 +167,7 @@
   "name": "The demo board",
   "alt": "The demo board: a display with a small game, eight lights, three buttons and a knob.",
   "about": "STM32F405, a display, a pressure sensor, a knob, buttons and eight lights.",
-  "runs": "Drawn to have something of everything that one can press, turn and read. It comes with boardsim, and with the online version."
+  "runs": "Drawn to have something of everything that one can press, turn and read. It comes with Mintsy, and with the online version."
  },
  {
   "folder": "long-clock",

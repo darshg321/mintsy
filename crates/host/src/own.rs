@@ -2,25 +2,25 @@
 //! one of them, and this is the only place that knows where they are.
 //!
 //! Tests may not touch those of whoever runs them, neither by themselves nor through a program that they start. A test program gets others here, whether it
-//! asks for that or not. A program that a test starts has to be given some with `BOARDSIM_APART`, and stops when it has not. That goes by names and
+//! asks for that or not. A program that a test starts has to be given some with `MINTSY_APART`, and stops when it has not. That goes by names and
 //! places of files, so a program that is packed for others leaves it out (`build.rs`).
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
-/// Names a folder to use instead of the home folder for all that is kept: `$BOARDSIM_APART/.config/boardsim` and so on.
-pub const APART: &str = "BOARDSIM_APART";
+/// Names a folder to use instead of the home folder for all that is kept: `$MINTSY_APART/.config/mintsy` and so on.
+pub const APART: &str = "MINTSY_APART";
 
 /// Settings and what somebody has made for all boards.
 pub fn config_dir() -> Option<PathBuf> {
-    own("XDG_CONFIG_HOME", ".config").map(|folder| folder.join("boardsim"))
+    own("XDG_CONFIG_HOME", ".config").map(|folder| folder.join("mintsy"))
 }
 /// What can be made again: nothing is lost with it.
 pub fn cache_dir() -> Option<PathBuf> {
-    own("XDG_CACHE_HOME", CACHE).map(|folder| folder.join("boardsim"))
+    own("XDG_CACHE_HOME", CACHE).map(|folder| folder.join("mintsy"))
 }
 /// How the window was left, and notes for whoever looks for a mistake.
 pub fn state_dir() -> Option<PathBuf> {
-    own("XDG_STATE_HOME", ".local/state").map(|folder| folder.join("boardsim"))
+    own("XDG_STATE_HOME", ".local/state").map(|folder| folder.join("mintsy"))
 }
 /// The trash of the desktop, which is shared by all programs.
 pub fn trash_dir() -> Option<PathBuf> {
@@ -56,12 +56,12 @@ fn apart() -> Option<&'static Apart> {
         if let Some(folder) = std::env::var_os(APART).map(PathBuf::from).filter(|folder| folder.is_absolute()) {
             return Some(Apart { folder, kept: None });
         }
-        if option_env!("BOARDSIM_PACKED").is_some() || crate::IN_BROWSER {
+        if option_env!("MINTSY_PACKED").is_some() || crate::IN_BROWSER {
             return None;
         }
         if let Some(kept) = std::env::current_exe().ok().as_deref().and_then(tests_of) {
             crate::sweep_temp();
-            let folder = crate::temp_dir().join(format!("boardsim-test-{}", crate::process_id()));
+            let folder = crate::temp_dir().join(format!("mintsy-test-{}", crate::process_id()));
             return Some(Apart { folder, kept: Some(kept) });
         }
         let starter = started_by()?;
@@ -108,8 +108,7 @@ mod tests {
         ] {
             assert_eq!(kept(path).as_deref(), Some("/x/target/debug/tests"), "{path}");
         }
-        for path in
-            ["/x/target/debug/boardsim", "/usr/lib/boardsim/boardsim", "/home/x/build/boardsim", "/usr/bin/tool-0123456789abcdef"]
+        for path in ["/x/target/debug/mintsy", "/usr/lib/mintsy/mintsy", "/home/x/build/mintsy", "/usr/bin/tool-0123456789abcdef"]
         {
             assert_eq!(kept(path), None, "{path}");
         }

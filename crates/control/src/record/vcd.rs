@@ -14,7 +14,7 @@ pub struct VcdWriter<W: Write> {
 impl<W: Write> VcdWriter<W> {
     /// `nets`: index, name and level at the start.
     pub fn new(mut out: W, board: &str, nets: &[(usize, String, Level)]) -> io::Result<Self> {
-        writeln!(out, "$comment boardsim, {board} $end\n$timescale 1 ns $end\n$scope module board $end")?;
+        writeln!(out, "$comment Mintsy, {board} $end\n$timescale 1 ns $end\n$scope module board $end")?;
         let mut signals = Vec::new();
         for (order, (net, name, level)) in nets.iter().enumerate() {
             let code = code(order);

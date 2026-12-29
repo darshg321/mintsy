@@ -4,7 +4,7 @@ use crate::args::Args;
 use crate::world::World;
 use serde_json::Value;
 
-const WHY: &str = "a browser cannot start programs of this computer; the installed BoardSim can";
+const WHY: &str = "a browser cannot start programs of this computer; the installed Mintsy can";
 
 pub fn run(_: &Args) -> Result<Value, String> {
     Err(WHY.into())

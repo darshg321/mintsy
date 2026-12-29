@@ -1,4 +1,4 @@
-//! `boardsim-gui [BOARD]`: the app.
+//! `mintsy-gui [BOARD]`: the app.
 use eframe::egui;
 use gui::app::{App, SIZE};
 use gui::link::Link;
@@ -22,7 +22,7 @@ fn main() -> ExitCode {
         // started by a session for a real serial port, which its own process must not open
         Some(control::HOLD) => return finish(control::hold(&std::env::args().skip(2).collect::<Vec<_>>())),
         Some("--version") => {
-            println!("boardsim-gui {}", env!("CARGO_PKG_VERSION"));
+            println!("mintsy-gui {}", env!("CARGO_PKG_VERSION"));
             return ExitCode::SUCCESS;
         }
         Some("--desktop") => {
@@ -31,15 +31,15 @@ fn main() -> ExitCode {
         }
         Some("--help" | "-h") => {
             println!(
-                "boardsim-gui [--report] [BOARD]\n\nBOARD is a KiCad project (its folder or one of its files) or a board.toml.\n--report    says when it is closed how fast it was in a real window\n--desktop   prints an entry for the menu of the desktop"
+                "mintsy-gui [--report] [BOARD]\n\nBOARD is a KiCad project (its folder or one of its files) or a board.toml.\n--report    says when it is closed how fast it was in a real window\n--desktop   prints an entry for the menu of the desktop"
             );
             return ExitCode::SUCCESS;
         }
         _ => {}
     }
     let window = egui::ViewportBuilder::default()
-        .with_app_id("boardsim")
-        .with_title("boardsim")
+        .with_app_id("mintsy")
+        .with_title("mintsy")
         .with_inner_size(SIZE)
         .with_min_inner_size([560.0, 360.0])
         .with_decorations(false);
@@ -59,21 +59,21 @@ fn main() -> ExitCode {
             }
             Ok(Box::new(app))
         };
-    finish(eframe::run_native("boardsim", options, Box::new(start)).map_err(|error| error.to_string()))
+    finish(eframe::run_native("mintsy", options, Box::new(start)).map_err(|error| error.to_string()))
 }
 
 /// For the menu of the desktop. It is only printed: where it goes is up to whoever wants it.
 fn desktop_entry() -> String {
-    let program = std::env::current_exe().map_or_else(|_| "boardsim-gui".into(), |path| path.display().to_string());
+    let program = std::env::current_exe().map_or_else(|_| "mintsy-gui".into(), |path| path.display().to_string());
     format!(
-        "[Desktop Entry]\nType=Application\nName=boardsim\nComment=Runs KiCad boards with their real programs\nExec=\"{program}\" %f\n\
-         Icon=applications-electronics\nCategories=Development;Electronics;\nStartupWMClass=boardsim\nTerminal=false\n"
+        "[Desktop Entry]\nType=Application\nName=mintsy\nComment=Runs KiCad boards with their real programs\nExec=\"{program}\" %f\n\
+         Icon=applications-electronics\nCategories=Development;Electronics;\nStartupWMClass=mintsy\nTerminal=false\n"
     )
 }
 
 fn finish(result: Result<(), String>) -> ExitCode {
     if let Err(error) = result {
-        eprintln!("boardsim-gui: {error}");
+        eprintln!("mintsy-gui: {error}");
         return ExitCode::from(2);
     }
     ExitCode::SUCCESS

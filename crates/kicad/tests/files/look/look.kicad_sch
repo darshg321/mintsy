@@ -1,4 +1,4 @@
-(kicad_sch (version 20260306) (generator "boardsim") (generator_version "10.0") (uuid "7225ee31-195a-567d-9f02-628d4a63ca26") (paper "A3")
+(kicad_sch (version 20260306) (generator "mintsy") (generator_version "10.0") (uuid "7225ee31-195a-567d-9f02-628d4a63ca26") (paper "A3")
 (title_block (title "Everything that can be drawn"))
 (lib_symbols (symbol "Look:PINS" (pin_names (offset 1.016)) (exclude_from_sim no) (in_bom yes) (on_board yes)
 (property "Reference" "U" (at 0 0 0)  (effects (font (size 1.27 1.27)))) (property "Value" "PINS" (at 0 0 0)  (effects (font (size 1.27 1.27))))

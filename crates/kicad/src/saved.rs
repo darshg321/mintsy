@@ -140,7 +140,7 @@ mod tests {
 
     #[test]
     fn a_flat_board_file_says_the_same() {
-        let folder = std::env::temp_dir().join(format!("boardsim-flat-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-flat-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("p")).unwrap();
         std::fs::write(
             folder.join("base.toml"),

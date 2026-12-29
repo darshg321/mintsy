@@ -32,7 +32,7 @@ pub fn listen(app: &mut App, ui: &mut Ui, part: &str) {
     let busy = app.sound.recording.is_some();
     let button = ui.add_enabled(!busy && app.now.running, Button::new(if busy { "Listening" } else { "Listen" }));
     if button.on_hover_text(format!("Plays {LENGTH} s of what the speaker does")).clicked() {
-        let file = host::temp_dir().join(format!("boardsim-{}-{part}.wav", host::process_id()));
+        let file = host::temp_dir().join(format!("mintsy-{}-{part}.wav", host::process_id()));
         app.sound.recording = Some((app.link.ask("sound", json!({ "part": part, "seconds": LENGTH, "file": file })), file));
     }
 }

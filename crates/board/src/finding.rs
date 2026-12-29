@@ -175,7 +175,7 @@ impl Finding {
     pub fn is_open(&self) -> bool {
         self.over_ns.is_none()
     }
-    /// The firmware has met something that boardsim cannot do. That says nothing about the board.
+    /// The firmware has met something that Mintsy cannot do. That says nothing about the board.
     pub fn is_limit(&self) -> bool {
         self.kind == Kind::Library && self.severity == Severity::Info && self.first_ns > 0
     }

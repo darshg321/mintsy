@@ -8,7 +8,7 @@ publish.workspace = true
 workspace = true
 
 [[bin]]
-name = "boardsim-gui"
+name = "mintsy-gui"
 path = "src/main.rs"
 
 [dependencies]

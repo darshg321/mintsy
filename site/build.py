@@ -58,8 +58,8 @@ def themes():
 def style():
     every = themes()
     # Dark first. The light one follows the computer, and the choice of a theme on the front page beats both.
-    out = [f":root{{{colours(every['boardsim-dark'])}}}",
-           f"@media (prefers-color-scheme:light){{:root{{{colours(every['boardsim-light'])}}}}}"]
+    out = [f":root{{{colours(every['mintsy-dark'])}}}",
+           f"@media (prefers-color-scheme:light){{:root{{{colours(every['mintsy-light'])}}}}}"]
     out += [f":root:has(#theme-{name}:checked){{{colours(theme)}}}" for name, theme in every.items()]
     return "\n".join(out) + "\n" + (HERE / "style.css").read_text()
 
@@ -166,7 +166,7 @@ class Site:
         get = f'<a class="button" href="{page.up}download.html">Download</a>'
         foot = "".join(
             f"<div><h2>{title}</h2><ul>{''.join(f'<li>{link}</li>' for link in self.links(entries, page))}</ul></div>" for title, entries in FOOT)
-        title = "boardsim" if page.file == "index.html" else f"{page.title} - boardsim"
+        title = "Mintsy" if page.file == "index.html" else f"{page.title} - Mintsy"
         return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -184,7 +184,7 @@ class Site:
 <body>
 <a class="skip" href="#main">To the content</a>
 <header class="head"><div class="wide">
-<a class="name" href="{page.up}index.html">{mark}boardsim</a>
+<a class="name" href="{page.up}index.html">{mark}mintsy</a>
 <nav aria-label="Main">{menu}<span class="gap"></span>{ends}{get}</nav>
 <details><summary>Menu</summary><div>{menu}{ends}<a href="{page.up}download.html">Download</a></div></details>
 </div></header>
@@ -192,7 +192,7 @@ class Site:
 {body}
 </main>
 <footer class="foot"><div class="wide">
-<div><a class="name" href="{page.up}index.html">{mark}boardsim</a><p>{self.facts['about']}</p></div>
+<div><a class="name" href="{page.up}index.html">{mark}mintsy</a><p>{self.facts['about']}</p></div>
 {foot}
 </div></footer>
 </body>

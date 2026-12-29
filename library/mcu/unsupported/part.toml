@@ -5,7 +5,7 @@ generic = true
 rank = 10
 leaves_out = "everything: the firmware does not run"
 model = "Unmodelled"
-note = "microcontroller BoardSim has no CPU for: its firmware does not run and its pins float"
+note = "microcontroller Mintsy has no CPU for: its firmware does not run and its pins float"
 
 [[match]]
 when = [

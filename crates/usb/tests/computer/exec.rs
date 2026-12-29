@@ -44,7 +44,7 @@ struct Scratch(PathBuf);
 impl Scratch {
     fn new(name: &str, data: &[u8]) -> Self {
         let id = std::thread::current().id();
-        let path = std::env::temp_dir().join(format!("boardsim-test-{}-{id:?}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-test-{}-{id:?}-{name}", std::process::id()));
         fs::write(&path, data).expect("writes");
         Self(path)
     }
@@ -104,8 +104,8 @@ print("others", [p for p, s in kinds.items() if stat.S_ISBLK(s.st_mode) or stat.
                  and os.major(s.st_rdev) not in (1, 5, *range(136, 144))])
 for kind, major in (("usb", 189), ("ttyUSB", 188), ("ttyACM", 166)):
     try:
-        os.mknod("/tmp/boardsim-node", 0o600 | stat.S_IFCHR, os.makedev(major, 0))
-        os.close(os.open("/tmp/boardsim-node", os.O_RDWR))
+        os.mknod("/tmp/mintsy-node", 0o600 | stat.S_IFCHR, os.makedev(major, 0))
+        os.close(os.open("/tmp/mintsy-node", os.O_RDWR))
         print("made a", kind)
     except PermissionError:
         pass

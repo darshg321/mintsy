@@ -1,5 +1,5 @@
 //! Settings of the whole program, which the app, the command line and agents share. They are kept in
-//! `~/.config/boardsim/settings.toml`, and only those that differ from the usual ones, so that the file stays short and can be
+//! `~/.config/mintsy/settings.toml`, and only those that differ from the usual ones, so that the file stays short and can be
 //! written by hand. What belongs to one board is kept with the board, not here.
 use crate::args::Args;
 use host::time::SystemTime;
@@ -54,9 +54,9 @@ pub static TABLE: &[Entry] = &[
     entry("appearance.theme", LOOKS, "Dark or light", "Which of the two themes below is used",
         Kind::One(&[("system", "As the system"), ("dark", "Dark"), ("light", "Light")])),
     entry("appearance.dark", LOOKS, "Dark theme", "Built in, or your own file",
-        Kind::Name("Boardsim dark")),
+        Kind::Name("Mintsy dark")),
     entry("appearance.light", LOOKS, "Light theme", "Built in, or your own file",
-        Kind::Name("Boardsim light")),
+        Kind::Name("Mintsy light")),
     entry("appearance.size", LOOKS, "Size of the interface", "Text, bars and signs, on top of the scale of the system. The board has its own zoom",
         Kind::Number { usual: 1.0, min: 0.7, max: 2.0, step: 0.05, unit: "" }),
     entry("appearance.board", LOOKS, "Colours of the board", "Solder mask and silkscreen",
@@ -76,10 +76,10 @@ pub static TABLE: &[Entry] = &[
         Kind::Flag(true)),
     entry("simulation.copper", BOARDS, "Copper of the layout", "Edges take time, ring and get over to neighbours, supplies sag. A board that is switched on for the first time needs some seconds more",
         Kind::One(&[("real", "Is part of the circuit"), ("ideal", "Left out: ideal wires")])),
-    entry("simulation.usb", BOARDS, "Plug USB into this computer", "Every program finds the USB devices of a board as soon as it is on, but for keyboards, mice, disks and network adapters, which wait for \"usb connect\". If the computer is not set up for it: boardsim setup usb says how",
+    entry("simulation.usb", BOARDS, "Plug USB into this computer", "Every program finds the USB devices of a board as soon as it is on, but for keyboards, mice, disks and network adapters, which wait for \"usb connect\". If the computer is not set up for it: mintsy setup usb says how",
         Kind::Flag(true)),
     entry("library.folder", FOLDERS, "Your own parts", "Parts that you have made, for all boards",
-        Kind::Folder("~/.config/boardsim/library")),
+        Kind::Folder("~/.config/mintsy/library")),
 ];
 
 pub fn find(key: &str) -> Option<&'static Entry> {
@@ -190,8 +190,7 @@ impl Config {
             }
         }
         let text = toml::to_string_pretty(&tables).map_err(|error| error.to_string())?;
-        let text =
-            format!("# Settings of boardsim. `boardsim config` lists all of them; what is not here is as usual.\n\n{text}");
+        let text = format!("# Settings of Mintsy. `mintsy config` lists all of them; what is not here is as usual.\n\n{text}");
         let draft = file.with_extension(format!("{}.new", host::process_id()));
         let folder = file.parent().unwrap_or(Path::new("."));
         let written = host::fs::create_dir_all(folder)
@@ -392,12 +391,12 @@ mod tests {
     struct Folder(PathBuf);
     impl Folder {
         fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("boardsim-config-{}-{name}", std::process::id()));
+            let folder = std::env::temp_dir().join(format!("mintsy-config-{}-{name}", std::process::id()));
             let _ = std::fs::remove_dir_all(&folder);
             Self(folder)
         }
         fn file(&self) -> PathBuf {
-            self.0.join("boardsim/settings.toml")
+            self.0.join("mintsy/settings.toml")
         }
         fn text(&self) -> String {
             std::fs::read_to_string(self.file()).unwrap()
@@ -436,7 +435,7 @@ mod tests {
         assert!(!text.contains("wheel") && !text.contains("labels"), "{text}");
         let again = Config::at(folder.file());
         assert!(again.is("appearance.theme", "light") && again.number("mouse.zoom_speed") == 2.0);
-        assert_eq!((again.keys(), again.text("appearance.dark")), (config.keys(), "Boardsim dark".into()));
+        assert_eq!((again.keys(), again.text("appearance.dark")), (config.keys(), "Mintsy dark".into()));
         config.set("appearance.theme", None).unwrap();
         config.set_keys(&Map::new()).unwrap();
         assert!(!folder.text().contains("[appearance]") && config.keys().is_empty() && config.is_usual("appearance.theme"));

@@ -1,5 +1,5 @@
 //! A board whose processors nobody but its owner knows: an entry and a model in the `library` folder beside it, compiled and
-//! loaded like those of `BoardSim`. One of the two on this board breaks down, across the border of a real module.
+//! loaded like those of `Mintsy`. One of the two on this board breaks down, across the border of a real module.
 #![allow(clippy::unwrap_used)]
 use board::{Finding, Kind};
 use machine::Machine;
@@ -57,7 +57,7 @@ const MANIFEST: &str = r#"[package]
 name = "toy"
 version.workspace = true
 edition.workspace = true
-[package.metadata.boardsim]
+[package.metadata.mintsy]
 models = ["Toy"]
 [lib]
 crate-type = ["cdylib", "rlib"]
@@ -128,7 +128,7 @@ fn processors_of_a_user_run_and_one_that_breaks_down_stops_alone() {
     let _ = fs::remove_dir_all(folder.join("library/.built").join(board::FINGERPRINT));
     let loaded = load();
     let missing = loaded.checks.iter().find(|check| check.kind == Kind::Library).unwrap();
-    assert!(missing.parts == ["U1", "U2"] && missing.message.contains("boardsim parts build"), "{missing:?}");
+    assert!(missing.parts == ["U1", "U2"] && missing.message.contains("mintsy parts build"), "{missing:?}");
     Machine::new(&loaded.spec, parts::model, &loaded.programs).unwrap().run_for(1_000_000).unwrap();
     assert_eq!(loader::unbuilt().len(), 1);
     for model in loader::build(&loader::unbuilt(), &mut |_| ()) {

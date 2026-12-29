@@ -2,7 +2,7 @@ title: Review
 about: A review of a PCB layout in which every point has a number, checked against what JLCPCB and PCBWay can make, including the common advice that does not matter on this board.
 ---
 <header class="top wide"><h1>A review with numbers in it</h1>
-<p class="lead">Most advice about boards is true somewhere. The question is whether it is true for yours. boardsim looks at each point, works out the number that decides, and puts it into one of three heaps: it matters here, it is fine, or it is often advised and does not matter here.</p></header>
+<p class="lead">Most advice about boards is true somewhere. The question is whether it is true for yours. Mintsy looks at each point, works out the number that decides, and puts it into one of three heaps: it matters here, it is fine, or it is often advised and does not matter here.</p></header>
 
 <div class="wide"><x-shot name="review" alt="The review of the iCEBreaker in the app: a list of remarks below, their places marked on the board.">The review in the app. A click on a remark goes to its place.</x-shot></div>
 
@@ -22,7 +22,7 @@ about: A review of a PCB layout in which every point has a number, checked again
 <p>Supplies and decoupling, currents and heat, fast signals and pairs, radiation and return paths, radio and antennas, crystals, analog and references, protection, distances for high voltages, connectors and mechanics, test and repair, assembly, manufacturing.</p>
 <p>The numbers come from the <a href="@/physics.html">physics of the copper</a> and from the board as it runs. What could not be judged is listed at the end, so that a short review is not taken for a good one.</p>
 <p>Often that is a current. Many datasheets do not say what a chip draws. The review names these parts, says what the copper to them can carry, and gives no verdict on the board until you tell it: <code>--amps U2=4</code>.</p>
-<pre class="said" tabindex="0"><i>$</i> <b>boardsim review my-board --maker pcbway --report review.html</b></pre>
+<pre class="said" tabindex="0"><i>$</i> <b>mintsy review my-board --maker pcbway --report review.html</b></pre>
 <p>That writes the whole review as one page, to keep or to send.</p>
 </div></section>
 </article>

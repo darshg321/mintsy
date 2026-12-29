@@ -1,15 +1,15 @@
-title: boardsim
-about: boardsim runs your KiCad board with its real firmware on your computer. Press its buttons, plug in its cables, measure its nets and see what is wrong before you order it.
+title: Mintsy
+about: mintsy runs your KiCad board with its real firmware on your computer. Press its buttons, plug in its cables, measure its nets and see what is wrong before you order it.
 ---
 <section class="first wide">
   <div class="say">
     <h1>Switch it on before you order it.</h1>
     <div>
-      <p class="lead">boardsim runs a KiCad board with its real, unmodified firmware on your computer. You press its buttons, plug in its cables and measure its nets. It tells you when something is wrong.</p>
+      <p class="lead">mintsy runs a KiCad board with its real, unmodified firmware on your computer. You press its buttons, plug in its cables and measure its nets. It tells you when something is wrong.</p>
       <p class="buttons"><a class="button" href="@/download.html">Download for Linux</a> <a class="button plain" href="@/{{try}}">Try it in the browser</a></p>
     </div>
   </div>
-  <x-clip name="hero" alt="The app with a circuit board that fills the window: a display with a small game of bricks, a row of lights, three buttons and a knob. The pointer turns the knob and the bat follows; it presses a button and the ball flies; it presses another one and the display shows 25.0 degrees.">The demo board that comes with boardsim. Its firmware runs on a model of the processor, reads the knob and the sensor, and draws on the display. In the game, the knob moves the bat.</x-clip>
+  <x-clip name="hero" alt="The app with a circuit board that fills the window: a display with a small game of bricks, a row of lights, three buttons and a knob. The pointer turns the knob and the bat follows; it presses a button and the ball flies; it presses another one and the display shows 25.0 degrees.">The demo board that comes with Mintsy. Its firmware runs on a model of the processor, reads the knob and the sensor, and draws on the display. In the game, the knob moves the bat.</x-clip>
 </section>
 
 <x-signal name="flash"/>
@@ -46,8 +46,8 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <x-part name="iceprog"/>
   <div class="say">
     <h2>Every program sees a real board.</h2>
-    <p class="quiet">Install boardsim on Linux and the simulated USB plug goes into your real computer. It finds a device, loads the usual driver, and gives it the usual name in <code>/dev</code>.</p>
-    <p class="quiet">The maker's flasher, a serial terminal, your own test script: they talk to it as to the real one, and none of them knows about boardsim.</p>
+    <p class="quiet">Install Mintsy on Linux and the simulated USB plug goes into your real computer. It finds a device, loads the usual driver, and gives it the usual name in <code>/dev</code>.</p>
+    <p class="quiet">The maker's flasher, a serial terminal, your own test script: they talk to it as to the real one, and none of them knows about Mintsy.</p>
     <p class="quiet">Their patience is that of real time, though: if a board runs slower than that here, a tool that waits only for a moment can give up.</p>
     <p><a class="more" href="@/docs/usb.html">USB and other programs</a></p>
   </div>
@@ -75,7 +75,7 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
   <div class="say">
     <h2>Copper is a part.</h2>
     <div>
-      <p class="quiet">A trace has resistance, inductance and neighbours. boardsim works them out from the copper as you drew it and puts them into the circuit that runs. Your firmware decides which clocks and edges there are, so the ringing, the sagging supply and the radiated field belong to this board with this program.</p>
+      <p class="quiet">A trace has resistance, inductance and neighbours. Mintsy works them out from the copper as you drew it and puts them into the circuit that runs. Your firmware decides which clocks and edges there are, so the ringing, the sagging supply and the radiated field belong to this board with this program.</p>
       <p><a class="more" href="@/physics.html">Physics of the copper</a></p>
     </div>
   </div>
@@ -140,6 +140,6 @@ about: boardsim runs your KiCad board with its real firmware on your computer. P
 </section>
 
 <x-if online><section class="wide live" data-live="{{live}}">
-  <x-shot name="demo" alt="The demo board of boardsim: a small display, a knob, buttons and a row of lights."></x-shot>
+  <x-shot name="demo" alt="The demo board of Mintsy: a small display, a knob, buttons and a row of lights."></x-shot>
   <p class="under"><a class="button" href="@/{{try}}">Switch this one on, here</a> <span>The demo board, in your browser: {{online_size}} to load, compressed. Everything is computed on your computer.</span></p>
 </section></x-if>

@@ -1,6 +1,6 @@
-boards/long-clock: an example board of BoardSim.
+boards/long-clock: an example board of Mintsy.
 
-The board (long-clock.kicad_pcb, make.py), its board file and the sketch long_clock/long_clock.ino are part of BoardSim and under its licence.
+The board (long-clock.kicad_pcb, make.py), its board file and the sketch long_clock/long_clock.ino are part of Mintsy and under its licence.
 
 The compiled program build/long_clock.ino.* is made from that sketch by the Arduino core for the ESP32 and contains parts of the following.
 Names, versions and licences are those of the installed packages: the SPDX lines and notices in their files, and package.json of the core.

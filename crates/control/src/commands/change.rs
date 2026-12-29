@@ -151,7 +151,7 @@ mod tests {
             net("/OUT", &["U1.4:Y"]),
             net("unconnected-(U1-NC-Pad1)", &["U1.1:NC"]),
         ];
-        let file = std::env::temp_dir().join(format!("boardsim-behind-{}.net", std::process::id()));
+        let file = std::env::temp_dir().join(format!("mintsy-behind-{}.net", std::process::id()));
         std::fs::write(&file, format!("(export (version \"E\") (components {}) (nets {}))", parts.concat(), nets.concat()))
             .unwrap();
         let wires = [("POS", "+3V3"), ("NEG", "GND")].map(|(role, net)| (role.to_owned(), vec![net.to_owned()]));

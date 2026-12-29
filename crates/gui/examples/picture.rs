@@ -29,7 +29,7 @@ impl egui::DroppedFile for Dropped {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     linked::register();
     // with a folder for sessions the boards and projects of the programs that have the same one
-    if std::env::var_os("BOARDSIM_SESSIONS").is_none() {
+    if std::env::var_os("MINTSY_SESSIONS").is_none() {
         control::keep_apart();
     }
     let words: Vec<String> = std::env::args().skip(1).collect();
@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let middle = if is("schematic") { Middle::Schematic } else { Middle::Board };
     app.docks.middle = if is("both") { Middle::Both } else { middle };
-    let place = std::env::temp_dir().join(format!("boardsim-picture-{}", std::process::id()));
+    let place = std::env::temp_dir().join(format!("mintsy-picture-{}", std::process::id()));
     let others = rest.iter().find_map(|word| word.strip_prefix("projects=")).map(|boards| boards.split(','));
     for other in others.into_iter().flatten() {
         let folder = place.join(other.split('/').nth(1).unwrap_or(other));

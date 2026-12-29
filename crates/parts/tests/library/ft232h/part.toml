@@ -1,6 +1,6 @@
 # Not built in, because its datasheet was not at hand: the entry of a user who wrote it from KiCad's symbol and from what
 # pyftdi and Linux know about the chip. VCCA and VCCCORE are outputs of its own regulators. Copy it to
-# ~/.config/boardsim/library to use it.
+# ~/.config/mintsy/library to use it.
 name = "FT232H"
 description = "USB 2.0 high speed to one serial port, bit-bang pins or MPSSE (SPI, JTAG, I2C), LQFP-48 and QFN-48"
 manufacturer = "FTDI"

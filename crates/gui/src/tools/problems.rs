@@ -64,7 +64,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     };
     let (limits, notes): (Vec<&Problem>, Vec<&Problem>) = now.problems.iter().filter(is_note).partition(|note| note.is_limit());
     if !limits.is_empty() {
-        egui::CollapsingHeader::new(format!("{} of BoardSim", count(limits.len(), "limit"))).id_salt("limits").show(ui, |ui| {
+        egui::CollapsingHeader::new(format!("{} of Mintsy", count(limits.len(), "limit"))).id_salt("limits").show(ui, |ui| {
             for problem in limits {
                 reply = one(ui, board, now, problem, None, false).or(reply.take());
             }

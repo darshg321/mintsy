@@ -1,5 +1,5 @@
 //! The settings as a window with a search field. Everything acts at once and goes back to usual with a click. The table of them
-//! is in `control::config`, so that `boardsim config` and agents have the same.
+//! is in `control::config`, so that `mintsy config` and agents have the same.
 use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::keys::{Action, DEEDS, Keys, Press};

@@ -41,7 +41,7 @@ impl Function for Mouse {
         })
     }
     fn string(&self, index: u8) -> Option<String> {
-        ["BoardSim", "USB Mouse", "0002"].get(usize::from(index) - 1).map(|text| (*text).to_owned())
+        ["Mintsy", "USB Mouse", "0002"].get(usize::from(index) - 1).map(|text| (*text).to_owned())
     }
     fn reset(&mut self) {
         (self.boot, self.idle, self.left, self.changed) = (false, 0, [0; 3], false);

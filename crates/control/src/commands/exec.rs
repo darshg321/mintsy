@@ -137,7 +137,7 @@ pub fn attended(args: &Args) -> Result<i32> {
     let (mut world, status) = launch(args, |_| Ok(()), tell)?;
     for finding in listed(&world.findings(), false) {
         eprintln!(
-            "boardsim: {}: {}",
+            "mintsy: {}: {}",
             finding["severity"].as_str().unwrap_or_default(),
             finding["message"].as_str().unwrap_or_default()
         );
@@ -152,13 +152,13 @@ fn tell(computer: &Computer) {
     let mut nothing = true;
     for (_, part, device) in computer.devices() {
         nothing = false;
-        eprintln!("boardsim: {part} is {:04x}:{:04x} {} {}", device.vendor, device.product, device.name, ports(part).join(" "));
+        eprintln!("mintsy: {part} is {:04x}:{:04x} {} {}", device.vendor, device.product, device.name, ports(part).join(" "));
     }
     for port in computer.ports().iter().filter(|port| port.ready && port.device.is_none()) {
         nothing = false;
-        eprintln!("boardsim: {} is {}", port.name, port.path);
+        eprintln!("mintsy: {} is {}", port.name, port.path);
     }
     if nothing {
-        eprintln!("boardsim: this computer sees no USB device and no serial port on the board");
+        eprintln!("mintsy: this computer sees no USB device and no serial port on the board");
     }
 }

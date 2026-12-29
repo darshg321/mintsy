@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <component type="desktop-application">
-  <id>app.darsh.boardsim</id>
+  <id>app.darsh.mintsy</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>LicenseRef-proprietary</project_license>
-  <name>boardsim</name>
+  <name>mintsy</name>
   <summary>Runs KiCad boards with their real programs, without the hardware</summary>
   <description>
     <p>
-      boardsim loads the project of a circuit board made with KiCad and runs it as if it lay on the bench: with the real, unmodified
+      Mintsy loads the project of a circuit board made with KiCad and runs it as if it lay on the bench: with the real, unmodified
       firmware, buttons that can be pressed, cables that can be plugged in, and measurements at every pad and trace. It says which
       supplies are missing, which parts are overloaded and which signals do not arrive.
     </p>
@@ -18,13 +18,13 @@
   </description>
   <developer id="app.darsh"><name>darsh</name></developer>
   <url type="homepage">https://darsh.app</url>
-  <launchable type="desktop-id">boardsim.desktop</launchable>
-  <icon type="stock">boardsim</icon>
+  <launchable type="desktop-id">mintsy.desktop</launchable>
+  <icon type="stock">mintsy</icon>
   <categories><category>Development</category><category>Electronics</category></categories>
   <provides>
-    <binary>boardsim</binary>
-    <binary>boardsim-gui</binary>
-    <mediatype>application/x-boardsim-project</mediatype>
+    <binary>mintsy</binary>
+    <binary>mintsy-gui</binary>
+    <mediatype>application/x-mintsy-project</mediatype>
   </provides>
   <content_rating type="oars-1.1"/>
   <releases><release version="@VERSION@" date="@DATE@"/></releases>

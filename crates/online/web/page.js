@@ -34,7 +34,7 @@ async function fetch_program() {
   const counted = answer.body.pipeThrough(new TransformStream({
     transform(part, out) {
       done += part.length;
-      say("Loading boardsim", undefined, Math.min(done / whole, 1));
+      say("Loading Mintsy", undefined, Math.min(done / whole, 1));
       out.enqueue(part);
     },
   }));
@@ -73,7 +73,7 @@ function do_aside(messages) {
   };
   helper.onerror = event => end(event.message ?? "it could not be started");
   helper.onmessage = ({ data }) => {
-    if (data.crashed) end(`a mistake in BoardSim: ${data.crashed}`);
+    if (data.crashed) end(`a mistake in Mintsy: ${data.crashed}`);
     else if (data.done) end();
     else if (data.progress !== undefined) return;
     else if (unpack(data).head.file) worker.postMessage(data, [data.buffer]);
@@ -200,10 +200,10 @@ document.addEventListener("visibilitychange", () => document.hidden && worker.po
 
 try {
   if (!document.createElement("canvas").getContext("webgl2")) {
-    throw new Error("This browser has no WebGL 2, which boardsim draws with");
+    throw new Error("This browser has no WebGL 2, which Mintsy draws with");
   }
   program = await fetch_program();
-  say("Starting boardsim");
+  say("Starting Mintsy");
   worker.postMessage({ program, keep: !embedded });
   await Promise.all([init({ module_or_path: program }), ready]);
   examples = await (await fetch(new URL("examples/index.json", import.meta.url))).json();
@@ -212,8 +212,8 @@ try {
   has_window = true;
   has_started();
   // the tab says which board it has
-  setInterval(() => (document.title = board() ? `${board()} \u2013 boardsim` : "boardsim"), 1000);
-  globalThis.boardsim = { about: () => JSON.parse(about()) };
+  setInterval(() => (document.title = board() ? `${board()} \u2013 mintsy` : "mintsy"), 1000);
+  globalThis.mintsy = { about: () => JSON.parse(about()) };
   $("start").hidden = true;
   if (!embedded) canvas.focus();
   const [first] = asked.keys();

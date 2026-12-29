@@ -1,4 +1,4 @@
-//! What a shell and `man` want to know about this program: `boardsim completions bash`, and `boardsim man`. Both are made from the
+//! What a shell and `man` want to know about this program: `mintsy completions bash`, and `mintsy man`. Both are made from the
 //! table of commands, so that they cannot be out of date.
 use crate::cli;
 use control::commands::all;
@@ -22,27 +22,27 @@ const OPTIONS: [(&str, &str); 3] = [
 const SHELLS: [(&str, &str); 3] = [
     (
         "bash",
-        "_boardsim() {\n    \
+        "_mintsy() {\n    \
              local IFS=$'\\n'\n    \
              COMPREPLY=($(\"${COMP_WORDS[0]}\" complete -- \"${COMP_WORDS[@]:1:COMP_CWORD}\" 2> /dev/null | cut -f 1))\n\
          }\n\
          # files, where the program has nothing to say\n\
-         complete -o default -F _boardsim boardsim\n",
+         complete -o default -F _mintsy mintsy\n",
     ),
     (
         "zsh",
-        "#compdef boardsim\n\
+        "#compdef mintsy\n\
          local -a found\n\
          found=(${(f)\"$(${words[1]} complete -- \"${(@)words[2,CURRENT]}\" 2> /dev/null | sed 's/:/\\\\:/g; s/\\t/:/; s/:$//')\"})\n\
-         if (( $#found )); then _describe boardsim found; else _files; fi\n",
+         if (( $#found )); then _describe mintsy found; else _files; fi\n",
     ),
     (
         "fish",
-        "function __boardsim_complete\n    \
+        "function __mintsy_complete\n    \
              set -l words (commandline -opc) (commandline -ct)\n    \
              $words[1] complete -- $words[2..] 2> /dev/null\n\
          end\n\
-         complete -c boardsim -n 'count (__boardsim_complete) > /dev/null' -f -k -a '(__boardsim_complete)'\n",
+         complete -c mintsy -n 'count (__mintsy_complete) > /dev/null' -f -k -a '(__mintsy_complete)'\n",
     ),
 ];
 
@@ -114,9 +114,9 @@ fn offers(typed: &str, before: &[String]) -> Vec<Offer> {
 /// The page for `man`.
 pub fn man() -> String {
     let mut page = format!(
-        ".TH BOARDSIM 1 \"\" \"boardsim {}\" \"User Commands\"\n\
-         .SH NAME\nboardsim, boardsim\\-gui \\- runs KiCad boards with their real programs, without the hardware\n\
-         .SH SYNOPSIS\n.B boardsim open\n.RI [ BOARD ]\n.br\n.B boardsim\n.I COMMAND\n.RI [ ARGUMENTS ]\n.br\n.B boardsim help\n.RI [ COMMAND ]\n\
+        ".TH MINTSY 1 \"\" \"mintsy {}\" \"User Commands\"\n\
+         .SH NAME\nmintsy, mintsy\\-gui \\- runs KiCad boards with their real programs, without the hardware\n\
+         .SH SYNOPSIS\n.B mintsy open\n.RI [ BOARD ]\n.br\n.B mintsy\n.I COMMAND\n.RI [ ARGUMENTS ]\n.br\n.B mintsy help\n.RI [ COMMAND ]\n\
          .SH DESCRIPTION\n{}\n.SH PROGRAM\n",
         env!("CARGO_PKG_VERSION"),
         text(
@@ -143,18 +143,18 @@ pub fn man() -> String {
     }
     page += ".SH EXIT STATUS\n0, or 1 if \n.BR check \" or \" test\nhas found something wrong, or 2 if the command could not be carried out.\n.SH FILES\n";
     for (file, about) in [
-        ("~/.config/boardsim/settings.toml", "Settings of the app and of the commands."),
-        ("~/.config/boardsim/library", "Parts of your own, for all boards."),
-        ("~/.config/boardsim/themes", "Themes of your own."),
-        ("~/.local/state/boardsim", "The last boards and the places of the windows."),
-        ("~/.cache/boardsim", "Can be deleted at any time."),
+        ("~/.config/mintsy/settings.toml", "Settings of the app and of the commands."),
+        ("~/.config/mintsy/library", "Parts of your own, for all boards."),
+        ("~/.config/mintsy/themes", "Themes of your own."),
+        ("~/.local/state/mintsy", "The last boards and the places of the windows."),
+        ("~/.cache/mintsy", "Can be deleted at any time."),
     ] {
         let _ = writeln!(page, ".TP\n.I {}\n{}", text(file), text(about));
     }
     page += ".SH ENVIRONMENT\n";
     for (name, about) in [
-        ("BOARDSIM_LIBRARY", "More folders with parts, separated by colons."),
-        ("BOARDSIM_HOME", "The folder of the program's own library, if it is not beside the program."),
+        ("MINTSY_LIBRARY", "More folders with parts, separated by colons."),
+        ("MINTSY_HOME", "The folder of the program's own library, if it is not beside the program."),
     ] {
         let _ = writeln!(page, ".TP\n.B {}\n{}", text(name), text(about));
     }

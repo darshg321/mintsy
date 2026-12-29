@@ -1,5 +1,5 @@
 //! Themes: tables of colours in files like those in `themes/`, which come with the program. A user copies one into
-//! `~/.config/boardsim/themes/` and changes it; it is read again as soon as it is saved. Whatever colours it has, what is
+//! `~/.config/mintsy/themes/` and changes it; it is read again as soon as it is saved. Whatever colours it has, what is
 //! written can be read: a colour that is too close to its ground is made lighter or darker until it is not.
 use crate::schematic::Inks;
 use crate::theme::{Coat, Colours, coat_of, contrast, light, mix};
@@ -8,8 +8,8 @@ use serde_json::Value;
 use std::path::PathBuf;
 
 const OWN: [&str; 12] = [
-    include_str!("../themes/boardsim-dark.toml"),
-    include_str!("../themes/boardsim-light.toml"),
+    include_str!("../themes/mintsy-dark.toml"),
+    include_str!("../themes/mintsy-light.toml"),
     include_str!("../themes/high-contrast.toml"),
     include_str!("../themes/high-contrast-light.toml"),
     include_str!("../themes/catppuccin-mocha.toml"),
@@ -191,7 +191,7 @@ mod tests {
         // it is found by its name, and one of ours stands in for one that is gone
         let (themes, trouble) = all(vec![("a/mine.toml".into(), theme.copy("Mine")), ("a/bad.toml".into(), "name".into())]);
         assert_eq!(choose(&themes, "Mine", true).unwrap().file.as_deref(), Some(std::path::Path::new("a/mine.toml")));
-        assert_eq!(choose(&themes, "Gone", false).unwrap().name, "Boardsim light");
+        assert_eq!(choose(&themes, "Gone", false).unwrap().name, "Mintsy light");
         assert!(trouble.len() == 1 && trouble[0].starts_with("bad.toml: "), "{trouble:?}");
     }
 }

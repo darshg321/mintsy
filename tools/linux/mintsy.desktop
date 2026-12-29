@@ -1,13 +1,13 @@
 [Desktop Entry]
 Type=Application
-Name=boardsim
+Name=mintsy
 GenericName=Circuit Board Simulator
 Comment=Runs KiCad boards with their real programs, without the hardware
-Exec=boardsim-gui %f
-Icon=boardsim
+Exec=mintsy-gui %f
+Icon=mintsy
 Terminal=false
 Categories=Development;Electronics;Engineering;
 Keywords=KiCad;PCB;simulator;firmware;electronics;
-MimeType=application/x-boardsim-project;
-StartupWMClass=boardsim
+MimeType=application/x-mintsy-project;
+StartupWMClass=mintsy
 StartupNotify=true

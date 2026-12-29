@@ -11,10 +11,10 @@ cd "$(dirname "$0")/.."
 python=python3
 [ ! -x .tools/site/bin/python ] || python=.tools/site/bin/python
 if [ "${1:-}" != words ]; then
-    cargo build -p boardsim
+    cargo build -p mintsy
     cargo build -p gui --example film
-    target/debug/boardsim parts build
-    $python site/tools/record.py target/debug/boardsim
+    target/debug/mintsy parts build
+    $python site/tools/record.py target/debug/mintsy
     # The computer should have nothing else to do meanwhile: the clips show how fast time passes on the board.
     $python site/tools/media.py
 fi

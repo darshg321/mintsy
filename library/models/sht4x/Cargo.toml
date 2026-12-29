@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-[package.metadata.boardsim]
+[package.metadata.mintsy]
 models = ["SHT4x"]
 
 [lib]

@@ -168,7 +168,7 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
         quoted(&part.symbol)
     ));
     line(format_args!(
-        "# `boardsim parts check {}` names them. A figure says where it stands: page of the PDF file, table, and the",
+        "# `mintsy parts check {}` names them. A figure says where it stands: page of the PDF file, table, and the",
         id_of(name_of_it)
     ));
     line(format_args!("# words or numbers as printed there; `...` leaves something out."));

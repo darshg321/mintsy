@@ -215,7 +215,7 @@ pub fn memory(world: &mut World, args: &Args) -> Result {
 
 /// A card is too big to be kept in one piece, but it can be saved, with holes where nothing is.
 fn card(world: &mut World, part: &str, file: Option<String>, offset: usize, length: usize) -> Result {
-    let passing = host::temp_dir().join(format!("boardsim-card-{}-{part}.img", host::process_id()));
+    let passing = host::temp_dir().join(format!("mintsy-card-{}-{part}.img", host::process_id()));
     let path = file.as_ref().map_or_else(|| passing.clone(), PathBuf::from);
     let saved = host::fs::absolute(&path).map_err(|error| error.to_string())?;
     let done = world.board().set(part, "save", &json!(saved));

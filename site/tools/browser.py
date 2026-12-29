@@ -26,7 +26,7 @@ class Quiet(http.server.SimpleHTTPRequestHandler):
 @contextlib.contextmanager
 def served(folder):
     """The folder on this computer only, below another folder, as it may lie on a server: gives the address."""
-    with tempfile.TemporaryDirectory(prefix="boardsim-site-") as top:
+    with tempfile.TemporaryDirectory(prefix="mintsy-site-") as top:
         (Path(top) / "some").mkdir()
         (Path(top) / "some/where").symlink_to(folder, target_is_directory=True)
         server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=top))
@@ -41,7 +41,7 @@ class Browser:
     def __init__(self, webgl=False):
         # With WebGL, which the online version draws with, a processor does the work of a graphics chip. Tall pages then come out wrong.
         drawing = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] if webgl else []
-        self.profile = tempfile.mkdtemp(prefix="boardsim-site-")
+        self.profile = tempfile.mkdtemp(prefix="mintsy-site-")
         to_read, self.to = os.pipe()
         self.back, to_write = os.pipe()
 

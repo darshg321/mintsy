@@ -14,7 +14,7 @@ fn with_a_compass(name: &str) -> Option<(Session, PathBuf)> {
     if !e2e::is_here("buspirate5") {
         return None;
     }
-    let folder = std::env::temp_dir().join(format!("boardsim-{name}-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let wires = "wires = { VCC = \"J301.1\", SDA = \"J301.2\", SCL = \"J301.3\", GND = \"J301.10\" }";
     let toml = format!(

@@ -301,7 +301,7 @@ pub struct Problem {
     pub until: Option<f64>,
 }
 impl Problem {
-    /// About what boardsim cannot do, not about the board.
+    /// About what Mintsy cannot do, not about the board.
     pub fn is_limit(&self) -> bool {
         self.weight == Weight::Note && self.kind == "library" && self.until.is_none()
     }

@@ -1,11 +1,11 @@
 {
  "swapped": [
   {
-   "typed": "boardsim load icebreaker --faults \"swap U5.2 U5.5\"",
+   "typed": "mintsy load icebreaker --faults \"swap U5.2 U5.5\"",
    "answer": []
   },
   {
-   "typed": "boardsim findings",
+   "typed": "mintsy findings",
    "answer": [
     "  error    U5 is addressed over SPI, but not all of its bus pins reach the port that addresses it (since 0.004 s)",
     "             U5 pin 2 (DO): on /FLASH_MOSI|IO0",
@@ -28,7 +28,7 @@
  ],
  "loaded": [
   {
-   "typed": "boardsim load icebreaker",
+   "typed": "mintsy load icebreaker",
    "answer": [
     "board                 icebreaker",
     "name                  icebreaker",

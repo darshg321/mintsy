@@ -14,7 +14,7 @@ const CLUSTERS_MIN: u64 = 65_525;
 const END: u32 = 0x0FFF_FFFF;
 const ENTRY: usize = 32;
 const DIRECTORY: u8 = 0x10;
-const LABEL: &[u8; 11] = b"BOARDSIM   ";
+const LABEL: &[u8; 11] = b"MINTSY     ";
 
 struct Volume<'a> {
     store: &'a mut Store,
@@ -350,7 +350,7 @@ mod tests {
     /// The file system checker of Linux is the judge. Skipped where there is none.
     #[test]
     fn linux_accepts_the_file_system() {
-        let folder = std::env::temp_dir().join(format!("boardsim-fat-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-fat-{}", std::process::id()));
         let files = folder.join("files");
         fs::create_dir_all(files.join("sub folder/deeper")).unwrap();
         fs::write(files.join("HELLO.TXT"), "hello").unwrap();

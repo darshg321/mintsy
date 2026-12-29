@@ -44,7 +44,7 @@ fn write(models: &Path, name: &str, more: &str, source: &str) {
     let folder = models.join(name);
     fs::create_dir_all(folder.join("src")).expect("folder");
     let manifest = format!(
-        "[package]\nname = \"{name}\"\nversion.workspace = true\nedition.workspace = true\n[package.metadata.boardsim]\n{more}\n\
+        "[package]\nname = \"{name}\"\nversion.workspace = true\nedition.workspace = true\n[package.metadata.mintsy]\n{more}\n\
          [lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n[dependencies]\nboard.workspace = true\nserde_json.workspace = true\n",
     );
     fs::write(folder.join("Cargo.toml"), manifest).expect("manifest");

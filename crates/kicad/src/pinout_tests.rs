@@ -1,5 +1,5 @@
 //! Every pinout of the library against the symbols that `KiCad` 10 brings along, which other people have drawn from the same
-//! data sheets. They are not part of `BoardSim`: see `symbols` for where the test looks for them.
+//! data sheets. They are not part of `Mintsy`: see `symbols` for where the test looks for them.
 use crate::identify::{self, Status};
 use crate::netlist::{Component, Pin};
 use crate::{pinout, sexpr};

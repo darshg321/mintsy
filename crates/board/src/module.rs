@@ -37,7 +37,7 @@ pub struct Module {
     processors: &'static [(&'static Model, NewProcessor)],
 }
 
-const MAGIC: [u8; 16] = *b"boardsim module\0";
+const MAGIC: [u8; 16] = *b"mintsy module\0\0\0";
 
 impl Module {
     pub const fn new(parts: &'static [(&'static Model, NewPart)], processors: &'static [(&'static Model, NewProcessor)]) -> Self {
@@ -51,10 +51,10 @@ impl Module {
     /// Whether this module and the running program come from the same build of this crate. Only then may the rest be used.
     pub fn is_ours(&self) -> Result<(), &'static str> {
         if self.magic != MAGIC {
-            return Err("it is no BoardSim module");
+            return Err("it is no Mintsy module");
         }
         if self.fingerprint != FINGERPRINT.as_bytes() || self.layout != LAYOUT {
-            return Err("it was built for another version of BoardSim or with another compiler");
+            return Err("it was built for another version of Mintsy or with another compiler");
         }
         Ok(())
     }
@@ -79,7 +79,7 @@ macro_rules! module {
         /// What the loader looks for. The name ends in that of the crate, because tests link several of them into one program.
         /// The unit tests of a module get no such name: they may link all modules, and with them this one a second time.
         #[allow(unsafe_code)]
-        #[cfg_attr(not(test), unsafe(export_name = concat!("boardsim_module_", env!("CARGO_PKG_NAME"))))]
+        #[cfg_attr(not(test), unsafe(export_name = concat!("mintsy_module_", env!("CARGO_PKG_NAME"))))]
         pub static MODULE: $crate::Module = $crate::Module::new(
             &[$($(($part, |spec: &$crate::PartSpec| $crate::guarded_part(spec, $new_part))),*)?],
             &[$($(($chip, |spec: &$crate::PartSpec, board, part, program| {

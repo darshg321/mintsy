@@ -1,4 +1,4 @@
-//! Everything `BoardSim` can do, as one table of commands with typed arguments and JSON results.
+//! Everything `Mintsy` can do, as one table of commands with typed arguments and JSON results.
 //!
 //! The command line, the MCP server and the app only translate to and from `Desk::call`. A feature is a line in
 //! `commands::all`, and with that it exists everywhere.

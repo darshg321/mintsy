@@ -1,6 +1,6 @@
 #!/bin/sh
-# Plugs a simulated USB device into the virtual USB port of the kernel (vhci-hcd). BoardSim starts this through pkexec, because only
-# the administrator may use that port; app.darsh.boardsim.policy lets whoever sits at this computer do it. It can do nothing else.
+# Plugs a simulated USB device into the virtual USB port of the kernel (vhci-hcd). Mintsy starts this through pkexec, because only
+# the administrator may use that port; app.darsh.mintsy.policy lets whoever sits at this computer do it. It can do nothing else.
 #
 # plug-in                      makes the port ready
 # plug-in PORT DEVICE SPEED    the device is at the other end of the socket that is the standard input

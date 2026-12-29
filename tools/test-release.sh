@@ -23,8 +23,8 @@ mkdir -p "$folder/tests"
 failed=''
 for system in "$@"; do
     case $system in
-        jammy | noble | debian) files=$(cd "$folder" && ls boardsim_*_amd64.deb | sort -V) ;;
-        *) files=$(cd "$folder" && ls boardsim-*-linux-x86_64.tar.xz | sort -V) ;;
+        jammy | noble | debian) files=$(cd "$folder" && ls mintsy_*_amd64.deb | sort -V) ;;
+        *) files=$(cd "$folder" && ls mintsy-*-linux-x86_64.tar.xz | sort -V) ;;
     esac
     file=$(echo "$files" | head -n 1) newer=$(echo "$files" | tail -n 1)
     [ "$newer" != "$file" ] || newer=''

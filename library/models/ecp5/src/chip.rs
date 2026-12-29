@@ -47,7 +47,7 @@ impl Ecp5 {
     pub fn new(board: &mut Box<Fabric>, part: PartId, spec: &PartSpec) -> Result<Self, String> {
         let name = spec.reference.clone();
         let wanted = spec.param_str("device", "");
-        let device = database().by_name(wanted).ok_or_else(|| format!("{name}: BoardSim knows no ECP5 called {wanted:?}"))?;
+        let device = database().by_name(wanted).ok_or_else(|| format!("{name}: Mintsy knows no ECP5 called {wanted:?}"))?;
         let figures = Figures::of(spec);
         let pins = Pins::new(board, part, device, spec.param_str("package", ""), figures.survives)
             .map_err(|error| format!("{name}: {error}"))?;

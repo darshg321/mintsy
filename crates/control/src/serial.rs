@@ -355,7 +355,7 @@ pub mod tests {
 
     /// A holder of ports that answers what it is told, and says at once whom it holds.
     pub fn holder(name: &str, script: &str) -> PathBuf {
-        let path = std::env::temp_dir().join(format!("boardsim-{name}-{}.sh", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-{name}-{}.sh", std::process::id()));
         // Written by another process. If this one did it, a program that another thread starts at that moment would have the file open
         // too, for a moment longer, and what somebody writes to cannot be started: "Text file busy".
         let mut writer = std::process::Command::new("sh");
@@ -453,7 +453,7 @@ pub mod tests {
 
     #[test]
     fn a_port_that_cannot_be_opened_says_why() {
-        let program = holder("fails", "echo 'boardsim: /dev/ttyUSB7: Device or resource busy' >&2; exit 2");
+        let program = holder("fails", "echo 'mintsy: /dev/ttyUSB7: Device or resource busy' >&2; exit 2");
         let mut terminals = Terminals::with(program.clone());
         let files = [("U6".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
         terminals.collect(&mut Computer::new(&mut board::Fabric::default(), []), &files);

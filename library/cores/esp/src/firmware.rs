@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn a_program_finds_its_companions() {
-        let folder = std::env::temp_dir().join(format!("boardsim-esp-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-esp-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let mut table = vec![0xAA, 0x50, 1, 2, 0, 0x90, 0, 0];
         table.resize(32, 0);

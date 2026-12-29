@@ -1,7 +1,7 @@
 //! A bare RP2040 with its flash chip, a crystal, an LED and a USB cable, as every board with this chip has them. What runs first is the
 //! chip's own ROM. With empty flash it shows itself as a disk (2.8.4 of the datasheet), and a program that is dropped there runs.
 //!
-//! The other tests run real programs, which are not part of BoardSim, and are skipped where these are missing; `.spike/rp2040/README`
+//! The other tests run real programs, which are not part of Mintsy, and are skipped where these are missing; `.spike/rp2040/README`
 //! says where they come from.
 #![allow(clippy::unwrap_used)]
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Program};
@@ -204,7 +204,7 @@ fn an_empty_chip_is_a_disk_that_takes_a_program() {
 
 #[test]
 fn the_program_starts_only_from_a_flash_that_is_reached() {
-    let file = std::env::temp_dir().join(format!("boardsim-rp2040-{}.bin", std::process::id()));
+    let file = std::env::temp_dir().join(format!("mintsy-rp2040-{}.bin", std::process::id()));
     std::fs::write(&file, e2e::blink()).unwrap();
     let mut machine = start(Some(&file));
     assert!(blinks(&mut machine, 460) >= 8);

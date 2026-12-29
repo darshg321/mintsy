@@ -1106,7 +1106,7 @@
   ],
   "from": 384966,
   "to": 1306418,
-  "says": "U6.9, the serial port of the FPGA: it answers \"boardsim\"",
+  "says": "U6.9, the serial port of the FPGA: it answers \"mintsy\"",
   "where": "115200 baud, 8 bits, no parity",
   "width": 1240
  }

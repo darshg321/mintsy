@@ -161,7 +161,7 @@ pub static DEEDS: &[Deed] = &[
     deed(Action::Keys, "Change the keys", "Shows every key, to give it another one", &["Ctrl+K"]),
     deed(Action::Menu, "Menu", "Everything in its usual order", &["F1"]),
     deed(Action::Copy, "Copy the name", "Of the part or net that is chosen", &["Ctrl+C"]),
-    deed(Action::About, "About boardsim", "Version, licences, and what it does not simulate", &[]),
+    deed(Action::About, "About Mintsy", "Version, licences, and what it does not simulate", &[]),
     deed(Action::Quit, "Quit", "Switches the board off and closes the window", &["Ctrl+Q"]),
 ];
 

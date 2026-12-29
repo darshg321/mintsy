@@ -106,7 +106,7 @@ fn shortened(ui: &Ui, name: &str, room: f32) -> String {
 
 /// The board's name opens the last boards, and what is done to this one as a whole.
 fn name(app: &mut App, ui: &mut Ui, end: f32) {
-    let name = app.board.as_ref().map_or_else(|| "boardsim".to_owned(), |board| board.name.clone());
+    let name = app.board.as_ref().map_or_else(|| "mintsy".to_owned(), |board| board.name.clone());
     // what comes behind it is worth more than its last letters, but not more than all of them
     let gap = ui.spacing().item_spacing.x;
     let room = |running: bool| {

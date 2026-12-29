@@ -77,7 +77,7 @@ impl Stick {
             }
             0x12 => {
                 let mut inquiry = vec![0, 0x80, 4, 2, 31, 0, 0, 0]; // a removable disk
-                inquiry.extend(b"BoardSimMemory Stick    0100");
+                inquiry.extend(b"Mintsy  Memory Stick    0100");
                 answer = Some(inquiry);
             }
             0x1A => answer = Some(vec![3, 0, 0, 0]),
@@ -135,7 +135,7 @@ impl Function for Stick {
     }
     fn string(&self, index: u8) -> Option<String> {
         // BOT 4.1.1: at least twelve hexadecimal digits
-        ["BoardSim", "Memory Stick", "000020261227"].get(usize::from(index) - 1).map(|text| (*text).to_owned())
+        ["Mintsy", "Memory Stick", "000020261227"].get(usize::from(index) - 1).map(|text| (*text).to_owned())
     }
     fn reset(&mut self) {
         (self.stage, self.sense) = (Stage::Command, (0, 0));

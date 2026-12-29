@@ -104,7 +104,7 @@ def strips(film, work, sizes):
     """One picture of the app, cut into upright strips, each in another theme."""
     themes = [tomllib.loads(file.read_text()) for file in sorted((ROOT / "crates/gui/themes").glob("*.toml"))]
     # Dark and light by turns, ours in front.
-    themes.sort(key=lambda theme: not theme["name"].startswith("Boardsim"))
+    themes.sort(key=lambda theme: not theme["name"].startswith("Mintsy"))
     dark, light = ([theme for theme in themes if theme["dark"] == is_dark] for is_dark in (True, False))
     chosen = [theme for pair in zip(dark, light) for theme in pair][:8]
     files = []
@@ -128,7 +128,7 @@ def main():
     switches = tomllib.loads((HERE / "site.toml").read_text())["switches"]
     off = {board["picture"] for board in json.loads((HERE / "data/boards.json").read_text()) if not switches.get(board.get("when", ""), True)}
     wanted = words or [*(name for name in SHOTS if name not in off), "themes"]
-    with tempfile.TemporaryDirectory(prefix="boardsim-site-") as work:
+    with tempfile.TemporaryDirectory(prefix="mintsy-site-") as work:
         for name in wanted:
             if name == "themes":
                 strips(film, work, sizes)

@@ -1,4 +1,4 @@
-//! `boardsim`: the commands of crate `control` on a command line and as tools for AI agents.
+//! `mintsy`: the commands of crate `control` on a command line and as tools for AI agents.
 #![cfg_attr(test, allow(clippy::unwrap_used))]
 mod cli;
 mod mcp;
@@ -32,7 +32,7 @@ fn main() -> ExitCode {
     match run(std::env::args().skip(1).collect()) {
         Ok(code) => code,
         Err(error) => {
-            eprintln!("boardsim: {error}");
+            eprintln!("mintsy: {error}");
             ExitCode::from(2)
         }
     }
@@ -48,7 +48,7 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
         }
         "open" => return open::app(&words[1..]),
         "--version" => {
-            println!("boardsim {}", env!("CARGO_PKG_VERSION"));
+            println!("mintsy {}", env!("CARGO_PKG_VERSION"));
             return Ok(ExitCode::SUCCESS);
         }
         "help" => {
@@ -122,7 +122,7 @@ fn run(words: Vec<String>) -> Result<ExitCode, String> {
     Ok(ExitCode::from(u8::from(result["good"] == false)))
 }
 
-/// `boardsim exec -- PROGRAM`: with the running board. The program is started by the process that has the board, but it shall find
+/// `mintsy exec -- PROGRAM`: with the running board. The program is started by the process that has the board, but it shall find
 /// everything as if it was started here.
 fn exec_here(on: Option<&str>, json: bool, mut given: Map<String, Value>) -> Result<ExitCode, String> {
     let program = std::env::current_exe().map_err(|error| error.to_string())?;
@@ -182,7 +182,7 @@ fn relay(desk: &Arc<Desk>, result: &mut Value) -> Result<(), String> {
     }
 }
 
-/// `boardsim run BOARD`: in the foreground, without a window.
+/// `mintsy run BOARD`: in the foreground, without a window.
 fn show(words: &[String]) -> Result<ExitCode, String> {
     let command = find("load").ok_or("no command load")?;
     let given = cli::arguments(command, words)?;
@@ -202,7 +202,7 @@ fn keep(given: &Map<String, Value>, patience: Option<Duration>) -> Result<ExitCo
     let name = desk.load_here(&args)?;
     println!("{name}");
     print!("{}", text::render(&desk.call("findings", Map::new())?));
-    println!("Stop with Ctrl-C, or `boardsim stop` from elsewhere.");
+    println!("Stop with Ctrl-C, or `mintsy stop` from elsewhere.");
     while desk.count() > 0 && !end.load(Ordering::Relaxed) {
         if patience.is_some_and(|patience| is_forgotten(&desk, patience)) {
             break;

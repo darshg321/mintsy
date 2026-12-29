@@ -1,4 +1,4 @@
-//! Reviews board files without the rest of `BoardSim`: `cargo run -p review --example review -- MAKER [--all|--json|--count] BOARD...`
+//! Reviews board files without the rest of `Mintsy`: `cargo run -p review --example review -- MAKER [--all|--json|--count] BOARD...`
 use anyhow::Result;
 use kicad::layout::Layout;
 use review::{Board, Verdict, Wish};

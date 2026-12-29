@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 struct Folder(PathBuf);
 impl Folder {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("boardsim-project-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-project-{}-{name}", std::process::id()));
         let _ = fs::remove_dir_all(&folder);
         fs::create_dir_all(folder.join("kicad/sheets")).unwrap();
         fs::write(folder.join("kicad/Blinky.kicad_pro"), "{}").unwrap();

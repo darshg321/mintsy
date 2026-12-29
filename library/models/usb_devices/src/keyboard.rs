@@ -82,7 +82,7 @@ impl Function for Keyboard {
     }
     fn string(&self, index: u8) -> Option<String> {
         Some(match index {
-            1 => "BoardSim".into(),
+            1 => "Mintsy".into(),
             2 => self.name.clone(),
             3 => "0001".into(),
             _ => return None,

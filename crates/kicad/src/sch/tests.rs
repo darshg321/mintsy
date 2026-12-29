@@ -93,7 +93,7 @@ struct Folder(PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Self {
-        let path = std::env::temp_dir().join(format!("boardsim-{name}-{}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&path).unwrap();
         Self(path)
     }

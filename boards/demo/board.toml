@@ -1,4 +1,4 @@
-# The demo of boardsim: a board of ours with everything one can press, turn and read. `firmware/build.sh` makes its program.
+# The demo of Mintsy: a board of ours with everything one can press, turn and read. `firmware/build.sh` makes its program.
 [board]
 name = "Demo"
 schematic = "hardware/Demo.kicad_sch"

@@ -34,7 +34,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         Frame::popup(ui.style()).fill(c.panel).inner_margin(Margin::same(18)).show(ui, |ui| {
             ui.set_width(520.0);
             ui.horizontal(|ui| {
-                ui.label(RichText::new("boardsim").font(theme::strong()));
+                ui.label(RichText::new("mintsy").font(theme::strong()));
                 let version = dim(ui, env!("CARGO_PKG_VERSION"));
                 ui.label(version);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

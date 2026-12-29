@@ -53,7 +53,7 @@ fn reply(desk: &Arc<Desk>, message: &Value) -> Option<Value> {
             let version = VERSIONS.into_iter().find(|version| *version == wanted).unwrap_or(VERSIONS[0]);
             json!({
                 "protocolVersion": version, "capabilities": { "tools": {} }, "instructions": INSTRUCTIONS,
-                "serverInfo": { "name": "boardsim", "version": env!("CARGO_PKG_VERSION") },
+                "serverInfo": { "name": "mintsy", "version": env!("CARGO_PKG_VERSION") },
             })
         }
         "ping" => json!({}),

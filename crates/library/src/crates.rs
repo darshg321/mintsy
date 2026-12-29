@@ -110,7 +110,7 @@ mod tests {
         assert_eq!(Example::choose(Some("words"), &sensor), Example::Words);
         assert_eq!(Example::Plain.needs(), ["supply", "supply_max"]);
         assert!(Example::Bytes.needs().contains(&"i2c_addresses") && Example::Words.needs().contains(&"conversion_us"));
-        let folder = std::env::temp_dir().join(format!("boardsim-example-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-example-{}", std::process::id()));
         for name in Example::NAMES {
             let made = write(&format!("XY_{name}"), Example::choose(Some(name), &sensor), &sensor, &folder).unwrap();
             let source =

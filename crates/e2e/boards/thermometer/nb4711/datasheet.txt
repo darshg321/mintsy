@@ -1,5 +1,5 @@
 NB4711 Digital thermometer
-An invented part: it exists only in the tests of BoardSim, so that nobody ever has to leave a real one out of the library.
+An invented part: it exists only in the tests of Mintsy, so that nobody ever has to leave a real one out of the library.
 Table 1. Pins of the WSON-6 package
 SCL 1 Serial clock
 GND 2 Ground

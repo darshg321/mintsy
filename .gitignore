@@ -3,7 +3,7 @@
 /.ref
 /.spike
 /library/.datasheets
-# documents of the makers; `boardsim parts fetch` gets them
+# documents of the makers; `mintsy parts fetch` gets them
 /library/datasheets
 /library/.index.json
 /boards/*/build

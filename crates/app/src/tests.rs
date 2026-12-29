@@ -11,7 +11,7 @@ struct Demo(PathBuf);
 
 impl Demo {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("boardsim-demo-{}-{name}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-demo-{}-{name}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
         std::fs::copy(demo, folder.join("demo.net")).unwrap();
@@ -91,7 +91,7 @@ fn an_agents_journey() {
     let mut agent = Agent::new();
     let hello =
         agent.ask("initialize", &json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "t" } }));
-    assert_eq!((&hello["protocolVersion"], &hello["serverInfo"]["name"]), (&json!("2025-06-18"), &json!("boardsim")));
+    assert_eq!((&hello["protocolVersion"], &hello["serverInfo"]["name"]), (&json!("2025-06-18"), &json!("mintsy")));
     let tools = agent.ask("tools/list", &json!({}));
     assert!(tools["tools"].as_array().unwrap().iter().all(|tool| tool["inputSchema"]["type"] == "object"));
 

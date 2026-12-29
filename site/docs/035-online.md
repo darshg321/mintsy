@@ -1,5 +1,5 @@
 title: In the browser
-about: The online version of boardsim: the same app, computed in your browser. How to bring a board, keep its project and take it home.
+about: The online version of Mintsy: the same app, computed in your browser. How to bring a board, keep its project and take it home.
 ---
 The [online version](@/{{try}}) is the same app, computed by your browser. Nothing has to be installed, and nothing that you open is sent anywhere: it asks no server for anything but itself.
 

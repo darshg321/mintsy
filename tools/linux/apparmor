@@ -1,10 +1,10 @@
-# `boardsim exec` gives a program the devices of a simulated board in a place of its own (a user namespace). Ubuntu since 23.10 and its
+# `mintsy exec` gives a program the devices of a simulated board in a place of its own (a user namespace). Ubuntu since 23.10 and its
 # relatives allow that only to programs with a profile. This one allows it, and restricts nothing.
 abi <abi/4.0>,
 include <tunables/global>
 
-profile boardsim /usr/lib/boardsim/boardsim{,-gui} flags=(unconfined) {
+profile mintsy /usr/lib/mintsy/mintsy{,-gui} flags=(unconfined) {
   userns,
 
-  include if exists <local/boardsim>
+  include if exists <local/mintsy>
 }

@@ -134,7 +134,7 @@ mod tests {
     /// A formatter erases the whole card at once. That must neither bring back what the image file has nor fill the memory with zeros.
     #[test]
     fn an_erased_card_from_a_file_is_empty_and_takes_no_memory() {
-        let path = std::env::temp_dir().join(format!("boardsim-store-{}.img", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-store-{}.img", std::process::id()));
         fs::write(&path, vec![0xA5; 3 * PIECE * SECTOR + 5 * SECTOR]).unwrap();
         let mut store = Store::open(&path, 0).unwrap();
         let mut sector = [0; SECTOR];

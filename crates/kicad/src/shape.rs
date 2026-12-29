@@ -313,7 +313,7 @@ mod tests {
     #[test]
     fn an_entry_that_is_not_finished_takes_nothing_away() {
         linked::register();
-        let folder = std::env::temp_dir().join(format!("boardsim-unfinished-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-unfinished-{}", std::process::id()));
         for (id, number) in [("own-button", "PTS525"), ("own-chip", "XY999")] {
             std::fs::create_dir_all(folder.join(id)).unwrap();
             // as `parts new` leaves it: the "?" are still to be filled in

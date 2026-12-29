@@ -57,7 +57,7 @@ pub struct Hub {
 /// (`tools/linux/plug-in`). It loads the driver too. From elsewhere, as over ssh, it does not start.
 #[derive(Debug, Clone)]
 struct Helper {
-    /// `pkexec /usr/lib/boardsim/plug-in`
+    /// `pkexec /usr/lib/mintsy/plug-in`
     words: Vec<PathBuf>,
 }
 impl Helper {
@@ -89,7 +89,7 @@ impl Hub {
     }
     fn at(folder: &Path) -> Result<Self, String> {
         let hub = Self { folder: folder.to_owned(), dev: "/dev".into(), helper: None };
-        let how = "\"boardsim setup usb\" prints the commands for that";
+        let how = "\"mintsy setup usb\" prints the commands for that";
         match OpenOptions::new().write(true).open(folder.join("attach")) {
             Ok(_) => Ok(hub),
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
@@ -453,8 +453,8 @@ pub struct Setup {
 
 /// The commands for users of this group.
 pub fn setup(group: &str) -> Setup {
-    const MODULE: &str = "/etc/modules-load.d/boardsim.conf";
-    const RULES: &str = "/etc/udev/rules.d/70-boardsim.rules";
+    const MODULE: &str = "/etc/modules-load.d/mintsy.conf";
+    const RULES: &str = "/etc/udev/rules.d/70-mintsy.rules";
     let step = |why: &str, command: String| (why.to_owned(), command);
     // `detach` frees a port whose session hangs; there are no real devices on this controller
     let files = ["attach", "detach"]
@@ -493,7 +493,7 @@ mod tests {
     struct Fake(PathBuf);
     impl Fake {
         fn new(name: &str) -> Self {
-            let folder = std::env::temp_dir().join(format!("boardsim-vhci-{}-{name}", std::process::id()));
+            let folder = std::env::temp_dir().join(format!("mintsy-vhci-{}-{name}", std::process::id()));
             let tty = folder.join("usb5/5-2/5-2:1.0/ttyUSB3/tty/ttyUSB3");
             fs::create_dir_all(&tty).unwrap();
             let dev = folder.join("dev");
@@ -737,11 +737,11 @@ mod tests {
     #[test]
     fn what_is_missing_is_said() {
         let error = Hub::at(Path::new("/nowhere/vhci")).unwrap_err();
-        assert!(error.contains("not loaded") && error.contains("boardsim setup usb"), "{error}");
+        assert!(error.contains("not loaded") && error.contains("mintsy setup usb"), "{error}");
         let steps = setup("staff");
         let all: String = steps.steps.iter().map(|(_, command)| command.as_str()).collect::<Vec<&str>>().join("\n");
         // everything that is made is unmade
-        for file in ["/etc/modules-load.d/boardsim.conf", "/etc/udev/rules.d/70-boardsim.rules"] {
+        for file in ["/etc/modules-load.d/mintsy.conf", "/etc/udev/rules.d/70-mintsy.rules"] {
             assert!(all.contains(file) && steps.undo.contains(file), "{file}");
         }
         assert!(all.contains("GROUP=\"staff\"") && all.contains("chgrp staff"));

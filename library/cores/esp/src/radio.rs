@@ -63,7 +63,7 @@ impl Soc {
             let name = self.name.clone();
             self.fabric.report(Severity::Info, Kind::Library, &[&name], || {
                 format!(
-                    "the firmware of {name} starts Wi-Fi or Bluetooth. BoardSim has no radio: it finds no network and nobody can \
+                    "the firmware of {name} starts Wi-Fi or Bluetooth. Mintsy has no radio: it finds no network and nobody can \
                      connect to it"
                 )
             });

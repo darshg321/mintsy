@@ -2,7 +2,7 @@ title: Review
 about: How to have a layout reviewed for JLCPCB, PCBWay or another maker, in the app, in the terminal or as a page to send.
 ---
 ```
-boardsim review my-board --maker jlcpcb
+mintsy review my-board --maker jlcpcb
 ```
 
 In the app it is the tab "Review" in the dock below. Each remark has its places on the board.
@@ -19,7 +19,7 @@ In the app it is the tab "Review" in the dock below. Each remark has its places 
 ## Currents that you know
 
 ```
-boardsim review my-board --amps U2=4 --amps U2:/5V=300mA
+mintsy review my-board --amps U2=4 --amps U2:/5V=300mA
 ```
 
 says what a part takes, in all or at one of its supplies. A whole net is `--amps /5V=2`. In the app there is a field for each of them in the review. The project keeps it, and `--amps U2=` forgets it.
@@ -27,14 +27,14 @@ says what a part takes, in all or at one of its supplies. A whole net is `--amps
 ## Only some of it
 
 ```
-boardsim review my-board --area supplies --area radiation
+mintsy review my-board --area supplies --area radiation
 ```
 
 Then there is no verdict on the board, only on these. The areas are supplies, heat, signals, radiation, radio, crystals, analog, protection, voltage, mechanics, test, assembly and making.
 
 ## Another maker
 
-`boardsim makers` lists those that are known. Your own is a file `~/.config/boardsim/library/makers/NAME.toml`:
+`mintsy makers` lists those that are known. Your own is a file `~/.config/mintsy/library/makers/NAME.toml`:
 
 ```
 name = "My shop"
@@ -59,5 +59,5 @@ Below `least` the board cannot be made, below `normal` it costs extra. Lengths a
 ## As a page
 
 ```
-boardsim review my-board --report review.html
+mintsy review my-board --report review.html
 ```

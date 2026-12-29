@@ -1,7 +1,7 @@
 # Makers
 
-One file for each manufacturer: what it says it can make, as numbers, each with the page it comes from. `boardsim review BOARD --maker NAME`
-checks a board against it. Files of your own go into `makers/` in your library folder (`~/.config/boardsim/library/makers/NAME.toml`).
+One file for each manufacturer: what it says it can make, as numbers, each with the page it comes from. `mintsy review BOARD --maker NAME`
+checks a board against it. Files of your own go into `makers/` in your library folder (`~/.config/mintsy/library/makers/NAME.toml`).
 
 Lengths are in millimetres, copper weights in ounces (1 oz = 35 µm).
 

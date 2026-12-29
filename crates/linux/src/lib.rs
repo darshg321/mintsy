@@ -1,4 +1,4 @@
-//! The few system calls of Linux that `boardsim exec` needs and the standard library does not have.
+//! The few system calls of Linux that `mintsy exec` needs and the standard library does not have.
 //!
 //! This is the only crate with `unsafe` in it, for want of another way to call the kernel. It holds no simulator logic:
 //! each function is one call, or a short row of them, behind a safe interface.

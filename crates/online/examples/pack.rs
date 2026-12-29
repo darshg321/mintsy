@@ -103,7 +103,7 @@ fn main() -> Result<(), String> {
     let list = words.next().map_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("examples.toml"), Into::into);
     let list: List =
         toml::from_str(&std::fs::read_to_string(&list).map_err(failed(&list))?).map_err(|error| error.to_string())?;
-    let work = std::env::temp_dir().join(format!("boardsim-examples-{}", std::process::id()));
+    let work = std::env::temp_dir().join(format!("mintsy-examples-{}", std::process::id()));
     std::fs::create_dir_all(out).map_err(failed(out))?;
     let mut index = Vec::new();
     for example in list.example {
