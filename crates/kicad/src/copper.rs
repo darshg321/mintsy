@@ -1,5 +1,6 @@
 //! Works out which pads the copper really joins, and compares that with the schematic.
 use crate::finding;
+use crate::geometry::{Bounds, Grid};
 use crate::netlist::{Netlist, Pin, natural_key};
 use crate::pcb::{Item, Pcb, What};
 use board::{Finding, Kind, Severity};
@@ -9,10 +10,6 @@ use std::collections::{BTreeMap, BTreeSet};
 /// Copper closer than this counts as touching (mm). `KiCad` allows clearances down to about 0.05 mm, and
 /// flattens curves to within 0.005 mm, always inside the copper it draws.
 const TOUCH: f64 = 0.001;
-/// Grid cell (mm); about the size of a pad.
-const CELL: f64 = 1.0;
-/// Items covering more cells than this are compared with everything instead.
-const LARGE: usize = 256;
 
 #[derive(Debug, Default, Clone, Serialize)]
 pub struct CopperReport {
@@ -117,74 +114,28 @@ impl Islands {
 
 /// Item pairs whose bounds come close on a shared layer, in a fixed order.
 fn near_pairs(items: &[Item]) -> Vec<(usize, usize)> {
-    let bounds: Vec<_> = items.iter().map(Item::bounds).collect();
-    let cell = |v: f64| (v / CELL).floor() as i64;
-    let mut cells: Vec<((i64, i64), usize)> = Vec::with_capacity(items.len() * 2);
-    let mut large = Vec::new();
-    for (at, bounds) in bounds.iter().enumerate() {
-        let Some(b) = bounds else { continue };
-        let (columns, rows) = (cell(b.min.x)..=cell(b.max.x), cell(b.min.y)..=cell(b.max.y));
-        let area = (columns.end() - columns.start() + 1).saturating_mul(rows.end() - rows.start() + 1);
-        if area > LARGE as i64 {
-            large.push(at);
-            continue;
-        }
-        for column in columns {
-            for row in rows.clone() {
-                cells.push(((column, row), at));
-            }
-        }
-    }
+    // `Pcb::parse` keeps nothing without copper
+    let bounds: Vec<Bounds> = items.iter().filter_map(Item::bounds).collect();
     let ties = |a: usize, b: usize| items[a].bridge.is_some() && items[a].bridge == items[b].bridge;
     let bridge = |at: usize| items[at].bridge.is_some() && items[at].what == What::Drawing;
-    let near = |a: usize, b: usize| {
-        let close = match (&bounds[a], &bounds[b]) {
-            (Some(first), Some(second)) => first.overlaps(second, TOUCH),
-            _ => false,
-        };
-        // the copper of a jumper is a component, not a connection
-        close && items[a].layers & items[b].layers != 0 && !ties(a, b) && !bridge(a) && !bridge(b)
-    };
-    let mut pairs = Vec::new();
-    cells.sort_unstable();
-    for members in cells.chunk_by(|a, b| a.0 == b.0) {
-        for (index, (_, a)) in members.iter().enumerate() {
-            pairs.extend(members[index + 1..].iter().filter(|(_, b)| near(*a, *b)).map(|(_, b)| (*a, *b)));
-        }
-    }
-    for (index, a) in large.iter().enumerate() {
-        let others = (0..items.len()).filter(|b| !large[..=index].contains(b) && near(*a, *b));
-        pairs.extend(others.map(|b| (b.min(*a), b.max(*a))));
-    }
-    pairs.sort_unstable();
-    pairs.dedup();
-    pairs
+    // the copper of a jumper is a component, not a connection
+    let may_touch = |a: usize, b: usize| items[a].layers & items[b].layers != 0 && !ties(a, b) && !bridge(a) && !bridge(b);
+    let grid = Grid::new(bounds.clone());
+    let of = |a: usize| grid.near(&bounds[a], TOUCH).into_iter().filter(move |b| *b > a).map(move |b| (a, b));
+    (0..bounds.len()).flat_map(of).filter(|(a, b)| may_touch(*a, *b)).collect()
 }
 
 /// Two items that touch, and where.
 pub type Touch = ((usize, usize), (f64, f64));
-type Contacts = Vec<Touch>;
 
 /// The pairs that touch, in the same order. On a good board there are none, and finding that out is most of the work here: every
-/// track has to be compared with the edges of the ground plane around it. Several threads share it.
-fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Contacts {
+/// track has to be compared with the edges of the ground plane around it.
+fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Vec<Touch> {
     /// Fewer are not worth a thread.
-    const SHARE: usize = 2000;
-    const THREADS: usize = 6;
-    let of = |pairs: &[(usize, usize)]| -> Contacts {
-        pairs.iter().filter_map(|(a, b)| Some(((*a, *b), contact(&items[*a], &items[*b])?))).collect()
-    };
-    let share = pairs.len().div_ceil(THREADS).max(SHARE);
-    let (first, rest) = pairs.split_at(share.min(pairs.len()));
-    host::thread::scope(|scope| {
-        let others: Vec<_> = rest.chunks(share).map(|pairs| scope.spawn(move || of(pairs))).collect();
-        let mut found = of(first);
-        for (other, pairs) in others.into_iter().zip(rest.chunks(share)) {
-            // a thread that failed is no reason to miss a short
-            found.extend(other.join().unwrap_or_else(|_| of(pairs)));
-        }
-        found
-    })
+    const SHARE: usize = 1000;
+    let touch = |(a, b): &(usize, usize)| Some(((*a, *b), contact(&items[*a], &items[*b])?));
+    let shares: Vec<&[(usize, usize)]> = pairs.chunks(SHARE).collect();
+    crate::each(&shares, |pairs| pairs.iter().filter_map(touch).collect::<Vec<Touch>>()).concat()
 }
 
 /// Where two items of one footprint touch.

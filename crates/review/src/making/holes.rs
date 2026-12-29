@@ -1,9 +1,9 @@
 //! Holes: their size, the copper around them, and what is next to them.
 use super::{CUT, Check, GIVEN, ONE_NET, Sample, copper};
 use crate::maker::{Case, Of, Standing};
-use crate::pieces::{Grid, Piece, What};
+use crate::pieces::{Piece, What};
 use crate::{Area, Board, Place, Remark, Verdict};
-use kicad::layout::{Bounds, Hole, Layers, NetId, Pad, Point, Shape};
+use kicad::layout::{Bounds, Grid, Hole, Layers, NetId, Pad, Point, Shape};
 
 /// A hole of a via or a pad.
 struct Drilled {

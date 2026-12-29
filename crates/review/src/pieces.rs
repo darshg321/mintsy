@@ -1,5 +1,5 @@
 //! All copper of a board by layer and place, so that neighbours are found without comparing everything with everything.
-use kicad::layout::{Bounds, Layout, NetId, Point, Shape, Sheet};
+use kicad::layout::{Bounds, Grid, Layout, NetId, Shape, Sheet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum What {
@@ -17,73 +17,6 @@ pub struct Piece {
     pub layer: usize,
     pub net: Option<NetId>,
     pub shape: Shape,
-}
-
-/// Side of a cell in millimetres: about the distance between parts.
-const CELL: f64 = 1.0;
-/// A shape over more cells than this is kept in a list of its own.
-const LARGE: usize = 4096;
-
-/// Shapes sorted into the squares of a grid.
-#[derive(Debug, Default)]
-pub struct Grid {
-    origin: Point,
-    columns: usize,
-    rows: usize,
-    cells: Vec<Vec<u32>>,
-    large: Vec<u32>,
-    bounds: Vec<Bounds>,
-}
-
-impl Grid {
-    pub fn new(bounds: Vec<Bounds>) -> Self {
-        let Some(all) = bounds.iter().copied().reduce(Bounds::joined) else { return Self::default() };
-        let count = |from: f64, to: f64| ((to - from) / CELL).ceil().clamp(1.0, 4000.0) as usize;
-        let (columns, rows) = (count(all.min.x, all.max.x), count(all.min.y, all.max.y));
-        let mut grid = Self {
-            origin: all.min,
-            columns,
-            rows,
-            cells: vec![Vec::new(); columns * rows],
-            large: Vec::new(),
-            bounds: Vec::new(),
-        };
-        for (index, own) in bounds.iter().enumerate() {
-            let (xs, ys) = grid.range(own, 0.0);
-            if xs.clone().count() * ys.clone().count() > LARGE {
-                grid.large.push(index as u32);
-                continue;
-            }
-            for y in ys {
-                for x in xs.clone() {
-                    grid.cells[y * columns + x].push(index as u32);
-                }
-            }
-        }
-        grid.bounds = bounds;
-        grid
-    }
-
-    fn range(&self, bounds: &Bounds, margin: f64) -> (std::ops::RangeInclusive<usize>, std::ops::RangeInclusive<usize>) {
-        let cell = |value: f64, origin: f64, count: usize| ((value - origin) / CELL).clamp(0.0, count as f64 - 1.0) as usize;
-        let x = |value| cell(value, self.origin.x, self.columns);
-        let y = |value| cell(value, self.origin.y, self.rows);
-        (x(bounds.min.x - margin)..=x(bounds.max.x + margin), y(bounds.min.y - margin)..=y(bounds.max.y + margin))
-    }
-
-    /// Everything whose box comes within `margin`, each once and in order.
-    pub fn near(&self, bounds: &Bounds, margin: f64) -> Vec<usize> {
-        if self.bounds.is_empty() {
-            return Vec::new();
-        }
-        let (xs, ys) = self.range(bounds, margin);
-        let cells = ys.flat_map(|y| xs.clone().map(move |x| y * self.columns + x)).flat_map(|cell| &self.cells[cell]);
-        let is_near = |index: &usize| self.bounds[*index].overlaps(bounds, margin);
-        let mut found: Vec<usize> = cells.chain(&self.large).map(|index| *index as usize).filter(is_near).collect();
-        found.sort_unstable();
-        found.dedup();
-        found
-    }
 }
 
 #[derive(Debug, Default)]

@@ -1,9 +1,9 @@
 //! The mask and the print.
 use super::{Check, Sample, copper};
 use crate::maker::Of;
-use crate::pieces::{Grid, What};
+use crate::pieces::What;
 use crate::{Area, Board, Place, Remark, Verdict};
-use kicad::layout::{NetId, Pad, Shape, Sheet, TextKind};
+use kicad::layout::{Grid, NetId, Pad, Shape, Sheet, TextKind};
 
 /// Lines of print below this width in millimetres may not show at all.
 const PALE: f64 = 0.1;

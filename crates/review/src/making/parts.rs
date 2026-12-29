@@ -1,9 +1,8 @@
 //! Parts beside each other, and which way round they go.
 use super::{Check, round};
 use crate::maker::Standing;
-use crate::pieces::Grid;
 use crate::{Area, Basis, Board, Place, Remark, Sure, Verdict};
-use kicad::layout::{Bounds, Pad, Part, Point, Shape, Sheet, TextKind};
+use kicad::layout::{Bounds, Grid, Pad, Part, Point, Shape, Sheet, TextKind};
 
 /// Chip sizes by their imperial names, smallest first. `KiCad` writes them as "`R_0402_1005Metric`".
 pub const CHIPS: [&str; 9] = ["01005", "0201", "0402", "0603", "0805", "1206", "1210", "2010", "2512"];

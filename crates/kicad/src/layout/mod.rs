@@ -8,7 +8,7 @@ mod rules;
 #[cfg(test)]
 mod tests;
 
-pub use crate::geometry::{Bounds, Point, Shape};
+pub use crate::geometry::{Bounds, Grid, Point, Shape};
 pub use rules::{CustomRule, NetClass, Rules};
 
 use crate::sexpr;
