@@ -199,6 +199,8 @@ pub struct Waves<M> {
     /// The number that each signal of the circuit has here: in the order in which a block computes them, so that neighbours in
     /// time are neighbours in memory.
     names: Vec<u32>,
+    /// So many of them are there at all; the optimiser has left nothing of the others.
+    used: usize,
     // ---- what moves ----
     /// By signal, and behind them the wires inside of gates that `dense` takes apart.
     wave: Vec<Wave>,
@@ -829,7 +831,7 @@ impl<M: Model> Waves<M> {
         }
         if std::mem::take(&mut self.all_active) {
             // the wires inside of gates are computed anew before anybody looks at them
-            self.wave[..self.names.len()].iter_mut().for_each(|wave| *wave = Wave::splat(wave.bit(here)));
+            self.wave[..self.used].iter_mut().for_each(|wave| *wave = Wave::splat(wave.bit(here)));
         }
         while let Some(signal) = self.active.pop() {
             let wave = &mut self.wave[signal as usize];

@@ -1,7 +1,7 @@
 //! Small loops of gates and flip-flops, solved for a whole block instead of being tried position by position.
 //!
 //! One flip-flop that depends on itself has two possible successors at each step, one for each of its levels; from these its
-//! whole wave follows at once (`Wave::recur`), and so it does if the others only delay what the first one had. Several flip-flops that depend on each other are a state machine: its next
+//! whole wave follows at once (`Wave::recur`). Several flip-flops that depend on each other are a state machine: its next
 //! state is looked up in a table, which is filled as far as it is needed, 256 entries at a time by the gates themselves.
 use super::blocks::{numbers, waves_of};
 use super::wave::{POSITIONS, Wave};
@@ -39,9 +39,6 @@ pub(super) struct Loop {
     domains: Vec<u32>,
     members: Vec<Member>,
     gates: Vec<Local>,
-    /// The members in the order in which each passes on what the one before it had, if they are nothing but a delay between the first of
-    /// them and itself.
-    delay: Vec<usize>,
     /// Next state for a key made of the state, the signals from outside and the clocks, or `UNKNOWN`.
     next: Vec<u16>,
 }
@@ -122,9 +119,8 @@ impl Loop {
             _ => None,
         });
         let gates: Vec<Local> = locals.collect();
-        let delay = if matches!(own.len(), 2 | 4) { delay(&members, &gates, states as u32) } else { None };
         let size = if own.len() > 1 { 1 << bits.max(8) } else { 0 };
-        Some(Self { outside, domains, members, gates, delay: delay.unwrap_or_default(), next: vec![UNKNOWN; size] })
+        Some(Self { outside, domains, members, gates, next: vec![UNKNOWN; size] })
     }
 
     /// The outputs of its flip-flops.
@@ -182,26 +178,6 @@ impl Loop {
     }
 }
 
-/// See `Loop::delay`. `states`: the number of the first member's output.
-fn delay(members: &[Member], gates: &[Local], states: u32) -> Option<Vec<usize>> {
-    // who copies whom: always enabled, never reset
-    let copies = |member: &Member| {
-        let from = member.data.checked_sub(states).map(|from| from as usize).filter(|from| *from < members.len())?;
-        (member.enable == 1 && member.reset == 0 && member.clock == members[from].clock).then_some(from)
-    };
-    let from: Vec<Option<usize>> = members.iter().map(copies).collect();
-    let first = from.iter().position(Option::is_none)?;
-    let mut chain = vec![first];
-    while let Some(next) = from.iter().position(|from| *from == chain.last().copied()) {
-        chain.push(next);
-    }
-    // the first one looks at the last one only, if through gates
-    let Member { data, enable, reset, .. } = members[first];
-    let mut reads = gates.iter().flat_map(|gate| gate.inputs).chain([data, reset]);
-    let is_hidden = |signal: u32| chain[..chain.len() - 1].iter().all(|member| states + *member as u32 != signal);
-    (chain.len() == members.len() && enable == 1 && reads.all(is_hidden)).then_some(chain)
-}
-
 impl<M: Model> Waves<M> {
     /// Works out the flip-flops of a loop, assuming that everything outside of it has its final wave. The gates follow when
     /// they are marked by that, and confirm it.
@@ -212,33 +188,36 @@ impl<M: Model> Waves<M> {
         locals.extend([Wave::LOW, Wave::HIGH]);
         locals.extend(own.outside.iter().map(|signal| self.wave[*signal as usize]));
         locals.extend(own.domains.iter().map(|domain| self.domains[*domain as usize].steps));
-        let start = |member: &Member| self.units[(member.place >> 6) as usize].q >> (member.place & 63) & 1;
         let count = own.members.len();
+        let start = |member: &Member| self.units[(member.place >> 6) as usize].q >> (member.place & 63) & 1;
+        let starts = own.members.iter().enumerate().fold(0, |starts, (at, member)| starts | start(member) << at);
+        let level = |at: usize| Wave::splat(starts >> at & 1 == 1);
         // nothing but the state changes, as long as steps follow
         let inputs = &locals[2..];
         let ahead = Wave::first(self.steps);
-        let chain: &[usize] = if count == 1 { &[0] } else { &own.delay };
-        if let Some(first) = chain.first().map(|first| own.members[*first])
-            && (count == 1 || locals[first.clock as usize] == ahead)
-        {
-            let [low, high] = [Wave::LOW, Wave::HIGH].map(|state| {
-                own.compute(&mut locals, &self.tables, std::iter::repeat_n(state, count));
-                Loop::follow(&first, &locals, state)
-            });
-            let starts = chain.iter().enumerate().fold(0, |starts, (at, member)| starts | start(&own.members[*member]) << at);
-            let mut wave = match count {
-                1 => Wave::recur(starts == 1, low, high),
-                2 => Wave::recur_after::<2>(starts, low, high).held_from(self.steps),
-                _ => Wave::recur_after::<4>(starts, low, high).held_from(self.steps),
-            };
-            for (at, member) in chain.iter().enumerate() {
-                if at > 0 {
-                    wave = wave.next_from(starts >> at & 1 == 1).held_from(self.steps);
+        // Those that take nothing in keep what they have, and if only one is left it depends on nothing but itself.
+        let states = (2 + own.outside.len() + own.domains.len()) as u32;
+        let moves = |member: &Member| {
+            member.enable >= states || !(locals[member.enable as usize] & locals[member.clock as usize] & ahead).is_low()
+        };
+        let moving = own.members.iter().enumerate().filter(|(_, member)| moves(member)).fold(0_u16, |all, (at, _)| all | 1 << at);
+        if count == 1 || moving & moving.wrapping_sub(1) == 0 {
+            let at = if count == 1 { 0 } else { moving.trailing_zeros() as usize };
+            own.members.iter().enumerate().for_each(|(other, member)| {
+                if other != at {
+                    self.store(member.out, level(other));
                 }
-                self.store(own.members[*member].out, wave);
+            });
+            if let Some(member) = own.members.get(at) {
+                let [low, high] = [Wave::LOW, Wave::HIGH].map(|state| {
+                    let states = (0..count).map(|other| if other == at { state } else { level(other) });
+                    own.compute(&mut locals, &self.tables, states);
+                    Loop::follow(member, &locals, state)
+                });
+                self.store(member.out, Wave::recur(starts >> at & 1 == 1, low, high));
             }
         } else {
-            let mut state = own.members.iter().enumerate().fold(0, |state, (at, member)| state | start(member) << at);
+            let mut state = starts;
             let mut states = [0; POSITIONS];
             let mut end = self.steps;
             let mut next = |key: u64, locals: &mut Vec<Wave>| {
@@ -286,7 +265,6 @@ impl Default for Loop {
             domains: Vec::new(),
             members: Vec::new(),
             gates: Vec::new(),
-            delay: Vec::new(),
             next: Vec::new(),
         }
     }

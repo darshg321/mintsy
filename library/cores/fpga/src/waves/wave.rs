@@ -206,31 +206,17 @@ impl Wave {
     /// itself, solved for all positions at once.
     #[inline]
     pub fn recur(start: bool, low: Self, high: Self) -> Self {
-        Self::recur_after::<1>(u64::from(start), low, high)
-    }
-    /// The same for a flip-flop that depends on what it was `LAG` positions ago, because others stand in between: `q[k + 1]` hangs on
-    /// `q[k + 1 - LAG]`. Bit `n` of `starts` is `q` that many positions before the first one. `LAG` is a power of two.
-    #[inline]
-    pub fn recur_after<const LAG: u32>(starts: u64, low: Self, high: Self) -> Self {
-        // q[k] = sets[k] ^ keeps[k] & q[k - LAG]; two such steps in a row are one of the same form
-        let mut sets = low.next_from(starts & 1 == 1);
+        // q[k] = sets[k] ^ keeps[k] & q[k - 1]; two such steps in a row are one of the same form
+        let mut sets = low.next_from(start);
         let mut keeps = (low ^ high).later(1);
-        // q[1] to q[LAG - 1] hang on what was before the first position
-        for position in 1..LAG {
-            let before = starts >> (LAG - position) & 1;
-            sets.0[0] ^= keeps.0[0] & before << position;
-            keeps.0[0] &= !(1 << position);
-        }
-        let mut count = LAG;
-        while count < 64 {
+        for stage in 0..STAGES {
+            let count = 1 << stage;
             sets ^= keeps & sets.within(count);
             keeps &= keeps.within(count) | Self([(1 << count) - 1; WORDS]);
-            count *= 2;
         }
-        // now q[k] = sets[k] ^ keeps[k] & one of the last ones of the word before
+        // now q[k] = sets[k] ^ keeps[k] & the last one of the word before
         for word in 1..WORDS {
-            let last = sets.0[word - 1] >> (64 - LAG);
-            sets.0[word] ^= keeps.0[word] & last.wrapping_mul(u64::MAX / ((1 << LAG) - 1));
+            sets.0[word] ^= keeps.0[word] & (sets.0[word - 1] >> 63).wrapping_neg();
         }
         sets
     }
@@ -290,15 +276,6 @@ mod tests {
         }
     }
 
-    /// `Wave::recur_after`, one position after the other.
-    fn lagging(lag: usize, starts: u64, low: Wave, high: Wave) -> Wave {
-        let mut levels: Vec<bool> = (0..lag).rev().map(|ago| starts >> ago & 1 == 1).collect();
-        for k in 0..POSITIONS - 1 {
-            levels.push(if levels[k] { high.bit(k) } else { low.bit(k) });
-        }
-        wave(|k| levels[k + lag - 1])
-    }
-
     #[test]
     fn filling_and_recurring_agree_with_one_position_after_the_other() {
         for seed in 0..200 {
@@ -324,8 +301,6 @@ mod tests {
                     })
                     .collect();
                 assert_eq!(Wave::recur(start, low, high), wave(|k| expected[k]));
-                assert_eq!(Wave::recur_after::<2>(seed, low, high), lagging(2, seed, low, high));
-                assert_eq!(Wave::recur_after::<4>(seed, low, high), lagging(4, seed, low, high));
                 let mut level = start;
                 let expected: Vec<bool> = (0..POSITIONS)
                     .map(|k| {

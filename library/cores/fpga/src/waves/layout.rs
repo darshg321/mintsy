@@ -171,14 +171,17 @@ pub(crate) fn compile_part<M: Model>(
     }
 
     // From here on every signal has another number: first the constants and what comes from outside, then the others as they are
-    // made. The wires that only `dense` knows do the same among themselves.
+    // made, and at the end those of which the optimiser has left nothing. The wires that only `dense` knows do the same among themselves.
     let mut names = vec![NONE; count + dense.inner as usize];
     for signal in &made {
         names[*signal as usize] = 0;
     }
     let (mut next, mut next_inner) = (0, count as u32);
     let others: Vec<u32> = (0..names.len() as u32).filter(|signal| names[*signal as usize] == NONE).collect();
-    for signal in others.iter().chain(&made) {
+    let is_there = |signal: &u32| *signal <= HIGH || inputs.contains(signal) || is_read.get(*signal as usize) != Some(&false);
+    let (outside, gone): (Vec<u32>, Vec<u32>) = others.into_iter().partition(is_there);
+    let used = count - gone.iter().filter(|signal| (**signal as usize) < count).count();
+    for signal in outside.iter().chain(&made).chain(&gone) {
         let next = if (*signal as usize) < count { &mut next } else { &mut next_inner };
         names[*signal as usize] = *next;
         *next += 1;
@@ -249,6 +252,7 @@ pub(crate) fn compile_part<M: Model>(
         watched_signals,
         shown,
         names,
+        used,
         wave,
         is_active: vec![false; count],
         active: Vec::new(),
