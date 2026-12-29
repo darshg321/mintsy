@@ -267,3 +267,36 @@ fn a_flash_that_is_busy_is_asked_as_often_as_ever() {
     assert!(matches!(slow.0[..], [(46_900_000..46_905_000, _, Level::High)]), "{:?}", slow.0);
     assert_eq!(quick, slow);
 }
+
+/// RUN on ground from the start, or from later on: nothing would run and nobody would say why. A button is let go of before that.
+#[test]
+fn a_reset_that_does_not_end_is_a_finding() {
+    let supply = ["IOVDD", "GND"].map(String::from);
+    let run = ["RUN".to_owned()];
+    let pins = [&supply[..], &run].concat();
+    let spec = BoardSpec {
+        name: "test".into(),
+        processors: vec![CHIP.into()],
+        nets: pins.clone(),
+        parts: vec![part(CHIP, "RP2040", &pins), part("PS", "Supply", &supply), part("SW", "Button", &run)],
+        faults: Vec::new(),
+    };
+    let models: board::ModelFactory = |spec| (spec.model == "Supply").then(|| Box::new(Supply) as Box<dyn Part>);
+    for later in [0, 5_000_000] {
+        let mut board = Box::new(Fabric::new(&spec, models).unwrap());
+        let button = board.pin_of(board.part("SW").unwrap(), "RUN").unwrap();
+        let mut chip = Rp2040::new(&mut board, PartId(0), &spec.parts[0], None).unwrap();
+        chip.run_until(&mut board, later).unwrap();
+        let mut hold = |chip: &mut Rp2040, from: Ns, time: Ns| {
+            board.drive(button, 0.0, 1.0);
+            chip.run_until(&mut board, from + time).unwrap();
+            assert_eq!(chip.status()["state"], "held in reset");
+            board.release(button);
+            chip.run_until(&mut board, from + time + 5_000_000).unwrap();
+            assert_eq!(chip.status()["state"], "running");
+            board.findings().iter().filter(|finding| finding.message.contains("RUN is low")).count()
+        };
+        assert_eq!(hold(&mut chip, later, 300_000_000), 0);
+        assert_eq!(hold(&mut chip, later + 305_000_000, 510_000_000), 1);
+    }
+}

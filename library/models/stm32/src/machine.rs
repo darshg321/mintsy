@@ -15,6 +15,8 @@ pub(crate) const SRAM_BASE: u32 = 0x2000_0000;
 
 /// How often the supply, the USB cable and the reset pin are looked at while the CPU runs.
 const HOUSEKEEPING: Ns = 500_000;
+/// A button, a supervisor or a programmer holds a chip in reset for less than this. Whatever does so for longer keeps it from working.
+const PATIENCE: Ns = 500_000_000;
 /// The supply current is averaged over this long: firmware with an operating system sleeps and wakes a thousand times a second.
 const METER_WINDOW: Ns = 10_000_000;
 /// How far the core may run on after a watchdog bit, once one is running. One that is started bites up to
@@ -83,6 +85,8 @@ pub struct Stm32<A: Arch = V7em> {
     metered: [u64; 2],
     /// When to look at supply, reset pin and cable again.
     check_at: Ns,
+    /// NRST has been low since then.
+    low_since: Option<Ns>,
     /// Vector table of an application whose bootloader is not in the file.
     table: Option<u32>,
     /// Name of the file, `None` for an empty chip.
@@ -170,6 +174,7 @@ impl<A: Arch> Stm32<A> {
             meter_at: 0,
             metered: [0; 2],
             check_at: 0,
+            low_since: None,
             table: firmware.and_then(|f| f.table),
             firmware: firmware.map(|f| f.name.clone()),
             lockup: None,
@@ -418,11 +423,18 @@ impl<A: Arch> Stm32<A> {
             Held::ResetPin if !reset_low => self.reset(ResetCause::Pin),
             Held::Starting(_) | Held::ResetPin | Held::NoCore => {}
             _ if reset_low => {
-                self.hold(Held::ResetPin, Severity::Error, Kind::Silent, "NRST is low, so the chip does not run");
+                self.held = Held::ResetPin;
                 let now = self.cycle();
                 self.soc.reset(&mut self.mem, now, ResetCause::Pin); // pads float while in reset
             }
             _ => {}
+        }
+        self.low_since = reset_low.then(|| self.low_since.unwrap_or(now));
+        if self.low_since.is_some_and(|since| now - since >= PATIENCE) {
+            let name = self.soc.mcu_name.clone();
+            self.soc.fabric.report(Severity::Error, Kind::Silent, &[&name, "NRST"], || {
+                format!("{name}: NRST is low, so the chip does not run")
+            });
         }
         self.check_cable();
     }
@@ -514,7 +526,7 @@ impl<A: Arch> Stm32<A> {
     }
 
     fn power_lost(&mut self) {
-        self.held = Held::NoPower;
+        (self.held, self.low_since) = (Held::NoPower, None);
         (self.meter.amps, self.meter_at) = (0.0, 0);
         for pin in self.supplies.clone() {
             self.soc.fabric.load(pin, 0.0);
@@ -568,6 +580,7 @@ impl<A: Arch> Processor for Stm32<A> {
             Held::Running => "running",
             Held::NoPower => "no power",
             Held::ResetPin => "held in reset",
+            Held::Starting(at) if at < self.now() => "held in reset",
             Held::Starting(_) => "starting",
             Held::NotFlash => "not booted from flash",
             Held::Bootloader => "in ST's bootloader",

@@ -112,3 +112,22 @@ fn a_module_has_its_crystal_and_makes_its_supply() {
     rig.run(10 * MS);
     assert_eq!(rig.status()["state"], "no power");
 }
+
+/// RESET on ground from the start, or from later on: nothing would run and nobody would say why. A button is let go of before that.
+#[test]
+fn a_reset_that_does_not_end_is_a_finding() {
+    for later in [0, 100 * MS] {
+        // rjmp . and the reset is on PC6
+        let mut rig = Rig::new("ATmega328P", 0, "E2 D9 FF", &[0xCFFF], vec![]);
+        rig.run(later);
+        for (time, reported) in [(300, false), (510, true)] {
+            rig.drive("PC6", 0.0);
+            rig.run(time * MS);
+            assert_eq!(rig.status()["state"], "held in reset");
+            rig.release("PC6");
+            rig.run(100 * MS);
+            assert_eq!(rig.status()["state"], "running");
+            assert_eq!(rig.found("RESET is low"), reported);
+        }
+    }
+}

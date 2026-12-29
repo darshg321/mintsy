@@ -13,6 +13,8 @@ use std::path::Path;
 
 /// How often supplies and pins that rarely change are looked at.
 const HOUSEKEEPING: Ns = 500_000;
+/// A button, a supervisor or a programmer holds a chip in reset for less than this. Whatever does so for longer keeps it from working.
+const PATIENCE: Ns = 500_000_000;
 /// Longest stretch in which one core does not see what the other writes to memory. On the bus they are always in order.
 const SHARED_TURN: Cycles = 250;
 const LONE_TURN: Cycles = 20_000;
@@ -72,6 +74,8 @@ pub struct Rp2040 {
     crystal: Option<PinId>,
     vdd: Option<f64>,
     check_at: Ns,
+    /// RUN has been low since then.
+    low_since: Option<Ns>,
     firmware: Option<String>,
     lockup: Option<String>,
     resets: u32,
@@ -162,6 +166,7 @@ impl Rp2040 {
             crystal: board.pin_of(part, "XIN"),
             vdd: None,
             check_at: 0,
+            low_since: None,
             firmware,
             lockup: None,
             resets: 0,
@@ -462,9 +467,15 @@ impl Rp2040 {
                 self.held = Held::NoPower;
                 (self.lockup, self.dormant, self.restarts, self.resets) = (None, false, [None; RESTARTS], 0);
             }
+            self.low_since = None;
             return self.draw();
         }
         let run_is_low = self.run.is_some_and(|pin| self.soc.fabric.level(pin) == Level::Low);
+        let now = self.now();
+        self.low_since = run_is_low.then(|| self.low_since.unwrap_or(now));
+        if self.low_since.is_some_and(|since| now - since >= PATIENCE) {
+            self.report(Severity::Error, Kind::Silent, "RUN", "RUN is low, so the chip does not run");
+        }
         match self.held {
             _ if run_is_low => {
                 if self.held != Held::Reset {

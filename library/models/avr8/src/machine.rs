@@ -10,6 +10,8 @@ use serde_json::{Value, json};
 
 /// How often the supply is looked at. The reset pin is heard at once.
 const HOUSEKEEPING: Ns = 500_000;
+/// A button, a supervisor or a programmer holds a chip in reset for less than this. Whatever does so for longer keeps it from working.
+const PATIENCE: Ns = 500_000_000;
 /// The supply current is averaged over this long.
 const METER_WINDOW: Ns = 10_000_000;
 /// So many restarts by the watchdog in this time are a loop.
@@ -584,9 +586,7 @@ impl Avr8 {
             }
         }
         let low = self.reset_pin.is_some_and(|pin| self.soc.fabric.level(pin) == Level::Low);
-        if !low {
-            self.low_since = None;
-        }
+        self.low_since = low.then(|| self.low_since.unwrap_or(now));
         match self.held {
             Held::NoPower | Held::BrownOut if low => self.held = Held::ResetPin,
             Held::NoPower => self.reset(Cause::PowerOn),
@@ -594,7 +594,7 @@ impl Avr8 {
             Held::ResetPin if !low => self.reset(Cause::External),
             Held::ResetPin => {}
             _ if low => {
-                let since = *self.low_since.get_or_insert(now);
+                let since = self.low_since.unwrap_or(now);
                 if now >= since + RESET_PULSE {
                     self.enter_reset();
                     self.held = Held::ResetPin;
@@ -608,6 +608,12 @@ impl Avr8 {
         }
         if let Held::Starting(at) = self.held {
             self.check_at = self.check_at.min(at);
+        }
+        if self.low_since.is_some_and(|since| now - since >= PATIENCE) {
+            let name = self.soc.name.clone();
+            self.soc.fabric.report(Severity::Error, Kind::Silent, &[&name, "RESET"], || {
+                format!("{name}: RESET is low, so the chip does not run")
+            });
         }
         self.meter_supply();
         self.check_cable();
