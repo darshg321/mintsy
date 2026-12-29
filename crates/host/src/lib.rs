@@ -11,11 +11,15 @@ mod own;
 mod browser;
 #[cfg(not(target_arch = "wasm32"))]
 mod computer;
+#[cfg(not(target_arch = "wasm32"))]
+mod sweep;
 
 #[cfg(target_arch = "wasm32")]
-pub use browser::{fs, home_dir, process_id, temp_dir, thread, time};
+pub use browser::{fs, home_dir, process_id, sweep_temp, temp_dir, thread, time};
 #[cfg(not(target_arch = "wasm32"))]
 pub use computer::{fs, home_dir, process_id, temp_dir, thread, time};
+#[cfg(not(target_arch = "wasm32"))]
+pub use sweep::sweep_temp;
 
 pub use own::{APART, cache_dir, config_dir, is_apart, state_dir, trash_dir};
 

@@ -60,6 +60,7 @@ fn apart() -> Option<&'static Apart> {
             return None;
         }
         if let Some(kept) = std::env::current_exe().ok().as_deref().and_then(tests_of) {
+            crate::sweep_temp();
             let folder = crate::temp_dir().join(format!("boardsim-test-{}", crate::process_id()));
             return Some(Apart { folder, kept: Some(kept) });
         }

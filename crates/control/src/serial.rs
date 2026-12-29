@@ -308,6 +308,7 @@ impl Terminals {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
 
     /// Looks again and again, as a running board does, until `done` holds.
     fn wait(terminals: &mut Terminals, files: &[(String, PathBuf)], mut done: impl FnMut(&mut Terminals) -> bool) {
@@ -326,9 +327,36 @@ mod tests {
     /// A holder of ports that answers what it is told, and says at once whom it holds.
     fn holder(name: &str, script: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("boardsim-{name}-{}.sh", std::process::id()));
-        std::fs::write(&path, format!("#!/bin/sh\n{script}\n")).unwrap();
-        std::fs::set_permissions(&path, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
+        // Written by another process. If this one did it, a program that another thread starts at that moment would have the file open
+        // too, for a moment longer, and what somebody writes to cannot be started: "Text file busy".
+        let mut writer = std::process::Command::new("sh");
+        writer.args(["-c", "printf '%s\\n' '#!/bin/sh' \"$1\" > \"$0\" && chmod 700 \"$0\""]).arg(&path).arg(script);
+        assert!(writer.status().unwrap().success());
         path
+    }
+
+    #[test]
+    fn what_a_test_writes_can_be_started_at_once() {
+        let done = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            for _ in 0..4 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        std::process::Command::new("true").status().unwrap();
+                    }
+                });
+            }
+            let started: Vec<_> = (0..200)
+                .map(|number| {
+                    let program = holder(&format!("busy-{number}"), "exit 0");
+                    let started = std::process::Command::new(&program).status().map_err(|error| error.to_string());
+                    std::fs::remove_file(program).unwrap();
+                    started.map(|status| status.success())
+                })
+                .collect();
+            done.store(true, Ordering::Relaxed);
+            assert!(started.iter().all(|started| *started == Ok(true)), "{started:?}");
+        });
     }
 
     #[test]
