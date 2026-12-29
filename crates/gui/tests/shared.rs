@@ -55,7 +55,10 @@ fn a_board_of_another_program_is_shown_live_and_goes_on_without_the_window() {
     bench.wait("the new one", |app| app.board.as_ref().is_some_and(|board| board.generation != before));
 
     bench.app().link.end();
-    assert!(agent.call("state", json!({}))["running"] == true, "closing the window leaves it on");
+    let time = || agent.call("state", json!({}))["time"].as_f64().unwrap();
+    let before = time();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(time() > before, "closing the window leaves it on");
     agent.0.end();
     std::fs::remove_dir_all(place).unwrap();
 }

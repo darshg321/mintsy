@@ -355,7 +355,7 @@ fn is_question(command: &Command) -> bool {
 /// What was typed, as the kind of value that the argument wants.
 fn read(kind: Kind, typed: &str) -> Value {
     match kind {
-        Kind::Texts => typed.split([',', '\n']).map(str::trim).filter(|text| !text.is_empty()).collect(),
+        Kind::Texts | Kind::Files => typed.split([',', '\n']).map(str::trim).filter(|text| !text.is_empty()).collect(),
         Kind::Table if !typed.starts_with('{') => {
             let pairs = typed.split_whitespace().filter_map(|pair| pair.split_once('='));
             let value = |text: &str| if text.contains(',') { text.split(',').collect() } else { Kind::Any.read(text) };
@@ -411,7 +411,7 @@ impl Form {
                     }
                     let hint = match arg.kind {
                         Kind::Table => format!("NAME=VALUE NAME=VALUE. {}", arg.about),
-                        Kind::Texts => format!("several with commas. {}", arg.about),
+                        Kind::Texts | Kind::Files => format!("several with commas. {}", arg.about),
                         _ => arg.about.to_owned(),
                     };
                     let hint = plain_words(&hint);

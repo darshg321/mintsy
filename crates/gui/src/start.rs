@@ -163,7 +163,7 @@ pub fn catch_up(app: &mut App) {
     }
     if let Some((projects, running)) = app.start.listing.take_if(|(projects, running)| projects.is_there() && running.is_there())
     {
-        match projects.take().unwrap_or_else(|| Ok(Value::Null)) {
+        match projects.take().unwrap_or(Ok(Value::Null)) {
             Ok(list) => {
                 app.start.projects = list["projects"].as_array().into_iter().flatten().map(Project::read).collect();
                 let running = running.take().and_then(Result::ok).unwrap_or_default();
@@ -303,13 +303,15 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 
 /// Files can be dropped anywhere on the window.
 pub fn drops(app: &mut App, ui: &Ui) {
-    let (hovers, dropped) = ui
-        .input(|input| (!input.raw.hovered_files.is_empty(), input.raw.dropped_files.first().map(|file| file.path().to_owned())));
+    let (hovers, dropped) = ui.input(|input| {
+        let dropped: Vec<PathBuf> = input.raw.dropped_files.iter().map(|file| file.path().to_owned()).collect();
+        (!input.raw.hovered_files.is_empty(), dropped)
+    });
     if hovers {
         let room = ui.content_rect().shrink(8.0);
         ui.painter().rect_stroke(room, 6.0, Stroke::new(2.0, theme::of(ui).accent), StrokeKind::Inside);
     }
-    if let Some(path) = dropped.filter(|path| !app.start.is_loading() && !app.offer_program(path)) {
+    if let Some(path) = dropped.first().filter(|_| !app.start.is_loading() && !app.offer_programs(&dropped)) {
         app.load(&path.to_string_lossy());
     }
 }

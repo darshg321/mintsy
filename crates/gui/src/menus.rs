@@ -60,7 +60,7 @@ pub fn main(app: &mut App, ui: &mut Ui) {
             }
             if let Some(board) = &board {
                 ui.separator();
-                folder(board).into_iter().for_each(|action| list(ui, &[action]));
+                list(ui, folder(board).as_slice());
             }
             ui.separator();
             list(ui, &[Action::Settings, Action::Keys]);

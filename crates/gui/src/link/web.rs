@@ -403,6 +403,10 @@ impl Link {
     pub fn pick(&self, _: &'static str, endings: &'static [&'static str]) -> Asked {
         self.pick_one(false, endings)
     }
+    /// They come as one folder.
+    pub fn pick_several(&self, _: &'static str, endings: &'static [&'static str]) -> Asked {
+        self.pick_one(false, endings)
+    }
     fn pick_one(&self, folder: bool, endings: &[&str]) -> Asked {
         state(|state| {
             let (number, asked) = state.expect();

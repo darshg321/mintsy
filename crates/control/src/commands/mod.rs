@@ -304,11 +304,12 @@ static COMMANDS: &[Command] = &[
         may("volts", Kind::Flag, "with the voltage over time"),
     ], Does::Board(copper::edge)),
     command("program", "Give a processor another program and switch the board on again", &[
-        need("processor", Kind::Text, "its reference"), need("file", Kind::File, "firmware or bitstream"),
+        need("processor", Kind::Text, "its reference"), need("file", Kind::Files, "firmware or bitstream. Several that belong together become one image: each finds its address in a list beside it (flasher_args.json, manifest.json), in its name or by what it holds, or gets it here, 0x8000=FILE. A build folder will do as well"),
         may("into", Kind::Text, "put it into this memory chip before power-on; as before if nothing is said here or at `over`, \"\" for none"),
         may("offset", Kind::Whole, "bytes from the start of that chip"),
         may("over", Kind::Text, "load it through this USB chip after power-on"),
         may("pins", Kind::Table, "what the programming tool drives there: {\"cs\": \"ADBUS3\"}"),
+        may("plan", Kind::Flag, "only say which file would go where"),
     ], Does::Board(act::program)),
     command("memory", "Read a memory chip or card, or save it to a file", &[
         PART, may("offset", Kind::Whole, "first byte"), may("length", Kind::Whole, "bytes to show, 256 otherwise"),

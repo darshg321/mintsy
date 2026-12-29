@@ -9,6 +9,8 @@ pub enum Kind {
     File,
     /// The same, or a name that is known here.
     NameOrFile,
+    /// One or several files, each perhaps with an address: `0x8000=FILE`.
+    Files,
     Number,
     /// Not negative.
     Whole,
@@ -49,6 +51,7 @@ impl Kind {
             Self::Any => json!({}),
             Self::Table => json!({ "type": "object" }),
             Self::Texts => json!({ "type": "array", "items": { "type": "string" } }),
+            Self::Files => json!({ "anyOf": [{ "type": "string" }, { "type": "array", "items": { "type": "string" } }] }),
             Self::One(choices) => json!({ "type": "string", "enum": choices }),
         }
     }
@@ -62,6 +65,7 @@ impl Kind {
             Self::Any => true,
             Self::Table => value.is_object(),
             Self::Texts => value.as_array().is_some_and(|list| list.iter().all(Value::is_string)),
+            Self::Files => value.is_string() || value.as_array().is_some_and(|list| list.iter().all(Value::is_string)),
             Self::One(choices) => value.as_str().is_some_and(|text| choices.contains(&text)),
         }
     }
@@ -78,6 +82,7 @@ impl Kind {
             Self::Any => "a value".into(),
             Self::Table => "names with values".into(),
             Self::Texts => "a list of texts".into(),
+            Self::Files => "the name of a file or a list of them".into(),
             Self::One(choices) => format!("one of {}", choices.join(", ")),
         }
     }
@@ -87,7 +92,7 @@ impl Kind {
         let parsed = || serde_json::from_str(word).ok();
         match self {
             Self::Text | Self::File | Self::NameOrFile | Self::One(_) => word.into(),
-            Self::Texts => json!([word]),
+            Self::Texts | Self::Files => json!([word]),
             Self::Number | Self::Whole | Self::Flag | Self::Any | Self::Table => parsed().unwrap_or_else(|| word.into()),
         }
     }
@@ -95,6 +100,18 @@ impl Kind {
 
 /// Writes out where the files are. The board may run in another program, started from another folder.
 pub fn place_files(wanted: &[Arg], given: &mut Map<String, Value>) {
+    for arg in wanted.iter().filter(|arg| arg.kind == Kind::Files) {
+        let files = given.get_mut(arg.name).map_or(&mut [][..], |files| match files {
+            Value::Array(files) => &mut files[..],
+            one => std::slice::from_mut(one),
+        });
+        for text in files {
+            let Some((at, file)) = text.as_str().filter(|text| !text.is_empty()).map(crate::pieces::split) else { continue };
+            let Ok(whole) = host::fs::absolute(kicad::expand_home(file)) else { continue };
+            let whole = whole.to_string_lossy();
+            *text = at.map_or_else(|| json!(whole), |at| json!(format!("{at:#x}={whole}")));
+        }
+    }
     for arg in wanted.iter().filter(|arg| matches!(arg.kind, Kind::File | Kind::NameOrFile)) {
         let Some(Value::String(file)) = given.get_mut(arg.name).filter(|file| **file != "") else { continue };
         let Ok(whole) = host::fs::absolute(kicad::expand_home(file)) else { continue };
@@ -154,7 +171,10 @@ impl Args {
         self.0.get(name)?.as_object()
     }
     pub fn texts(&self, name: &str) -> Vec<String> {
-        let list = self.0.get(name).and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
+        let list = match self.0.get(name) {
+            Some(Value::Array(list)) => &list[..],
+            one => one.map_or(&[][..], std::slice::from_ref),
+        };
         list.iter().filter_map(Value::as_str).map(str::to_owned).collect()
     }
 

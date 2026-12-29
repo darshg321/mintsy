@@ -238,12 +238,16 @@ impl Link {
     pub fn pick(&self, what: &'static str, endings: &'static [&'static str]) -> Asked {
         self.dialog(move || rfd::FileDialog::new().add_filter(what, endings).pick_file())
     }
-    fn dialog(&self, ask: impl FnOnce() -> Option<PathBuf> + Send + 'static) -> Asked {
+    /// The same for several files at once.
+    pub fn pick_several(&self, what: &'static str, endings: &'static [&'static str]) -> Asked {
+        self.dialog(move || rfd::FileDialog::new().add_filter(what, endings).pick_files())
+    }
+    fn dialog<T: serde::Serialize>(&self, ask: impl FnOnce() -> Option<T> + Send + 'static) -> Asked {
         let asked = Asked::default();
         let (wake, answer) = (self.wake.clone(), asked.clone());
         spawn("dialog", move || {
             let file = ask();
-            *lock(&answer.0) = Some(Ok(file.map_or(Value::Null, |file| json!(file))));
+            *lock(&answer.0) = Some(Ok(json!(file)));
             wake();
         });
         asked

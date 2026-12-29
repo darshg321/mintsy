@@ -378,6 +378,18 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
         .filter(|pin| pin.name != pin.number)
         .map(|pin| ui.painter().layout_no_wrap(pin.name.clone(), theme::text(), c.ink).size().x);
     let names = names.fold(0.0_f32, f32::max).min(0.24 * wide) + 36.0;
+    // voltages and currents take what they need, and never less again, or the columns would tremble: all else is for the nets
+    let width = |ui: &Ui, text: String| ui.painter().layout_no_wrap(text, theme::mono(), c.ink).size().x;
+    let level = |pin: &board::PinSpec| pin.net.as_ref().and_then(|net| board.net(net)).map(|net| volts(now.volts(net)));
+    let value = spec.pins.iter().filter_map(level).map(|text| width(ui, text)).fold(0.0, f32::max);
+    let current = spec.pins.iter().filter_map(|pin| amps_of(&pin.number)).map(|amps| width(ui, self::amps(amps))).fold(0.0, f32::max);
+    let kept = ui.scope_id().with(("columns", name));
+    let [value, current] = ui.data_mut(|data| {
+        let widest: &mut [f32; 2] = data.get_temp_mut_or_default(kept);
+        *widest = [widest[0].max(value), widest[1].max(current)];
+        *widest
+    });
+    let (value, current) = (value + 10.0, if current > 0.0 { current + 10.0 } else { 0.0 });
     let loose: Vec<&str> = spec.pins.iter().filter(|pin| pin.net.is_none()).map(|pin| pin.number.as_str()).collect();
     for pin in spec.pins.iter().filter(|pin| pin.net.is_some() || Some(pin.number.as_str()) == pad) {
         let is_chosen = Some(pin.number.as_str()) == pad;
@@ -388,7 +400,6 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
         let column = |from: f32, to: f32| {
             egui::Rect::from_min_max(egui::pos2(field.left() + from, field.top()), egui::pos2(field.left() + to, field.bottom()))
         };
-        let (value, current) = (84.0, 80.0);
         let left = wide - value - current;
         let cell = |ui: &mut Ui, from: f32, to: f32, right: bool, add: &mut dyn FnMut(&mut Ui)| {
             let layout = if right { Layout::right_to_left(Align::Center) } else { Layout::left_to_right(Align::Center) };

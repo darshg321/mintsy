@@ -563,14 +563,104 @@ fn a_program_that_is_dropped_waits_in_the_field_of_its_processor() {
     let mut bench = Bench::new();
     let file = bench.folder.join("new.elf");
     std::fs::write(&file, "").unwrap();
-    bench.app_mut().offer_program(&file);
+    bench.app_mut().offer_programs(std::slice::from_ref(&file));
     bench.pass(20);
     assert_eq!(bench.app().docks.tool, Some(gui::tools::Tool::Programs));
     let label = format!("Program for {}", bench.app().board.as_ref().unwrap().spec.processors[0]);
     let field = bench.harness.get_by_label(&label).accesskit_node().value().unwrap_or_default();
     assert!(field.ends_with("new.elf"), "{field}");
     let drawing = bench.folder.join("other.kicad_pcb");
-    assert!(!bench.app_mut().offer_program(&drawing), "that is a board");
+    assert!(!bench.app_mut().offer_programs(std::slice::from_ref(&drawing)), "that is a board");
+}
+
+/// Boot loader, partition table and application of an ESP32-C3, as a web flasher has them: dropped together, each has its address.
+#[test]
+fn a_program_in_several_files_is_dropped_at_once() {
+    let mut bench = Bench::new();
+    let put = |name: &str, bytes: &[u8]| {
+        let file = bench.folder.join(name);
+        std::fs::write(&file, bytes).unwrap();
+        file
+    };
+    let mut app = vec![0; 300];
+    app[0] = 0xE9;
+    app[0x20..0x24].copy_from_slice(&0xABCD_5432_u32.to_le_bytes());
+    let files = [put("current.bin", &app), put("0-bootloader.bin", &[0xE9; 9]), put("notes.pdf", b""), put("8000-partitions.bin", b"\xAA\x50")];
+    // somebody drops them on the window: the picture that is no program does not matter
+    #[derive(Debug)]
+    struct Dropped(std::path::PathBuf);
+    impl egui::DroppedFile for Dropped {
+        fn path(&self) -> &Path {
+            &self.0
+        }
+        fn bytes(&self) -> Result<Vec<u8>, String> {
+            std::fs::read(&self.0).map_err(|error| error.to_string())
+        }
+    }
+    let dropped = files.iter().map(|file| std::sync::Arc::new(Dropped(file.clone())) as egui::DroppedFileHandle);
+    bench.harness.input_mut().dropped_files = dropped.collect();
+    bench.harness.step();
+    let chip = bench.app().board.as_ref().unwrap().spec.processors[0].clone();
+    bench.wait("their addresses", |app| app.programs.pieces.contains_key(&chip));
+    let address = |bench: &Bench, name: &str| {
+        bench.harness.get_by_label(&format!("Address of {name}")).accesskit_node().value().unwrap_or_default()
+    };
+    let all = ["0-bootloader.bin", "8000-partitions.bin", "current.bin"].map(|name| address(&bench, name));
+    assert_eq!(all, ["0x0", "0x8000", "0x10000"]);
+    assert!(bench.is_there("3 files, together one image of the flash"));
+    bench.click_on("Cancel");
+    assert!(!bench.is_there("Address of") && bench.is_there(&format!("Program for {chip}")));
+}
+
+#[test]
+fn escape_closes_the_menu_and_nothing_behind_it() {
+    let mut bench = Bench::new();
+    bench.app_mut().choose(Some(Thing::part("U1")));
+    bench.app_mut().open(Some(gui::tools::Tool::Problems));
+    bench.click_on("Menu");
+    bench.wait_for("View");
+    bench.key(Modifiers::NONE, Key::Escape);
+    bench.pass(50);
+    assert!(!bench.is_there("View"), "the menu is closed");
+    let docks = bench.app().docks.clone();
+    assert!(docks.right && docks.tool.is_some() && bench.app().chosen.is_some(), "and all else as it was");
+    bench.key(Modifiers::NONE, Key::Escape);
+    assert!(!bench.app().docks.right, "the next one closes what is there");
+}
+
+/// The potentiometer of the demo board, with the wheel and with the hand around it.
+#[test]
+fn a_knob_is_turned_with_the_wheel_and_around() {
+    let mut bench = Bench::empty(Shelf::none());
+    bench.app_mut().look(concat!(env!("CARGO_MANIFEST_DIR"), "/../../boards/demo/board.toml"));
+    bench.wait("the board", |app| app.board.is_some());
+    bench.pass(50);
+    let label = bench.harness.query_all_by_label_contains("Knob RV").next().unwrap().accesskit_node().label().unwrap();
+    let knob = label.rsplit_once(',').unwrap().0.trim_start_matches("Knob ").split(' ').next().unwrap().to_owned();
+    let place = |bench: &Bench| bench.harness.query_all_by_label_contains(&format!("Knob {knob}")).next().unwrap().rect();
+    let stands = |bench: &Bench| bench.harness.query_all_by_label_contains(&format!("Knob {knob}")).next().unwrap().accesskit_node().numeric_value().unwrap();
+    let (at, before, view) = (place(&bench).center(), stands(&bench), place(&bench));
+    bench.harness.event(Event::PointerMoved(at));
+    bench.harness.step();
+    let turn = |lines: f32| Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, lines),
+        phase: egui::TouchPhase::Move,
+        modifiers: Modifiers::NONE,
+    };
+    for _ in 0..2 {
+        bench.harness.event(turn(1.0));
+        bench.pass(60);
+    }
+    let after = stands(&bench);
+    assert!((after - before - 0.1).abs() < 0.03, "two clicks of the wheel: {before} to {after}");
+    assert_eq!(place(&bench), view, "and the board stays where it is");
+    // beside it the same wheel zooms
+    bench.harness.event(Event::PointerMoved(at + vec2(view.width() * 2.0, 0.0)));
+    bench.harness.step();
+    bench.harness.event(turn(3.0));
+    bench.pass(100);
+    assert!(place(&bench).width() > view.width() || place(&bench).center() != at, "the board moves");
 }
 
 /// Everything in a folder and below it.

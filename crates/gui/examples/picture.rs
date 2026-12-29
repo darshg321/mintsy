@@ -3,7 +3,7 @@
 //! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `on:Record` (a click on whatever says that), `until:Listen again` (waits for the words), `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `drag:100,100,300,200`,
 //! `clip:FOLDER,60,30` (60 pictures at 30 in a second), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
-//! that is gone afterwards, `ideal` leaves the copper of the layout out, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
+//! that is gone afterwards, `other=A` has another program switch a board on, `ideal` leaves the copper of the layout out, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
 use eframe::egui;
 use egui::{Event, Key, Modifiers, PointerButton, Pos2, pos2, vec2};
 use egui_kittest::Harness;
@@ -45,6 +45,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for other in others.into_iter().flatten() {
         let folder = place.join(other.split('/').nth(1).unwrap_or(other));
         app.link.call("project new", serde_json::json!({ "board": other, "folder": folder }))?;
+    }
+    // as a terminal or an agent would: it reaches this program through sockets only
+    let other = control::Desk::new(control::Keep::Here, None);
+    for board in rest.iter().filter_map(|word| word.strip_prefix("other=")) {
+        let given = serde_json::json!({ "board": board, "temporary": true });
+        other.call("load", given.as_object().cloned().unwrap_or_default())?;
     }
     app.start.refresh();
     *harness.state_mut() = Some(app);

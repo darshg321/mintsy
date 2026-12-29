@@ -148,6 +148,7 @@ impl View {
             }
             (input.smooth_scroll_delta(), input.zoom_delta(), input.pointer.hover_pos(), input.modifiers.command)
         });
+        let scroll = if crate::grips::has_wheel(ui) { Vec2::ZERO } else { scroll };
         // With Ctrl egui makes a zoom of the wheel. For a wheel that zooms by itself it is a way to the side instead.
         if self.is_wheel && ways.wheel_zooms && !other {
             let factor = (scroll.y * 0.005 * ways.speed).exp();

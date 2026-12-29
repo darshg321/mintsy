@@ -37,7 +37,7 @@ pub fn stream(output: &mut TcpStream, desk: &Arc<Desk>, used: fn()) -> io::Resul
         told_none = false;
         shown.take_if(|(old, _)| *old != name);
         let sequence = shown.as_ref().map_or(0, |(_, live)| live.sequence);
-        let Some(live) = session.next(sequence, KEEP_ALIVE) else {
+        let Some(live) = session.watch().next(sequence, KEEP_ALIVE) else {
             output.write_all(b":\n\n")?; // notices a closed page while the board is paused
             continue;
         };

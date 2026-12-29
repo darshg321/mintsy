@@ -20,6 +20,7 @@ mod keeper;
 mod line;
 mod mounted;
 pub mod parcel;
+mod pieces;
 mod plugged;
 pub mod progress;
 mod record;
@@ -37,6 +38,7 @@ pub use args::{Arg, Args, Kind};
 pub use commands::{Answer, Command, Does, Wait};
 pub use desk::{Asked, Desk, Keep, Page};
 pub use line::HOLD;
+pub use pieces::is_program;
 #[cfg(target_os = "linux")]
 pub use line::hold;
 pub use serial::Terminal;

@@ -233,7 +233,43 @@ fn switch(
     response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {}", word(at)), ""));
 }
 
-/// Turns while it is dragged up and down, or with the arrow keys: from one end to the other, or without ends by `clicks`.
+/// A hand that turns a knob. Who takes it at its rim goes around it, as with a real one; from its middle it is up and down. Whoever
+/// goes far away from it means up and down as well.
+#[derive(Debug, Clone, Copy)]
+struct Turn {
+    /// How the knob stood.
+    from: f32,
+    start: Pos2,
+    last: Pos2,
+    /// Degrees gone around so far.
+    around: Option<f32>,
+}
+impl Turn {
+    fn new(from: f32, start: Pos2, middle: Pos2, size: f32) -> Self {
+        // around a small one nobody can go
+        let is_rim = size >= 12.0 && start.distance(middle) > 0.55 * size;
+        Self { from, start, last: start, around: is_rim.then_some(0.0) }
+    }
+    /// How the knob stands with the hand here. `point`: what a point of the way up is worth, `degrees`: what a turn is.
+    fn to(&mut self, at: Pos2, middle: Pos2, size: f32, (point, degrees): (f32, f32)) -> f32 {
+        if at.distance(middle) > 3.0 * size + 24.0 {
+            self.around = None;
+        }
+        let Some(around) = &mut self.around else { return self.from + (self.start.y - at.y) * point };
+        let step = (at - middle).angle() - (self.last - middle).angle();
+        *around += (step + std::f32::consts::PI).rem_euclid(std::f32::consts::TAU).to_degrees() - 180.0;
+        self.last = at;
+        self.from + *around / degrees
+    }
+}
+
+/// Whether the wheel belonged to a knob in the last picture, once: then it does not move the board.
+pub fn has_wheel(ui: &Ui) -> bool {
+    ui.data_mut(|data| data.remove_temp::<bool>(egui::Id::unique("wheel on a knob"))).is_some()
+}
+
+/// Turns while it is dragged around or up and down, with the wheel and the arrow keys: from one end to the other, or without ends by
+/// `clicks`.
 #[expect(clippy::too_many_arguments)]
 fn knob(
     ui: &mut Ui,
@@ -260,14 +296,24 @@ fn knob(
     });
     let start = ui.scope_id().with(("turn", part));
     let mut to = None;
-    if response.drag_started() {
-        ui.data_mut(|data| data.insert_temp(start, turned));
+    if let Some(pointer) = response.interact_pointer_pos().filter(|_| response.dragged()) {
+        let known = ui.data(|data| data.get_temp::<Turn>(start)).filter(|_| !response.drag_started());
+        let origin = || ui.input(|input| input.pointer.press_origin()).unwrap_or(pointer);
+        let mut turn = known.unwrap_or_else(|| Turn::new(turned, origin(), at, size));
+        to = Some(turn.to(pointer, at, size, (drag, degrees)));
+        ui.data_mut(|data| data.insert_temp(start, turn));
     }
-    if response.dragged() {
-        let from = ui.data(|data| data.get_temp::<f32>(start)).unwrap_or(turned);
-        let moved = from - response.drag_delta().y * drag;
-        ui.data_mut(|data| data.insert_temp(start, moved));
-        to = Some(moved);
+    if response.hovered() {
+        let rest = ui.scope_id().with(("wheel", part));
+        let moved = notches(ui) + ui.data(|data| data.get_temp::<f32>(rest)).unwrap_or(0.0);
+        // a touchpad sends many small ones
+        let steps = if clicks { moved.trunc() } else { moved };
+        let goes = steps != 0.0 && (key * steps).abs() >= 0.02;
+        ui.data_mut(|data| {
+            data.insert_temp(egui::Id::unique("wheel on a knob"), true);
+            data.insert_temp(rest, if goes { moved - steps } else { moved });
+        });
+        to = if goes { Some(turned + key * steps) } else { to };
     }
     if response.has_focus() {
         lock_arrows(ui, &response);
@@ -286,7 +332,20 @@ fn knob(
     if response.double_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
     }
-    response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {stands}"), "Drag up or down"));
+    response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {stands}"), "Drag or wheel"));
+}
+
+/// How far the wheel has been turned since the last picture, away from the hand.
+fn notches(ui: &Ui) -> f32 {
+    ui.input(|input| {
+        let turned = |event: &egui::Event| match event {
+            egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
+                Some(if *unit == egui::MouseWheelUnit::Point { delta.y / 50.0 } else { delta.y })
+            }
+            _ => None,
+        };
+        input.events.iter().filter_map(turned).sum()
+    })
 }
 
 fn lock_arrows(ui: &Ui, response: &Response) {
@@ -305,6 +364,25 @@ fn step(ui: &Ui) -> Option<i32> {
 mod tests {
     use super::*;
     use egui::pos2;
+
+    #[test]
+    fn a_knob_follows_the_hand_around_it_or_up_and_down() {
+        const WORTH: (f32, f32) = (1.0 / 150.0, 270.0);
+        let (middle, size) = (pos2(100.0, 100.0), 20.0);
+        let around = |degrees: f32| middle + 18.0 * Vec2::angled((degrees - 90.0).to_radians());
+        // from the top clockwise by a third of a turn, over the lower side where the angle starts anew
+        let mut turn = Turn::new(0.2, around(90.0), middle, size);
+        let stands = (90..=300).step_by(10).map(|degrees| turn.to(around(degrees as f32), middle, size, WORTH)).last().unwrap();
+        assert!((stands - (0.2 + 210.0 / 270.0)).abs() < 1e-3, "{stands}");
+        let back = (90..=300).rev().step_by(10).map(|degrees| turn.to(around(degrees as f32), middle, size, WORTH)).last();
+        assert!((back.unwrap() - 0.2).abs() < 1e-3);
+        // from the middle, and from the rim but far away: up is more
+        let mut turn = Turn::new(0.2, middle, middle, size);
+        assert!((turn.to(pos2(90.0, 70.0), middle, size, WORTH) - 0.4).abs() < 1e-3);
+        let mut turn = Turn::new(0.5, around(90.0), middle, size);
+        let down = (100..=250).step_by(5).map(|y| turn.to(pos2(118.0, y as f32), middle, size, WORTH)).last().unwrap();
+        assert!((down - (0.5 - 1.0)).abs() < 1e-3, "{down}");
+    }
 
     #[test]
     fn a_button_that_is_held_does_not_cover_its_neighbour() {

@@ -3,6 +3,7 @@
 //! State and memories are looked at every now and then while the board runs, after every command, and at the end. The disk has a
 //! thread of its own, so the board never waits for it. Whoever kills the program loses the last seconds and nothing else.
 use crate::commands::{is_good, listed};
+use crate::pieces::{self, Piece};
 use crate::session::seconds;
 use crate::world::World;
 use board::Severity;
@@ -121,7 +122,8 @@ impl Keeper {
             harness.programs.values_mut().filter(|program| !program.file.starts_with(&folder) && host::fs::is_file(&program.file))
         {
             let from = program.file.clone();
-            program.file = self.project.keep_program(&program.processor, &from)?;
+            let pieces = pieces::gather(&[from.to_string_lossy().into_owned()]).unwrap_or_default();
+            program.file = keep_program(&self.project, &program.processor, &from, &pieces)?;
             let origin = Origin { from: from.display().to_string(), loaded: project::now() };
             harness.origins.insert(program.processor.clone(), origin);
         }
@@ -162,7 +164,7 @@ impl Keeper {
         let changed = |(processor, origin): (&String, &Origin)| {
             let copy = &harness.programs.get(processor)?.file;
             let from = kicad::expand_home(&origin.from);
-            let is_same = match (project::disk::read(&from), project::disk::read(copy)) {
+            let is_same = match (contents(&from), project::disk::read(copy)) {
                 (Some(new), Some(old)) => new == old,
                 _ => true,
             };
@@ -174,6 +176,38 @@ impl Keeper {
             })
         };
         harness.origins.iter().filter_map(changed).collect()
+    }
+}
+
+/// A program in several files is one in the project: what lies beside it there is not copied along.
+fn keep_program(project: &Project, processor: &str, from: &Path, pieces: &[Piece]) -> Result<PathBuf, String> {
+    if pieces.is_empty() {
+        return project.keep_program(processor, from);
+    }
+    let image = write_image(processor, pieces)?;
+    let copy = project.keep_program(processor, &image);
+    let _ = host::fs::remove_file(image);
+    copy
+}
+fn write_image(processor: &str, pieces: &[Piece]) -> Result<PathBuf, String> {
+    let folder = host::temp_dir().join(format!("boardsim-image-{}-{}", host::process_id(), project::plain(processor)));
+    let image = folder.join(pieces::name(pieces));
+    let failed = |error: std::io::Error| format!("{}: {error}", image.display());
+    host::fs::create_dir_all(&folder).map_err(failed)?;
+    host::fs::write(&image, pieces::image(pieces)).map_err(failed)?;
+    Ok(image)
+}
+/// A program as it would be copied into the project.
+fn contents(file: &Path) -> Option<Vec<u8>> {
+    let pieces = pieces::gather(&[file.to_string_lossy().into_owned()]).unwrap_or_default();
+    if pieces.is_empty() { project::disk::read(file) } else { Some(pieces::image(&pieces)) }
+}
+
+impl World {
+    /// Makes one file of several, in the project if there is one.
+    pub fn keep_image(&self, processor: &str, pieces: &[Piece]) -> Result<PathBuf, String> {
+        let project = self.keeper.as_ref().map(|keeper| &keeper.project);
+        project.map_or_else(|| write_image(processor, pieces), |project| keep_program(project, processor, Path::new(""), pieces))
     }
 }
 
