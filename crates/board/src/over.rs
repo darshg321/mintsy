@@ -53,7 +53,7 @@ pub(crate) struct Hand {
     /// The parts and nets are being asked.
     pub asking: bool,
     /// Because something is about to change.
-    before: bool,
+    pub before: bool,
 }
 
 impl Fabric {

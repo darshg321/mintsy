@@ -429,7 +429,8 @@ impl Core {
 
     // ---- findings and trace ----------------------------------------------------------------------------------
     pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
-        if self.known(severity, kind, refs) {
+        // right before a change only what is known already is asked for: two outputs that meet for a moment are no finding
+        if self.known(severity, kind, refs) || self.hand.before && self.index_of(kind, refs).is_none() {
             return;
         }
         let finding = self.finding(severity, kind, refs, story().into());

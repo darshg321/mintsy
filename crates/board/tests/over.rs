@@ -30,7 +30,7 @@ impl Bench {
         let mut parts = vec![
             PartSpec { pulled_out: !supply, ..part("J1", "Supply", true, &json!({}), &["P=+3V3", "N=GND"]) },
             part("J2", "Other", true, &json!({}), &["P=/SDA", "N=GND"]),
-            part("U1", "Mcu", false, &json!({}), &["VDD=+3V3", "GND=GND"]),
+            part("U1", "Mcu", false, &json!({}), &["VDD=+3V3", "GND=GND", "IO=/SDA"]),
             part("U2", "Chip", false, chip, &["VDD=+3V3", "GND=GND", "SDA=/SDA"]),
             part("U3", "Nobody", false, &json!({}), &["VDD=+3V3", "GND=GND"]),
         ];
@@ -183,6 +183,22 @@ fn a_voltage_is_measured_again_after_every_change() {
     bench.board.set("J1", "volts", &json!(6.0)).unwrap();
     bench.run(100);
     assert!(bench.is_open("limits U2 +3V3"));
+}
+
+/// Two outputs that hand a wire over to each other meet for a moment. Whoever moves a plug right then has done nothing wrong.
+#[test]
+fn a_moment_before_a_change_is_not_judged() {
+    let mut bench = Bench::new(&json!({}), true);
+    bench.run(1000);
+    let [mcu, chip] = ["U1", "U2"].map(|part| bench.board.part(part).unwrap());
+    let [a, b] = [(mcu, "IO"), (chip, "SDA")].map(|(part, pin)| bench.board.pin_of(part, pin).unwrap());
+    bench.board.drive(a, 3.3, 10.0);
+    bench.board.drive(b, 0.0, 10.0);
+    bench.board.plug("J2", false).unwrap();
+    bench.board.release(b);
+    bench.run(1000);
+    let open: Vec<String> = bench.board.findings().iter().filter(|f| f.kind == Kind::Conflict).map(Finding::brief).collect();
+    assert_eq!(open, Vec::<String>::new());
 }
 
 /// What comes with every message on a bus ends when the plug at that bus is pulled and it does not come any more.
