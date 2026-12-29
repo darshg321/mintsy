@@ -3,6 +3,7 @@ use crate::finding;
 use crate::geometry::{Bounds, Grid};
 use crate::netlist::{Netlist, Pin, natural_key};
 use crate::pcb::{Item, Pcb, What};
+use crate::union::Union;
 use board::{Finding, Kind, Severity};
 use serde::Serialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -40,7 +41,7 @@ struct Contact {
 
 #[derive(Debug)]
 pub struct Islands {
-    parent: Vec<usize>,
+    joined: Union,
     /// Item of each pad.
     pad_items: Vec<usize>,
     contacts: Vec<Contact>,
@@ -54,13 +55,13 @@ impl Islands {
                 pad_items[pad] = at;
             }
         }
-        let mut islands = Self { parent: (0..pcb.items.len()).collect(), pad_items, contacts: Vec::new() };
+        let mut islands = Self { joined: Union::new(pcb.items.len()), pad_items, contacts: Vec::new() };
         let (same_net, other_net): (Vec<_>, Vec<_>) =
             near_pairs(&pcb.items).into_iter().partition(|(a, b)| pcb.items[*a].net == pcb.items[*b].net);
         // Copper on the same net first: then every contact between nets that is found joins two finished pieces.
         for (a, b) in same_net {
-            if islands.root(a) != islands.root(b) && contact(&pcb.items[a], &pcb.items[b]).is_some() {
-                islands.join(a, b);
+            if islands.joined.find(a) != islands.joined.find(b) && contact(&pcb.items[a], &pcb.items[b]).is_some() {
+                islands.joined.join(a, b);
             }
         }
         // A track that ends at a pad of a bridge may lie over the pads joined with it. It belongs to the one on its own net.
@@ -73,11 +74,11 @@ impl Islands {
         let found: Vec<_> =
             found.map(|((a, b), at)| (a, b, meant(a, b).map(|pad| (a, pad)).or(meant(b, a).map(|pad| (b, pad))), at)).collect();
         for (item, pad) in found.iter().filter_map(|(.., meant, _)| *meant) {
-            islands.join(item, pad);
+            islands.joined.join(item, pad);
         }
         for (a, b, _, at) in found.into_iter().filter(|(.., meant, _)| meant.is_none()) {
-            if islands.root(a) != islands.root(b) {
-                islands.join(a, b);
+            if islands.joined.find(a) != islands.joined.find(b) {
+                islands.joined.join(a, b);
                 islands.contacts.push(Contact { items: (a, b), at });
             }
         }
@@ -87,28 +88,15 @@ impl Islands {
     /// Copper that was left out as the inside of a part turned out to join nets.
     pub fn short(&mut self, contacts: &[Touch]) {
         for (items, at) in contacts {
-            if self.root(items.0) != self.root(items.1) {
-                self.join(items.0, items.1);
+            if self.joined.find(items.0) != self.joined.find(items.1) {
+                self.joined.join(items.0, items.1);
                 self.contacts.push(Contact { items: *items, at: *at });
             }
         }
     }
 
-    fn join(&mut self, a: usize, b: usize) {
-        let (from, to) = (self.root(a), self.root(b));
-        self.parent[from.max(to)] = from.min(to);
-    }
-
-    fn root(&mut self, mut item: usize) -> usize {
-        while self.parent[item] != item {
-            self.parent[item] = self.parent[self.parent[item]];
-            item = self.parent[item];
-        }
-        item
-    }
-
     fn of_pad(&mut self, pad: usize) -> usize {
-        self.root(self.pad_items[pad])
+        self.joined.find(self.pad_items[pad])
     }
 }
 
@@ -232,7 +220,7 @@ pub fn compare(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> CopperRep
     for (island, nets) in nets_of.iter().filter(|(_, nets)| nets.len() > 1) {
         report.shorts += 1;
         let contacts: Vec<String> = (0..islands.contacts.len())
-            .filter(|at| islands.root(islands.contacts[*at].items.0) == *island)
+            .filter(|at| islands.joined.find(islands.contacts[*at].items.0) == *island)
             .collect::<Vec<_>>()
             .into_iter()
             .take(3)
@@ -353,10 +341,9 @@ pub fn as_routed(netlist: &Netlist, pcb: &Pcb, islands: &mut Islands) -> (Netlis
             first_pad.insert(key, index);
         }
     }
-    let mut whole = Islands { parent: islands.parent.clone(), pad_items: islands.pad_items.clone(), contacts: Vec::new() };
+    let mut whole = Islands { joined: islands.joined.clone(), pad_items: islands.pad_items.clone(), contacts: Vec::new() };
     for (a, b) in joined {
-        let (a, b) = (whole.of_pad(a), whole.of_pad(b));
-        whole.parent[a.max(b)] = a.min(b);
+        whole.joined.join(whole.pad_items[a], whole.pad_items[b]);
     }
 
     // piece of copper -> how many pins of each drawn net it carries, and how many pins in all

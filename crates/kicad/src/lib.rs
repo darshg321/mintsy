@@ -29,9 +29,11 @@ mod sch;
 mod sexpr;
 pub mod shape;
 pub mod sheets;
+mod union;
 mod values;
 mod wiring;
 
+pub use bridges::JUMPER_PADS;
 pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
 pub use hands::each;
@@ -42,6 +44,7 @@ pub use library::{Entry, Head, Kind, Library};
 pub use netlist::{Component, Netlist, Pin};
 pub use saved::Origin;
 pub use sheets::{Schematic, draw_schematic};
+pub use union::Union;
 
 use anyhow::{Context, Result, bail};
 use board::{BoardSpec, Finding, PartSpec, Program, Severity};

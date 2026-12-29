@@ -3,6 +3,7 @@ use super::bus::Bus;
 use super::design::{Design, Scope};
 use super::page::{LabelKind, Page, Point, Power};
 use super::text::escape_net;
+use crate::union::Union;
 use std::collections::HashMap;
 
 /// How near to a wire a label has to be, in steps of 100 nm: rounding only.
@@ -65,29 +66,6 @@ enum Item {
     /// Box and pin.
     SheetPin(usize, usize),
     Pin(PinOf),
-}
-
-/// Which items are one.
-#[derive(Debug, Default)]
-pub struct Union(Vec<usize>);
-
-impl Union {
-    pub fn new(count: usize) -> Self {
-        Self((0..count).collect())
-    }
-
-    pub fn find(&mut self, mut item: usize) -> usize {
-        while self.0[item] != item {
-            self.0[item] = self.0[self.0[item]];
-            item = self.0[item];
-        }
-        item
-    }
-
-    pub fn join(&mut self, a: usize, b: usize) {
-        let (a, b) = (self.find(a), self.find(b));
-        self.0[a.max(b)] = a.min(b);
-    }
 }
 
 /// Finds the lines that pass a point, without looking at all of them.

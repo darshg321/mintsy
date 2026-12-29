@@ -725,7 +725,7 @@ fn params(library: &Library, rule: &Rule, captures: &Captures, component: &Compo
 }
 
 /// "~{CS}" and "#CS" -> "CS"
-fn clean(function: &str) -> String {
+pub(crate) fn clean(function: &str) -> String {
     function.chars().filter(|c| !matches!(c, '~' | '{' | '}' | '#')).collect::<String>().trim().to_ascii_uppercase()
 }
 
