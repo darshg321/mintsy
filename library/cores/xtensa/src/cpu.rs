@@ -321,7 +321,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn aim(&mut self, now: Cycles) -> i64 {
         const FAR: Cycles = 1 << 62;
-        self.target = self.limit.clamp(now, now + FAR);
+        self.target = self.limit.max(now).min(now + FAR);
         (self.target - now) as i64
     }
 
@@ -393,6 +393,7 @@ pub(crate) const fn allowed_fetch(attribute: u8) -> bool {
     matches!(attribute, 1..=6)
 }
 
+#[inline(always)]
 pub(crate) const fn allowed_data(attribute: u8) -> bool {
     matches!(attribute, 0..=2 | 4..=6)
 }

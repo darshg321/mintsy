@@ -14,7 +14,7 @@ pub(crate) struct Fault {
 
 impl Cpu {
     /// Region protection, and the rule of the instruction bus. Returns whether plain memory is there.
-    #[inline]
+    #[inline(always)]
     fn check(&self, mem: &Memory, address: u32, width: Width, store: bool) -> Result<bool, Fault> {
         if !allowed_data(self.dtlb[(address >> 29) as usize]) {
             let cause = if store { cause::STORE_PROHIBITED } else { cause::LOAD_PROHIBITED };
@@ -34,6 +34,7 @@ impl Cpu {
     }
 
     /// Before a store of so many bytes, or before it is split into smaller ones: watchpoints.
+    #[inline(always)]
     pub(crate) fn check_watchpoints(&self, address: u32, bytes: u32) -> Result<(), Fault> {
         if self.guard.1 == 0 || self.level() >= DEBUG_LEVEL {
             return Ok(());

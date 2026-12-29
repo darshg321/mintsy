@@ -75,6 +75,7 @@ impl Soc {
     }
 }
 
+#[inline(always)]
 const fn lane(address: u32, width: Width) -> (u32, u32) {
     let mask = match width {
         Width::Byte => 0xFF,

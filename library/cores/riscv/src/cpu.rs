@@ -213,7 +213,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn aim(&mut self, now: Cycles) -> i64 {
         const FAR: Cycles = 1 << 62;
-        self.target = self.limit.clamp(now, now + FAR);
+        self.target = self.limit.max(now).min(now + FAR);
         (self.target - now) as i64
     }
 
