@@ -137,11 +137,11 @@ impl Op {
 /// load each instead of taking a copied word apart.
 #[derive(Debug)]
 pub(crate) struct OpCell {
-    imm: Cell<u32>,
-    kind: Cell<Kind>,
-    a: Cell<u8>,
-    b: Cell<u8>,
-    c: Cell<u8>,
+    pub imm: Cell<u32>,
+    pub kind: Cell<Kind>,
+    pub a: Cell<u8>,
+    pub b: Cell<u8>,
+    pub c: Cell<u8>,
 }
 
 impl OpCell {
@@ -152,6 +152,11 @@ impl OpCell {
     #[inline(always)]
     pub fn get(&self) -> Op {
         Op { kind: self.kind.get(), a: self.a.get(), b: self.b.get(), c: self.c.get(), imm: self.imm.get() }
+    }
+
+    #[inline(always)]
+    pub fn len(&self) -> u32 {
+        (self.a.get() >> 5).into()
     }
 
     pub fn set(&self, op: Op) {
