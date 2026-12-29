@@ -112,7 +112,26 @@ fn it_is_busy_as_long_as_the_data_sheet_says() {
     nand.send(&Nand::row(0xD8, 5));
     nand.send(&Nand::row(0x13, 5));
     nand.send(&[0x9F, 0, 0, 0]);
-    assert!(nand.0.found("signal"));
+    // no write enable, and a command while it was busy: neither hides the other
+    let said = |what: &str| nand.0.fabric.findings().iter().filter(|finding| finding.message.contains(what)).count();
+    assert_eq!((said("without a write enable"), said("while it was busy")), (1, 1), "{:#?}", nand.0.fabric.findings());
+}
+
+/// A reset ends an erase, and takes 75 us from there (table 18), also when the erase would have been over sooner.
+#[test]
+fn a_reset_takes_its_own_time() {
+    let mut nand = Nand::new();
+    nand.unlock();
+    nand.write(5, 0, b"stays");
+    nand.send(&[0x06]);
+    nand.send(&Nand::row(0xD8, 5));
+    nand.0.wait(MS * 1970 / 1000);
+    nand.send(&[0xFF]);
+    nand.0.wait(MS * 60 / 1000);
+    assert_eq!(nand.feature(0xC0) & 1, 1);
+    nand.0.wait(MS * 20 / 1000);
+    assert_eq!(nand.feature(0xC0) & 1, 0);
+    assert_eq!(nand.read(5, 0, 5), b"stays");
 }
 
 #[test]

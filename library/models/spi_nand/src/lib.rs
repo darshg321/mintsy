@@ -7,6 +7,7 @@ use array::{Array, ERASED};
 use board::{Figures, Kind, Model, Ns, Part, PartSpec, Setting};
 use kit::bus::shell::{self, Device, Io};
 use kit::bus::unknown;
+use kit::bus::warn::warn_about;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -155,6 +156,8 @@ impl SpiNand {
     fn begin_work(&mut self, io: &mut Io, work: Work, time: Ns) {
         self.status |= BUSY;
         self.work = Some(work);
+        // a reset ends what was going on, and its end must not count for the reset
+        io.cancel(DONE);
         io.after(time.max(1), DONE);
     }
 
@@ -170,7 +173,7 @@ impl SpiNand {
             0x13 => self.begin_work(io, Work::Read(self.page()), self.read_time),
             0x10 | 0xD8 => {
                 if self.status & WRITABLE == 0 {
-                    io.warn(Kind::Signal, |name| {
+                    warn_about(io, Kind::Signal, "its write enable", |name| {
                         format!("{name} is written or erased without a write enable before it, and ignores it")
                     });
                     return;
@@ -218,13 +221,15 @@ impl SpiNand {
                     return;
                 }
                 if self.array.is_passed(page) {
-                    io.warn(Kind::Signal, |name| {
-                        format!("{name}: a page is written after a later one of its block, but its maker allows only the order from the first on")
+                    warn_about(io, Kind::Signal, "its order", |name| {
+                        format!(
+                            "{name}: a page is written after a later one of its block, but its maker allows only the order from the first on"
+                        )
                     });
                 }
                 let (programs, most) = (self.array.program(page, &self.cache), self.most_programs);
                 if programs > most {
-                    io.warn(Kind::Signal, |name| {
+                    warn_about(io, Kind::Signal, "its wear", |name| {
                         format!("{name}: a page was written more than {most} times without being erased, which its maker forbids")
                     });
                 }
@@ -308,8 +313,9 @@ impl Device for SpiNand {
             io.warn(Kind::Program, |name| format!("{name} starts erased: {why}"));
         }
     }
-    fn power_off(&mut self, _io: &mut Io) {
+    fn power_off(&mut self, io: &mut Io) {
         self.work = None;
+        io.cancel(DONE);
     }
 
     fn begin(&mut self, _io: &mut Io, _read: bool) -> bool {
@@ -328,13 +334,13 @@ impl Device for SpiNand {
             // table 8: only the status can be read, and a reset given, while the chip is at work
             if self.status & BUSY != 0 && !matches!(code, 0x0F | 0xFF) {
                 self.head[0] = 0;
-                io.warn(Kind::Signal, |name| {
+                warn_about(io, Kind::Signal, "its work", |name| {
                     format!("{name} got the command 0x{code:02X} while it was busy with the last one, and ignores it")
                 });
             }
             match code {
                 0x02 => self.cache.fill(ERASED),
-                0x3B | 0x6B | 0xBB | 0xEB | 0x32 | 0x34 => io.warn(Kind::Library, |name| {
+                0x3B | 0x6B | 0xBB | 0xEB | 0x32 | 0x34 => warn_about(io, Kind::Library, "its wires", |name| {
                     format!("{name}: transfers over two or four wires (0x{code:02X}) are not simulated")
                 }),
                 0x30 | 0x3F | 0x2C => {

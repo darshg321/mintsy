@@ -173,7 +173,7 @@ impl SdCard {
             return;
         }
         if !good && (self.check_all || index == 8) {
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its checksum"], || {
                 format!("CMD{index} for {name} arrived with a wrong checksum ({sum:02X}): it is not carried out")
             });
             let answer = self.card.bad_checksum(now);
@@ -181,7 +181,7 @@ impl SdCard {
             return;
         }
         if self.card.is_busy(now) && index != 0 {
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its work"], || {
                 format!("CMD{index} came while {name} was still writing, so it is lost")
             });
             return;
@@ -192,13 +192,13 @@ impl SdCard {
             self.check_all = argument & 1 == 1;
         }
         if app && index == 41 && self.card.waits_for_better_host() {
-            ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+            ctx.report(Severity::Warning, Kind::Silent, &[name, "its start-up"], || {
                 format!("{name} is a high capacity card and waits for a start-up sequence that the driver does not send")
             });
         }
         if answer.status & status::OUT_OF_RANGE != 0 && matches!(index, 17 | 18 | 24 | 25 | 32 | 33) {
             let (last, blocks) = (self.card.store.sectors() - 1, self.card.high_capacity());
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its address"], || {
                 let hint = if blocks { ". It counts in blocks, not in bytes" } else { "" };
                 format!("CMD{index} asks {name} for address {argument}, past its last block {last}{hint}")
             });
@@ -247,7 +247,7 @@ impl SdCard {
         let (data, sum) = block.split_at(SECTOR);
         if self.check_all && crc16(data).to_be_bytes() != sum {
             let name = &self.reference;
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its data"], || {
                 format!("a data block for {name} arrived with a wrong checksum: it is not written")
             });
             self.out.push_back(BAD_CHECKSUM);
@@ -276,7 +276,9 @@ impl SdCard {
         match self.card.next_block(now, &mut self.data) {
             None => return 0xFF,
             // figure 7-13: the error bits of R2, in the lower half
-            Some(Err(bits)) => return if bits & status::OUT_OF_RANGE != 0 { 0x08 } else { 0x04 },
+            Some(Err(status::OUT_OF_RANGE)) => return 0x08,
+            Some(Err(status::ECC_FAILED)) => return 0x04,
+            Some(Err(_)) => return 0x01,
             Some(Ok(())) => {}
         }
         self.out.extend(&self.data);

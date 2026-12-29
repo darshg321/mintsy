@@ -495,7 +495,13 @@ impl Card {
             }
             Source::Bytes(address, length, many) => {
                 let at = address as usize % SECTOR;
-                let result = fetch(&mut self.store, address / SECTOR as u64).map(|data| out.extend(&data[at..at + length]));
+                // READ_BLK_MISALIGN is 0 in the CSD: no block goes across the end of a sector
+                let sector = if at + length > SECTOR {
+                    Err(status::ADDRESS_ERROR)
+                } else {
+                    fetch(&mut self.store, address / SECTOR as u64)
+                };
+                let result = sector.map(|data| out.extend(&data[at..at + length]));
                 (many.then_some(Source::Bytes(address + length as u64, length, true)), result)
             }
         };
@@ -605,5 +611,27 @@ mod tests {
         assert_eq!(card.command(now, 5, 0).reply, Reply::Silent);
         assert_eq!(card.command(now, 13, own).status & status::ILLEGAL, status::ILLEGAL);
         assert_eq!(card.command(now, 13, own).status & status::ILLEGAL, 0);
+    }
+
+    /// Five blocks of 100 bytes fit into a sector. The sixth would go across its end.
+    #[test]
+    fn small_blocks_end_with_their_sector() {
+        let mut card = Card::new(Store::blank(8 << 11), false, 7, PACE);
+        card.power_on();
+        card.enter_spi();
+        for now in [0, 2_000_000] {
+            card.command(now, 55, 0);
+            card.command(now, 41, 0);
+        }
+        let now = 3_000_000;
+        assert_eq!(card.command(now, 16, 100).status & 0xFF00_0000, 0);
+        card.command(now, 18, 0);
+        let mut block = Vec::new();
+        for number in 1..6 {
+            assert_eq!(card.next_block(now + number * PACE.read, &mut block), Some(Ok(())));
+            assert_eq!(block.len(), 100);
+        }
+        assert_eq!(card.next_block(now + 6 * PACE.read, &mut block), Some(Err(status::ADDRESS_ERROR)));
+        assert!(!card.is_sending());
     }
 }
