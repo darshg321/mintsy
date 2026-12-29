@@ -809,7 +809,9 @@ dragging in kicad files or opening them also prompt for a dir the user picks"). 
 How it is made: the crate `project` knows what lies where (`Known`: the list, plan, make, find, move; `Project`: one folder; `disk`: everything that
 is asked of the operating system, the only file that a version for the browser has to replace). `control::keeper` keeps a running board in it: the
 state after every command and once per second, memories every four seconds if a sum over their bytes has changed, all of it at the end, on a thread of its
-own. A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
+own. A program may come in several files (boot loader, partition table, application): `control/src/pieces.rs` finds the address of each, from what was said (`0x8000=FILE`), a
+list beside it (`flasher_args.json`, `manifest.json`), its name or what it holds, and makes one image of them; `program --plan` only says where each would go.
+A processor's flash comes from `Processor::flash` and goes back as its program (`memory/U1.bin`); a memory chip through `Part::contents`; a card has
 the setting `save` and the parameter `image`. A program is flashed once, when it is given to the board, and copied into `programs/`; a file that was
 built anew since then is a note, not a new program. The lock `.running` tells a second program which session has the project.
 
@@ -899,6 +901,10 @@ logic captures of any net, bus traffic, serial consoles, screens, LEDs with brig
 plugs, sensors' surroundings, and the state of programs. Datasheet supply currents by mode belong to an entry's figures. What cannot be
 known (radio, noise, transients, signal integrity) is said once, plainly, and never guessed silently.
 
+**Displays** show what their registers say: the chip's remap commands are obeyed as the usual module has its glass (`Part::mount`). What hangs upside down on the board is turned for that
+(`control/src/mounted.rs`): seen from the body that the footprint draws beside the pins, or from the order of the pins on a header that is drawn on the back. Where the drawing does
+not say from which side a module comes, nothing is guessed, and somebody turns the picture: `set DS1 turned 180`, kept with the project.
+
 ### Other programs see a real board
 
 While a board runs, its USB devices exist for the whole computer: they appear in `lsusb`, get their normal drivers and `/dev` names, and every
@@ -934,6 +940,10 @@ desktop app, all in Rust (`crates/gui`, egui/eframe), in a window of its own, wi
 - Two themes, dark and light, as the system has it. All colours are in one table (`theme.rs`), and a test measures their contrast.
 - The app is a program of its own, `boardsim-gui`, so that `boardsim` (command line, MCP) stays small. `boardsim` without arguments opens it. The simulation
   runs in the app's process on its own thread; the board is a session like any other, so command line and agents see and use the same one.
+- It also shows a board that a terminal or an agent has switched on, live: `Desk::watch` follows the chosen board, whoever runs it (`wire::follow`: after
+  `{"command": "follow"}` a connection carries `Live` as parcels, as between page and worker). Everybody sees and does the same. Closing the window, or opening another
+  board in it, ends only boards of the app itself; "shared" stands beside the name of the others. The start page lists what runs, also what has no project, and
+  knows within half a second when a board has stopped.
 - Everything it does goes through the table of commands. The test that compares command line and MCP includes the app.
 - It draws only when something changes, never slows the board, starts in well under a second.
 
