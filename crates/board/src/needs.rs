@@ -13,6 +13,9 @@ pub const PARAM: &str = "capacitors";
 /// In place of a pin: the output of a converter that has no pin there, behind the coil at `SW`.
 pub const BEHIND_COIL: &str = "coil";
 const SWITCHED: &str = "SW";
+/// Goes with the part and the net when such a capacitor is reported. The same part may have another trouble at the same net, a short
+/// for example, and neither may hide the other.
+pub const CAPACITOR: &str = "its capacitor";
 /// How every finding about them ends, but for one word.
 const SHEET: &str = "its data sheet a";
 /// A resistor, closed jumper or shunt up to here is a piece of wire, in ohms.
@@ -262,6 +265,22 @@ pub fn asked(spec: &BoardSpec) -> Vec<Asked> {
     list
 }
 
+/// For a bench on which a part stands alone: every capacitor that its data sheet asks for, as whoever tries the part would fit them.
+pub fn fit(spec: &mut BoardSpec) {
+    let Some(ground) = spec.nets.iter().find(|net| is_ground(net)).cloned() else { return };
+    for (index, asked) in asked(spec).into_iter().enumerate() {
+        let other = asked.to.clone().unwrap_or_else(|| ground.clone());
+        if asked.has() == Has::Enough || asked.net.is_empty() || other.is_empty() {
+            continue;
+        }
+        let pin = |(number, net): (&str, String)| crate::PinSpec { number: number.into(), name: number.into(), net: Some(net) };
+        let mut part = PartSpec { reference: format!("Cfit{index}"), model: "Capacitor".into(), ..PartSpec::default() };
+        part.params.insert("farads".into(), (asked.need.uf * 1e-6).into());
+        part.pins = [("1", asked.net), ("2", other)].map(pin).into();
+        spec.parts.push(part);
+    }
+}
+
 /// The net on the other side of the coil at a switched pin.
 fn behind_coil(spec: &BoardSpec, wires: &Wires, net: &str) -> Option<String> {
     let coils = spec.parts.iter().filter(|part| part.model == "Ferrite");
@@ -325,7 +344,7 @@ impl Core {
                 continue;
             };
             let place = self.place_of(pin);
-            self.report(severity, Kind::Power, &[&asked.part, &place], || {
+            self.report(severity, Kind::Power, &[&asked.part, &place, CAPACITOR], || {
                 let than = match says {
                     "has no capacitor" => format!("though {SHEET}sks for one"),
                     "has less capacitance" => format!("than {SHEET}sks for"),
@@ -412,6 +431,16 @@ mod tests {
         let more = vec![chip, coil, capacitor("C1", 22.0, "+3V3", "GND"), capacitor("C2", 0.1, "/sw", "/bst")];
         let list = asked(&board(more));
         assert_eq!([list[0].has(), list[1].has()], [Has::Enough; 2]);
+    }
+
+    #[test]
+    fn a_bench_gets_what_is_asked_for_and_no_more() {
+        let mut spec = board(vec![ldo(10.0)]);
+        spec.nets = ["+5V", "+3V3", "GND"].map(str::to_owned).into();
+        fit(&mut spec);
+        assert_eq!((spec.parts.len(), asked(&spec)[0].has()), (2, Has::Enough));
+        fit(&mut spec);
+        assert_eq!(spec.parts.len(), 2);
     }
 
     #[test]

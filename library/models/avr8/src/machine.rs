@@ -638,8 +638,9 @@ impl Avr8 {
         {
             return;
         }
-        let name = self.soc.name.clone();
-        self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name, "UCAP"], || {
+        // the engine says it too if the entry of the chip asks for one: the same key, so that it is said once
+        let (name, place) = (self.soc.name.clone(), board.place_of(pin));
+        self.soc.fabric.report(Severity::Warning, Kind::Power, &[&name, &place, board::needs::CAPACITOR], || {
             format!("UCAP of {name} has no capacitor of 1 uF to ground, which the regulator of its USB port needs")
         });
     }

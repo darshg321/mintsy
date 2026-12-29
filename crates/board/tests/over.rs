@@ -134,6 +134,24 @@ fn a_supply_that_was_not_plugged_in_is_no_problem_once_it_is() {
     assert!(bench.is_open("power U2 +3V3"));
 }
 
+/// Two troubles of the same part at the same net: a capacitor that its data sheet asks for, and a supply that is not there.
+#[test]
+fn a_missing_capacitor_hides_no_other_trouble_and_outlasts_a_plug() {
+    let asks = json!({ "capacitors": [{ "at": "VDD", "uf": 1.0, "without": "fails" }] });
+    let mut bench = Bench::new(&asks, false);
+    let says = |bench: &Bench, words: &str| {
+        let mut all = bench.board.findings().iter();
+        all.any(|finding| finding.is_open() && finding.message.contains(words))
+    };
+    bench.run(1000);
+    assert!(says(&bench, "U2 has no capacitor"), "{:?}", bench.board.findings());
+    assert!(says(&bench, "J1"), "the supply that is missing is said too: {:?}", bench.board.findings());
+    bench.board.plug("J1", true).unwrap();
+    bench.run(5000);
+    assert!(!says(&bench, "J1"), "{:?}", bench.board.findings());
+    assert!(says(&bench, "U2 has no capacitor"), "nobody has fitted one: {:?}", bench.board.findings());
+}
+
 /// A crash does not go away by itself, however long the board runs on, and not because something else has been touched.
 #[test]
 fn what_happened_once_stays_until_the_chip_starts_anew() {

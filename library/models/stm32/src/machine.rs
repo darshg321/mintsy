@@ -5,6 +5,7 @@ use crate::firmware::Firmware;
 use crate::rcc::ResetCause;
 use crate::soc::Soc;
 use crate::supply::Meter;
+use board::needs::CAPACITOR;
 use board::{Fabric, Kind, Level, Ns, PartId, PartSpec, PinId, Processor, Severity, UsbFunction};
 use cortexm::{Arch, Cpu, Cycles, Memory, Region, Stop, V7em};
 use serde_json::{Value, json};
@@ -438,11 +439,11 @@ impl<A: Arch> Stm32<A> {
             let (mcu, place) = (self.soc.mcu_name.clone(), self.soc.fabric.place_of(pin));
             if farads < 0.1e-6 {
                 stable = false;
-                self.soc.fabric.report(Severity::Error, Kind::Power, &[&mcu, &place], || {
+                self.soc.fabric.report(Severity::Error, Kind::Power, &[&mcu, &place, CAPACITOR], || {
                     format!("{name} of {mcu} has no capacitor to ground (it needs 2.2 uF), so the chip does not start")
                 });
             } else if farads < 0.9e-6 {
-                self.soc.fabric.report(Severity::Warning, Kind::Power, &[&mcu, &place], || {
+                self.soc.fabric.report(Severity::Warning, Kind::Power, &[&mcu, &place, CAPACITOR], || {
                     format!("{name} of {mcu} has only {:.2} uF to ground instead of 2.2 uF: it may crash at random", farads * 1e6)
                 });
             }

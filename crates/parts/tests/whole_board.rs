@@ -2,7 +2,7 @@
 #![allow(clippy::unwrap_used)]
 mod common;
 use board::{Fabric, Finding, Severity};
-use common::{board, pin};
+use common::{board, board_of, part, pin};
 use serde_json::json;
 
 const MS: u64 = 1_000_000;
@@ -55,6 +55,34 @@ fn a_dead_supply_is_told_once_and_explains_the_silence_behind_it() {
     assert!(fabric.findings()[supply].message.contains("nothing supplies +3V3"), "{:#?}", fabric.findings());
     assert_eq!(fabric.findings()[0].cause, Some(supply), "{:#?}", fabric.findings());
     assert_eq!(fabric.findings().iter().filter(|f: &&Finding| f.nets == ["+3V3"]).count(), 1);
+}
+
+/// The regulator lacks its capacitor, and something shorts what comes out of it: two troubles at the same pin, and both are said.
+#[test]
+fn a_missing_capacitor_does_not_hide_a_short() {
+    let asks = r#"capacitors:[{"at":"OUT","uf":10,"without":"oscillates"}]"#;
+    let mut fabric = supplied(&[BATTERY, &format!("{LDO} amps_max:0.6 {asks}"), FLASH, MCU, "R1 Resistor 1=+3V3 2=GND ohms:0.2"]);
+    run(&mut fabric, 1_000);
+    let says = |words: &str| fabric.findings().iter().any(|finding| finding.message.contains(words));
+    assert!(says("U2 has no capacitor at +3V3"), "{:#?}", fabric.findings());
+    assert!(says("shorted or overloaded"), "{:#?}", fabric.findings());
+}
+
+/// What a plug does wrong from the first moment on is over when it is pulled out: it is not how the board is built.
+#[test]
+fn a_short_in_a_plug_ends_with_the_plug() {
+    let short = board::PartSpec { external: true, ..part("J1 Resistor 1=+3V3 2=GND ohms:0.2") };
+    let own = [BATTERY, &format!("{LDO} amps_max:0.6"), FLASH, MCU].map(part);
+    let mut fabric = board_of(own.into_iter().chain([short]).collect());
+    run(&mut fabric, 1_000);
+    let shorted = |fabric: &Fabric| {
+        let mut all = fabric.findings().iter();
+        all.find(|finding| finding.message.contains("shorted or overloaded")).map(Finding::is_open)
+    };
+    assert_eq!(shorted(&fabric), Some(true), "{:#?}", fabric.findings());
+    fabric.plug("J1", false).unwrap();
+    run(&mut fabric, 5_000);
+    assert_eq!(shorted(&fabric), Some(false), "{:#?}", fabric.findings());
 }
 
 #[test]

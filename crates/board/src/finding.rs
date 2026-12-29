@@ -156,7 +156,8 @@ impl Finding {
     /// What is wrong where, in the fewest words: "conflict U1 U3 /SDA".
     pub fn brief(&self) -> String {
         let names = self.parts.iter().chain(&self.nets).map(String::as_str);
-        std::iter::once(self.kind.name()).chain(names).collect::<Vec<_>>().join(" ")
+        let what = crate::needs::is_about(self).then_some("capacitor");
+        std::iter::once(self.kind.name()).chain(names).chain(what).collect::<Vec<_>>().join(" ")
     }
     /// The sentence and what was measured.
     pub fn text(&self) -> String {
