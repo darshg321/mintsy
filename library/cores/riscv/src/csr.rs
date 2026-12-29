@@ -103,12 +103,18 @@ impl Counts {
         }
     }
 
+    /// `mpccr`
+    #[inline]
+    fn own(&self, at: Moment) -> u32 {
+        self.own.read(self.source(at)) as u32
+    }
+
     /// `mpcer`, `mpcmr` and `mpccr`, also at 0x800 to 0x802, where user mode may use them (`riscv/csr.h` of ESP-IDF).
     fn read_own(&self, number: u32, at: Moment) -> Option<u32> {
         Some(match own(number) {
             0x7E0 => self.events,
             0x7E1 => self.mode,
-            0x7E2 => self.own.read(self.source(at)) as u32,
+            0x7E2 => self.own(at),
             _ => return None,
         })
     }
@@ -143,6 +149,11 @@ impl Cpu {
     #[inline(never)]
     pub(crate) fn csr<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, op: Op, at: Moment) -> Result<u32, Fault> {
         let number = op.i;
+        // `mpccr` for user mode: what delay loops of ESP-IDF read all the time (`rv_utils_get_cycle_count`)
+        if number == 0x802 && op.kind == Kind::CsrRead && self.config.counters == Counters::Espressif {
+            self.poll.spoil();
+            return Ok(self.counts.own(at));
+        }
         let fault = || {
             let (d, s, t) = (u32::from(op.d % NOWHERE), u32::from(op.s), u32::from(op.t));
             Fault { cause: cause::ILLEGAL, value: number << 20 | s << 15 | t << 12 | d << 7 | 0x73 }
