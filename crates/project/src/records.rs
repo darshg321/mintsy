@@ -44,6 +44,21 @@ fn stem(when: &str) -> String {
     when.replace(' ', "_").replace(':', "-")
 }
 
+/// The notes in a folder, newest first. Those of one second count up: "2026-12-28_01-15-30.toml", then "2026-12-28_01-15-30-2.toml".
+fn newest_first(folder: &Path) -> Vec<PathBuf> {
+    /// Letters of a time, as `stem` writes it.
+    const TIME: usize = 19;
+    let mut notes = disk::list(folder);
+    notes.retain(|file| file.extension().is_some_and(|own| own == "toml"));
+    notes.sort_by_cached_key(|file| {
+        let name = file.file_stem().unwrap_or_default().to_string_lossy().into_owned();
+        let number = name.get(TIME..).and_then(|rest| rest.rsplit_once('-')?.1.parse::<u32>().ok()).unwrap_or(1);
+        (name.get(..TIME).unwrap_or(&name).to_owned(), number)
+    });
+    notes.reverse();
+    notes
+}
+
 impl Project {
     /// The file for a run that begins now. Two may begin within a second.
     pub fn run_file(&self, when: &str) -> PathBuf {
@@ -54,12 +69,11 @@ impl Project {
     }
     /// Newest first.
     pub fn runs(&self) -> Vec<Run> {
-        let files = disk::list(&self.folder().join(RUNS)).into_iter().rev();
+        let files = newest_first(&self.folder().join(RUNS)).into_iter();
         files.filter_map(|file| toml::from_str(&disk::read_text(&file)?).ok()).collect()
     }
     pub fn last_run(&self) -> Option<Run> {
-        let newest = disk::list(&self.folder().join(RUNS)).pop()?;
-        toml::from_str(&disk::read_text(&newest)?).ok()
+        toml::from_str(&disk::read_text(newest_first(&self.folder().join(RUNS)).first()?)?).ok()
     }
 
     /// Makes room for a recording and says how its files are called, without an ending.
@@ -76,9 +90,8 @@ impl Project {
     }
     /// Newest first, with their names and the file of each.
     pub fn recordings(&self) -> Vec<(String, Recording, PathBuf)> {
-        let files = disk::list(&self.folder().join(RECORDINGS)).into_iter().rev();
-        let notes = files.filter(|file| file.extension().is_some_and(|own| own == "toml"));
-        notes
+        newest_first(&self.folder().join(RECORDINGS))
+            .into_iter()
             .filter_map(|file| {
                 let recording: Recording = toml::from_str(&disk::read_text(&file)?).ok()?;
                 let base = file.with_extension("");

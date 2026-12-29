@@ -190,7 +190,10 @@ fn state_view_memories_and_records() {
     let run = Run { when: "2026-12-28 01:15:30".into(), seconds: 1.5, errors: 2, ..Run::default() };
     fs::create_dir_all(own.at("one/runs")).unwrap();
     fs::write(project.run_file(&run.when), toml::to_string(&run).unwrap()).unwrap();
-    assert_eq!(project.last_run(), Some(run));
+    // the board is started again within the same second
+    let again = Run { seconds: 2.5, ..run.clone() };
+    fs::write(project.run_file(&again.when), toml::to_string(&again).unwrap()).unwrap();
+    assert_eq!((project.last_run(), project.runs()), (Some(again.clone()), vec![again, run]));
     let first = project.record("levels", &["/SCL".into()], 0.5, "vcd").unwrap();
     let second = project.record("levels", &["/SDA".into()], 0.5, "vcd").unwrap();
     assert_ne!(first, second, "also within one second");
