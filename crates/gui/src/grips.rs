@@ -33,7 +33,10 @@ pub fn draw(ui: &mut Ui, place: &Place, scene: &Scene, hands: &mut Hands, back: 
             Grip::Switch(positions) => {
                 switch(ui, &control.part, own, reach(small * 0.5).max(own.size() * 0.7), positions, scene, hands, done);
             }
-            Grip::Knob => knob(ui, &control.part, own.center(), small * 0.36, reach(small * 0.45), scene, hands, done),
+            Grip::Knob | Grip::Dial => {
+                let clicks = control.is == Grip::Dial;
+                knob(ui, &control.part, own.center(), small * 0.36, reach(small * 0.45), clicks, scene, hands, done);
+            }
         }
     }
 }
@@ -230,15 +233,28 @@ fn switch(
     response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {}", word(at)), ""));
 }
 
-/// Turns while it is dragged up and down, or with the arrow keys.
+/// Turns while it is dragged up and down, or with the arrow keys: from one end to the other, or without ends by `clicks`.
 #[expect(clippy::too_many_arguments)]
-fn knob(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Scene, hands: &mut Hands, done: &mut Vec<Done>) {
+fn knob(
+    ui: &mut Ui,
+    part: &str,
+    at: Pos2,
+    size: f32,
+    reach: Vec2,
+    clicks: bool,
+    scene: &Scene,
+    hands: &mut Hands,
+    done: &mut Vec<Done>,
+) {
+    // what a point of the way and a key are worth, and what a turn is
+    let (drag, key, degrees) = if clicks { (1.0 / 12.0, 1.0, 15.0) } else { (1.0 / 150.0, 0.05, 270.0) };
     let coat = scene.coat;
     let response = ui.interact(Rect::from_center_size(at, reach), ui.scope_id().with(("hand", part)), Sense::click_and_drag());
     let turned = hands.position(scene.now, part).as_f64().unwrap_or(0.0) as f32;
+    let stands = if clicks { format!("{turned:.0} clicks") } else { format!("{:.0} %", turned * 100.0) };
     let name = hand_name(scene.board, part);
     response.widget_info(|| {
-        let mut info = WidgetInfo::slider(true, f64::from(turned), format!("Knob {name}, {:.0} %", turned * 100.0));
+        let mut info = WidgetInfo::slider(true, f64::from(turned), format!("Knob {name}, {stands}"));
         info.value = Some(f64::from(turned));
         info
     });
@@ -249,28 +265,28 @@ fn knob(ui: &mut Ui, part: &str, at: Pos2, size: f32, reach: Vec2, scene: &Scene
     }
     if response.dragged() {
         let from = ui.data(|data| data.get_temp::<f32>(start)).unwrap_or(turned);
-        let moved = from - response.drag_delta().y / 150.0;
+        let moved = from - response.drag_delta().y * drag;
         ui.data_mut(|data| data.insert_temp(start, moved));
         to = Some(moved);
     }
     if response.has_focus() {
         lock_arrows(ui, &response);
-        to = step(ui).map_or(to, |step| Some(turned + 0.05 * step as f32));
+        to = step(ui).map_or(to, |step| Some(turned + key * step as f32));
     }
-    let round = |value: f32| (value.clamp(0.0, 1.0) * 50.0).round() / 50.0;
+    let round = |value: f32| if clicks { value.round() } else { (value.clamp(0.0, 1.0) * 50.0).round() / 50.0 };
     if let Some(to) = to.map(round).filter(|to| (to - turned).abs() > 0.005) {
         hands.switch(scene.link, part, &Value::from((f64::from(to) * 100.0).round() / 100.0));
     }
     let painter = ui.painter();
     painter.circle(at, size * 1.2, theme::mix(coat.body, Color32::WHITE, 0.08), rim(coat, &response, is_chosen(scene, part)));
     painter.circle_filled(at, size, coat.pad);
-    let angle = (-135.0 + 270.0 * turned).to_radians();
+    let angle = (if clicks { 0.0 } else { -135.0 } + degrees * turned).to_radians();
     painter.line_segment([at, at + size * vec2(angle.sin(), -angle.cos())], Stroke::new((size * 0.16).max(1.5), coat.body));
     menu(&response, scene, hands, part, done);
     if response.double_clicked() {
         done.push(Done::Chose(Some(Thing::part(part))));
     }
-    response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {:.0} %", turned * 100.0), "Drag up or down"));
+    response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {stands}"), "Drag up or down"));
 }
 
 fn lock_arrows(ui: &Ui, response: &Response) {

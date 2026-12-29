@@ -1,0 +1,29 @@
+# The knob can be pressed too: two parts, "SW1/1" to turn and "SW1/2" to press.
+name = "Rotary encoders with a button"
+description = "Rotary encoder whose shaft is a push button"
+status = "assumed"
+generic = true
+rank = 49
+leaves_out = "what the entry of the encoder without a button leaves out"
+model = "Module"
+kind = "passive"
+functions = { A = ["A"], B = ["B"], C = ["C"], S1 = ["S1", "D", "SW1"], S2 = ["S2", "E", "SW2"] }
+
+[[inside]]
+ref = "1"
+value = "turns"
+symbol = "Device:RotaryEncoder"
+wires = { A = "A", B = "B", C = "C" }
+
+[[inside]]
+ref = "2"
+value = "press"
+symbol = "Switch:SW_Push"
+wires = { 1 = "S1", 2 = "S2" }
+
+[[match]]
+when = [
+  { symbol = ["*:RotaryEncoder_Switch*"], named = ["A", "B", "C", "S1", "S2"] },
+  { symbol = ["*:*ncoder*"], named = ["A", "B", "C", "S1", "S2"] },
+  { symbol = ["*:*ncoder*"], named = ["A", "B", "C", "D", "E"], pins = 5 },
+]

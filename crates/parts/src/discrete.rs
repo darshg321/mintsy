@@ -217,8 +217,7 @@ impl Bipolar {
 
 impl Part for Bipolar {
     fn start(&mut self, ctx: &mut Ctx) {
-        let (Some(base), Some(collector), Some(emitter)) = (ctx.soldered_pin("B"), ctx.soldered_pin("C"), ctx.soldered_pin("E"))
-        else {
+        let (Some(base), Some(collector), Some(emitter)) = (join_pads(ctx, "B"), join_pads(ctx, "C"), join_pads(ctx, "E")) else {
             return;
         };
         let (from, to) = if self.pnp { (emitter, collector) } else { (collector, emitter) };

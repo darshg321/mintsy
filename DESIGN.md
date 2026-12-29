@@ -201,7 +201,8 @@ share a name.
 | `Npn` / `Pnp` | `B` `C` `E` | `gain`, `vbe`, `ohms_on`, `amps_max` |
 | `DiodeArray` (pairs, clamps, RGB LEDs) | `A` `K` `COM` `A1` `K2` `R` `G` `B` `IO1` .. | `junctions`, or `volts` / `standoff` / `zener` |
 | `Thermistor` / `Potentiometer` | `1` `2` / `1` `W` `3` | `ohms`, `beta`, `temperature_c` / `ohms`, `position` |
-| `Selector` (change-over switch) | `COM` `T1` .. `T4` | `position`, 0 = none |
+| `Selector` (change-over switch) | `COM` `T1` .. `T12` | `position`, 0 = none |
+| `Encoder` (rotary encoder) | `A` `B` `C` | setting `position`, clicks to the right |
 | `Relay` | `COIL1` `COIL2` `COM` `NO` `NC` | `coil` (volts), `watts`, `pull_in`, `drop_out` |
 | `Unmodelled` | pad numbers | |
 
@@ -302,7 +303,8 @@ not there at all is an error. `library/models/` has the models with code, `libra
 **Modules made of parts.** An entry with the model `Module` lists under `[[inside]]` what is on it (`ref`, `value`, `symbol`, `wires` to its pads or to
 nets of its own, `at` and `size` in millimetres seen from above with pad 1 at the top left). When a board is loaded these parts take their place
 beside it, as "U5/U1", and are parts like all others: found in the library, measured, pressed, broken, drawn on the board. Where only one of
-them can be meant the name of the module does (`press U5`, `program U5`, `[program.U5]`). A cut pad cuts the module off as on a bench.
+them can be meant the name of the module does (`press U5`, `program U5`, `[program.U5]`). A cut pad cuts the module off as on a bench. A variant with fewer pads has only the parts that these lead to: one entry for DIP switches of
+every length.
 Two transistors in one case are such a module too. Files of a project write "U5~U1", because "/" would be a folder.
 
 **Compiled models.** `library/models/<crate>` compiles to `library/.built/<fingerprint>/<crate>-<number>.so`. The fingerprint stands for the
@@ -378,6 +380,11 @@ part by its symbol, except for diodes, gates, regulators and the like, which do 
 **Which pinout.** Of the `[[package]]`s whose pattern fits the footprint, the one with the same pads. When no pattern fits, the one with the pins of the symbol. The names
 in the symbol are then held against it (`crates/kicad/src/pinout.rs`): a name that the library has on another pad is a contradiction, and one finding of severity error says that one
 of the two has the pinout of another part or package. `pinout_tests.rs` does the same for all symbols of KiCad's libraries, which are only needed for that test.
+
+**Which end of a diode.** In this order: the names of the pins, letters as numbers of the pads, the drawing of the symbol (the triangle points to the
+bar), what is marked at the footprint (the same drawing, or an A or K beside a pad), and last KiCad's custom that pad 1 is the cathode
+(`crates/kicad/src/arrow.rs`, `identify.rs`). A footprint of KiCad's library counts as a data sheet does. A symbol and marks that disagree are a warning;
+where only the custom is left and neither symbol nor footprint are KiCad's own, a note says that nothing tells it.
 
 How to add a part, by hand or by an agent. Every step is a command, on the command line, in MCP and in the app:
 
@@ -461,6 +468,8 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
 - Tests ask for the kind at the right part or net: `finding.brief() == "silent U3"`.
 - When a master starts to talk on an I2C bus, the engine looks at what lets its lines go high (`pulls.rs`): resistors on the board, of a plugged-in module, or only
   the weak ones inside a chip. The last is a finding when the rise time that follows from them and the capacitance of the wire is longer than UM10204 allows.
+- A light whose place keeps it dark for good, whatever the pins around it do, is said before anything runs (`kicad/src/checks/backwards.rs`). Other
+  diodes sit backwards on purpose; one that keeps the voltage away from a dead supply is named in the evidence there.
 - What an unknown part might do is no mistake of the board. A finding about a supply that such a part may make, or a pin that it may hold,
   gets the note "not in the library" as its `cause`, and only that note is shown (`board/src/unknown.rs`). It goes by the pin types of the
   symbol (`PartSpec::gives`), and only if the part has an input that is alive.
@@ -837,6 +846,9 @@ Every part must be checkable against its datasheet, by a person, an agent and a 
 - The library holds the document itself, in `library/datasheets/`, once even if several parts use it, under a readable name. The entry has its
   title, revision, link and sha256. The files are part of the library on disk but not of the git history (size, and they are the makers' own).
   `parts fetch` gets missing ones from their links, or by the same hash from the Internet Archive, and refuses a file with another hash.
+- Links die. `tools/check-links.py` asks all of them, slowly, and lists the dead ones. Such a link gets the address of the same document at the maker
+  or a distributor, or `gone = "2026-12-28"`: then `parts show`, MCP and app say that it is dead and that the saved copy counts, and open that of the
+  Internet Archive.
 - Every figure in `[rules]`, every pinout and every other fact taken from a document says where: `page` (of the PDF file), `source` (table
   or section) and `quote` (the few words or numbers as printed there). Models with code cite the same way at their constants.
 - `parts verify [PART]` checks this without judgement: document there, hash right, quote found on that page, value in agreement with the quote.

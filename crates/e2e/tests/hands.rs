@@ -125,3 +125,29 @@ fn icey() {
     assert!(hands.volts("+3V3") > 3.2 && hands.usb_devices() >= 1);
     assert_ne!(hands.processor("U2"), "configured", "its design was in the FPGA only, and is gone");
 }
+
+/// An encoder with a button is one part on the board and two for a hand: something to turn and something to press.
+#[test]
+fn a_knob_without_ends_turns_by_clicks() {
+    let nets = [("/A", "A"), ("/B", "B"), ("GND", "C"), ("/PUSH", "S1"), ("/OTHER", "S2")];
+    let net = |(net, pin): (&str, &str)| {
+        format!("(net (name \"{net}\") (node (ref \"SW1\") (pin \"{pin}\") (pinfunction \"{pin}\") (pintype \"passive\")))")
+    };
+    let symbol = "(libsource (lib \"Device\") (part \"RotaryEncoder_Switch\"))";
+    let parts = format!("(comp (ref \"SW1\") (value \"PEC11R\") {symbol})");
+    let file = e2e::scratch().join(format!("knob-{}.net", std::process::id()));
+    let nets: String = nets.into_iter().map(net).collect();
+    std::fs::write(&file, format!("(export (version \"E\") (components {parts}) (nets {nets}))")).unwrap();
+    let hands = Session::load(&file, &[]);
+    std::fs::remove_file(&file).unwrap();
+    let is = |part: &str| {
+        let controls = hands.ask("controls", &json!({}));
+        controls["controls"].as_array().unwrap().iter().find(|control| control["part"] == part).unwrap()["is"].clone()
+    };
+    assert_eq!((is("SW1/1"), is("SW1/2")), (json!("dial"), json!("button")));
+    let turned = hands.ask("switch", &json!({ "part": "SW1", "position": -3 }));
+    assert_eq!((&turned["switch"], &turned["position"]), (&json!("SW1/1"), &json!(-3)), "{turned}");
+    assert_eq!(hands.ask("switch", &json!({ "part": "SW1" }))["position"], -2, "one click to the right");
+    assert_eq!(hands.part("press", "SW1")["pressed"], "SW1/2");
+    assert!(hands.attempt("switch", &json!({ "part": "SW1", "position": 0.5 })).unwrap_err().contains("clicks"));
+}

@@ -1,0 +1,26 @@
+name = "Two PNP transistors in one case"
+description = "Pairs of PNP transistors without an entry of their own, by symbol"
+status = "assumed"
+generic = true
+rank = 58
+leaves_out = "what the entry for single transistors without an entry leaves out, whose figures count here"
+model = "Module"
+functions = { E1 = ["E1"], B1 = ["B1"], C1 = ["C1"], E2 = ["E2"], B2 = ["B2"], C2 = ["C2"] }
+
+[[inside]]
+ref = "1"
+value = ""
+symbol = "Transistor_BJT:Q_PNP"
+wires = { E = "E1", B = "B1", C = "C1" }
+
+[[inside]]
+ref = "2"
+value = ""
+symbol = "Transistor_BJT:Q_PNP"
+wires = { E = "E2", B = "B2", C = "C2" }
+
+[[match]]
+when = [
+  { symbol = ["*:Q_Dual_PNP_PNP_*"], named = ["E1", "B1", "C1", "E2", "B2", "C2"] },
+  { symbol = ["Transistor_BJT:*"], description = ["*Dual PNP/PNP*", "*Dual PNP transistor*"], named = ["E1", "B1", "C1", "E2", "B2", "C2"] },
+]

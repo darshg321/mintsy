@@ -10,8 +10,10 @@ model = "Ldo"
 [[datasheet]]
 title = "DS9013"
 revision = "10"
-url = "https://www.richtek.com/assets/product_file/RT9013/DS9013-10.pdf"
-sha256 = "b14a1c44445d69accbaabda7f3ce442964ca52f05d6664e3d49572ff20fb4b13"
+# Richtek has taken it away; at this distributor is the same document, word for word, saved in 2015 where the maker's copy was saved in 2018
+url = "https://datasheet.lcsc.com/datasheet/pdf/3e4c0e97f96a4457b99f132edf047652.pdf?productCode=C47773"
+sha256 = "779688f55e44aca57c9d9032fdb396be04d07edb6f96c0867d3cb9599b4b88a3"
+file = "DS9013-10.pdf"
 
 [functions]
 IN = ["VIN", "VI"]
