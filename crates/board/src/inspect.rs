@@ -170,12 +170,33 @@ impl Core {
                     }
                 }
             }
+            for (diode, cathode, volts) in self.blocked_by(net) {
+                story = story.shows(format!("{diode} lets nothing through"), format!("{volts:.2} V at its cathode, {cathode}"));
+            }
             self.report(severity, Kind::Power, &[&name], || story);
             if let Some(finding) = self.findings.iter_mut().rfind(|finding| finding.nets == [name.as_str()]) {
                 finding.parts = names;
             }
             self.find_causes();
         }
+    }
+
+    /// Diodes that keep a voltage away from this dead net: their cathode has it, their anode is here.
+    fn blocked_by(&self, net: u32) -> Vec<(String, String, f64)> {
+        if self.net_volts(net).is_some_and(|volts| volts.abs() >= DEAD) {
+            return Vec::new();
+        }
+        let end = |part: &PartInfo, role: &str| {
+            let mut pins = part.pins.iter().copied();
+            pins.find(|pin| self.pin_info[pin.0 as usize].name == role).map(|pin| self.net(pin)).filter(|net| *net != NONE)
+        };
+        let diodes = self.part_info.iter().filter(|part| part.model == "Diode" && end(part, "A") == Some(net));
+        let blocking = diodes.filter_map(|part| {
+            let cathode = end(part, "K")?;
+            let volts = self.net_volts(cathode).filter(|volts| *volts > DEAD)?;
+            Some((part.reference.clone(), self.net_name(cathode).to_owned(), volts))
+        });
+        blocking.collect()
     }
 
     /// What to say about a net that leaves these parts without a supply. One that nothing leads to is a mistake of the board.

@@ -181,9 +181,11 @@ fn a_light_that_sits_backwards_can_never_light() {
          D3 LED Device:LED 1:K=/K3 2:A=GND
          R3 1k Device:R 1=/K3 2=/LAMP2
          D4 LED Device:LED 1:K=+5V 2:A=/A4
-         R4 1k Device:R 1=/A4 2=/P3"
+         R4 1k Device:R 1=/A4 2=/P3
+         D5 LED Device:LED 1:K=/K5 2:A=GND
+         RP5 1k Device:R_Pack02 1:R1.1=/K5 2:R2.1=/X 3:R2.2=/Y 4:R1.2=+5V"
     );
-    assert_eq!(dark(&dark_ones), ["D1", "D2", "D3", "D4"]);
+    assert_eq!(dark(&dark_ones), ["D1", "D2", "D3", "D4", "D5"]);
 }
 
 #[test]

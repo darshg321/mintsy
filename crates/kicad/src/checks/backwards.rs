@@ -140,6 +140,13 @@ impl<'b, 'a> Rails<'b, 'a> {
         };
         match part.model.as_str() {
             "Resistor" | "Ferrite" | "Switch" => to(&["1", "2"]),
+            // "3.1" and "3.2" are one resistor, unless one end of all is "COM"
+            "ResistorPack" => {
+                let number = role.split('.').next().unwrap_or_default();
+                let ends = [format!("{number}.1"), format!("{number}.2")];
+                let has_common = part.pins.iter().any(|pin| pin.name == "COM");
+                if role == "COM" { vec![] } else { to(&[&ends[0], &ends[1], if has_common { "COM" } else { "" }]) }
+            }
             "Capacitor" => {
                 let is_steady = |net: &&str| self.grounds.contains(net) || self.supplies.contains(net);
                 if !to(&["1", "2"]).iter().all(is_steady) {
