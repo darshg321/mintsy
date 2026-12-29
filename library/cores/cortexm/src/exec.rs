@@ -46,7 +46,7 @@ impl<A: Arch> Cpu<A> {
             let Some((code, base)) = mem.code(local.pc) else { break Flow::Outside };
             let code: &[OpCell] = &code;
             if self.it != 0 {
-                let (after, flow) = self.run_it_block(mem, bus, local, code, base);
+                let (after, flow) = self.run_it_block::<B, WATCH>(mem, bus, local, code, base);
                 local = after;
                 if flow != Flow::Next {
                     break flow;
@@ -65,7 +65,7 @@ impl<A: Arch> Cpu<A> {
                 match self.execute::<B, WATCH>(mem, bus, &mut local, op, op.kind.get()) {
                     Flow::Next => {}
                     Flow::ItBlock => {
-                        let (after, flow) = self.run_it_block(mem, bus, local, code, base);
+                        let (after, flow) = self.run_it_block::<B, WATCH>(mem, bus, local, code, base);
                         local = after;
                         if flow != Flow::Next {
                             break 'region flow;
@@ -93,7 +93,7 @@ impl<A: Arch> Cpu<A> {
     /// Run what is left of the current IT block. `self.it` is up to date whenever this returns, so the block can
     /// be interrupted and resumed anywhere.
     #[inline(never)]
-    fn run_it_block<B: Bus>(
+    fn run_it_block<B: Bus, const WATCH: bool>(
         &mut self,
         mem: &mut Memory,
         bus: &mut B,
@@ -111,7 +111,7 @@ impl<A: Arch> Cpu<A> {
             local.left -= 1;
             if self.condition(state >> 4) {
                 let kind = if op.len() == 2 { op.kind.without_flags() } else { op.kind };
-                let flow = self.execute::<B, false>(mem, bus, &mut local, &OpCell::new(op), kind);
+                let flow = self.execute::<B, WATCH>(mem, bus, &mut local, &OpCell::new(op), kind);
                 if flow == Flow::Fault {
                     return (local, flow); // ITSTATE still belongs to the faulting instruction
                 }
@@ -132,6 +132,7 @@ impl<A: Arch> Cpu<A> {
     #[cold]
     #[inline(never)]
     fn execute_wrapped<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, mut local: Local, raw: u32) -> (Local, Flow) {
+        self.idle.spoil();
         let op = crate::decode::decode_raw(raw);
         let kind = if self.it != 0 && op.len() == 2 { op.kind.without_flags() } else { op.kind };
         let flow = self.execute::<B, false>(mem, bus, &mut local, &OpCell::new(op), kind);
@@ -236,6 +237,9 @@ impl<A: Arch> Cpu<A> {
                     },
                     None => match self.read_slow(mem, bus, address, Width::$width, self.now(*local)) {
                         Ok(value) => {
+                            if WATCH {
+                                self.watch_slow_load(mem, bus, address, self.now(*local));
+                            }
                             relimit!();
                             value
                         }
@@ -262,6 +266,9 @@ impl<A: Arch> Cpu<A> {
                     }
                     relimit!();
                 } else {
+                    if WATCH {
+                        self.watch_slow_store(mem, address, Width::$width);
+                    }
                     if let Err(fault) = self.write_slow(mem, bus, address, Width::$width, value, self.now(*local)) {
                         fault!(fault);
                     }
@@ -673,7 +680,7 @@ impl<A: Arch> Cpu<A> {
                 }
                 // A reference to a copy: passing `op` itself makes the compiler assemble it on every dispatch.
                 let copy = op.get();
-                if WATCH && !matches!(kind, Pop | PopPc | Ldm) {
+                if WATCH {
                     self.watch_multiple(mem, &copy);
                 }
                 match self.multiple(mem, bus, kind, &copy, pc, self.now(*local)) {
@@ -843,7 +850,13 @@ impl<A: Arch> Cpu<A> {
                 if address % 4 != 0 {
                     fault!(Fault::Unaligned(address));
                 }
+                if WATCH {
+                    self.watch_store(mem, address);
+                }
                 if !mem.store32(address, sd!()) {
+                    if WATCH {
+                        self.watch_slow_store(mem, address, Width::Word);
+                    }
                     if let Err(fault) = self.write_slow(mem, bus, address, Width::Word, sd!(), self.now(*local)) {
                         fault!(fault);
                     }

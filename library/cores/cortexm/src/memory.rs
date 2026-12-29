@@ -74,6 +74,8 @@ pub struct Memory {
     writable: [u8; GRANULES],
     slots: [Slot; SLOTS],
     alias: Option<u32>,
+    /// How often somebody else than the fast path of the CPU has written here: a DMA, or the chip its flash.
+    writes: u64,
     /// Code behind a cache, for ARMv6-M only.
     pub(crate) lines: Lines,
 }
@@ -142,6 +144,7 @@ macro_rules! fast_access {
 
         #[inline]
         pub fn $write(&mut self, address: u32, value: $int) -> Result<(), BusError> {
+            self.writes += 1;
             if self.$store(address, value) {
                 return Ok(());
             }
@@ -160,6 +163,7 @@ impl Memory {
             writable: [EMPTY; GRANULES],
             slots: Default::default(),
             alias: None,
+            writes: 0,
             lines: Lines::default(),
         };
         for (index, region) in regions.into_iter().enumerate() {
@@ -220,6 +224,7 @@ impl Memory {
 
     /// Ignores `writable`: this is how the chip loads and programs flash. Drops stale decoded code.
     pub fn write(&mut self, mut address: u32, mut data: &[u8]) -> Result<(), BusError> {
+        self.writes += 1;
         while !data.is_empty() {
             let (index, offset) = self.find(address).ok_or(BusError)?;
             let slot = &mut self.slots[index];
@@ -234,6 +239,10 @@ impl Memory {
     fast_access!(load8, store8, read_u8, write_u8, u8, 1);
     fast_access!(load16, store16, read_u16, write_u16, u16, 2);
     fast_access!(load32, store32, read_u32, write_u32, u32, 4);
+
+    pub(crate) fn writes(&self) -> u64 {
+        self.writes
+    }
 
     /// Whether some region may be here; false for peripherals without searching.
     pub(crate) fn covers(&self, address: u32) -> bool {

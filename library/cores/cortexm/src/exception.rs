@@ -228,6 +228,7 @@ impl<A: Arch> Cpu<A> {
     #[cold]
     #[inline(never)]
     pub(crate) fn prepare_fp<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, now: Cycles) -> Result<(), Fault> {
+        self.idle.spoil();
         let allowed = match (self.scs.cpacr >> 20) & 3 {
             3 => true,
             1 => !(self.unprivileged && self.exception == 0),
