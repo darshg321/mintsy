@@ -45,7 +45,7 @@ fn models(spec: &PartSpec) -> Option<Box<dyn Part>> {
         _ => None,
     }
 }
-/// What is wrong where: "silent U2".
+/// What is wrong where: "silent U2 supply".
 fn codes(fabric: &Fabric) -> Vec<String> {
     fabric.findings().iter().map(Finding::brief).collect()
 }
@@ -503,7 +503,7 @@ fn spi_reaches_the_selected_chip() {
     assert_eq!(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 1, 1_000_000, 0), 0xFF, "not selected");
     fabric.drive(cs, 0.0, 30.0);
     fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0x55, 24_000_000, 3);
-    assert_eq!(codes(&fabric), ["signal U2", "limits U2 clock"]);
+    assert_eq!(codes(&fabric), ["signal U2 SPI", "limits U2 clock"]);
     assert_eq!(fabric.describe()["parts"]["U2"]["state"]["last"], json!(0x2A), "in the wrong mode bits arrive shifted");
     assert_eq!(fabric.spi_transfer(Some(sck), Some(mosi), Some(miso), 0, 1_000_000, 3), (0x2A_u8 ^ 0x80) << 1 | 1);
 }
@@ -522,11 +522,11 @@ fn spi_mistakes_are_explained() {
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=- GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO"]);
     transfer(&mut fabric, "PA5", 0x12);
-    assert_eq!(codes(&fabric), ["silent U2"]);
+    assert_eq!(codes(&fabric), ["silent U2 supply"]);
 
     let mut fabric = board(&[SPI[0], "P1 Supply OUT=+3V3 volts:1", SPI[2]]);
     transfer(&mut fabric, "PA5", 0x12);
-    let text = message(&fabric, "silent U2");
+    let text = message(&fabric, "silent U2 supply");
     assert!(text.contains("VCC): 1.00 V"), "{text}");
 
     let mut fabric = board(&[SPI[0], SPI[1], "U2 Chip VCC=+3V3 GND=GND CS=- SCK=/SCK SDI=/MOSI SDO=/X"]);

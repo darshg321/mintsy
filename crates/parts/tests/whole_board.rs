@@ -47,7 +47,7 @@ fn a_dead_supply_is_told_once_and_explains_the_silence_behind_it() {
     let mut fabric = supplied(&[&LDO.replace("+5V", "/VIN"), FLASH, MCU]);
     run(&mut fabric, 400);
     read_id(&mut fabric);
-    assert_eq!(found(&fabric), [("silent U3".to_owned(), None)], "too early to judge the supply");
+    assert_eq!(found(&fabric), [("silent U3 supply".to_owned(), None)], "too early to judge the supply");
     run(&mut fabric, 2_000);
     let supply = fabric.findings().iter().position(|f| f.brief() == "power U3 +3V3").unwrap();
     // not even a connector leads there, so nobody can feed it
@@ -141,7 +141,7 @@ fn a_regulator_that_does_not_start_is_the_cause_of_every_dead_rail() {
     run(&mut fabric, 2_000);
     let all = fabric.findings();
     let roots: Vec<String> = all.iter().filter(|f| f.cause.is_none()).map(Finding::brief).collect();
-    assert_eq!(roots, ["power U5"], "{all:#?}");
+    assert_eq!(roots, ["power U5 its start"], "{all:#?}");
     for net in ["+3V3", "/V2"] {
         let dark = all.iter().find(|f| f.nets == [net]).unwrap();
         assert!(dark.cause.is_some(), "{dark:#?}");
