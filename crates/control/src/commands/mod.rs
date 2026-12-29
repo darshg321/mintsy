@@ -15,6 +15,7 @@ mod hands;
 mod library;
 mod look;
 mod meter;
+mod params;
 mod parts;
 mod project;
 mod record;
@@ -268,7 +269,8 @@ static COMMANDS: &[Command] = &[
         may("params", Kind::Table, "its figures, like {\"volts\": 5}"), may("called", Kind::Text, "something new: what it is called, like Bench supply"), REACT,
     ], Does::Board(hands::plug)),
     command("unplug", "Pull a cable, battery, card or module out of its connector while the board runs", &[
-        need("part", Kind::Text, "the connector or the plug, from `controls`"), REACT,
+        need("part", Kind::Text, "the connector or the plug, from `controls`"),
+        may("remove", Kind::Flag, "for good: something that was put on with `plug` and `model` is taken off the board, which starts again without it"), REACT,
     ], Does::Board(hands::unplug)),
     command("plugs", "What is plugged in or fits, and what else there is to plug in", &[
         may("at", Kind::Text, "a connector: its pins, and what could go in there"), may("model", Kind::Text, "with `at`: which of its contacts would meet which pin"),
