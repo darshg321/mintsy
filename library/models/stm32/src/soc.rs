@@ -187,6 +187,7 @@ impl Soc {
             Unit::Gpio(n) => self.gpio_reset_port(mem, usize::from(n)),
             Unit::Exti => self.exti_reset(),
             Unit::Syscfg => self.syscfg_reset(mem),
+            Unit::Afio => (0..=0x1C).step_by(4).for_each(|offset| self.afio_write(mem, offset, 0)),
             Unit::Wwdg => {
                 self.wwdg = Wwdg::new();
                 self.events.set(slot::WWDG, NEVER);
