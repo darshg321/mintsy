@@ -200,6 +200,11 @@ mod tests {
     fn a_program_is_a_file_and_other_things_are_refused() {
         let home = home("other");
         assert_eq!(bring(&home, "a.bin", vec![file("a.bin", "x")]).unwrap(), home.join("files/a.bin"));
+        // one in several files, with the list that says where each goes: they stay together
+        let several = [file("bootloader.bin", "b"), file("app.bin", "a"), file("manifest.json", "{}")];
+        let folder = bring(&home, "bootloader.bin", several.into()).unwrap();
+        assert_eq!(folder, home.join("files/bootloader"));
+        assert!(control::is_program(&folder) && folder.join("manifest.json").is_file());
         assert!(bring(&home, "music", vec![file("music/a.mp3", ""), file("music/b.mp3", "")]).unwrap_err().contains("no KiCad"));
         assert!(bring(&home, "", Vec::new()).is_err());
         std::fs::remove_dir_all(home).unwrap();
