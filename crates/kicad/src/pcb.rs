@@ -14,6 +14,9 @@ const NEWEST: u32 = 20260206;
 /// Format of the first release that is read completely, `KiCad` 6.
 const OLDEST: u32 = 20211014;
 
+/// `KiCad` 6. Before it, filled areas were drawn with a round pen of the zone's smallest width.
+const SHARP_FILLS: u32 = 20_211_014;
+
 /// One bit per copper layer, F.Cu first and B.Cu last.
 pub type Layers = u64;
 
@@ -88,7 +91,7 @@ impl Pcb {
         }
         let reader = Reader::new(root)?;
         let mut pcb = Self { layer_names: reader.layers.clone(), ..Self::default() };
-        let version = root.child("version").and_then(|version| version.number(0)).unwrap_or(0.0) as u32;
+        let version = reader.version;
         if version > NEWEST {
             let note = format!(
                 "the board file has a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
@@ -195,9 +198,17 @@ impl Place {
     pub fn apply(&self, p: Point) -> Point {
         p.rotated(self.degrees).offset(self.at)
     }
+
+    /// Where a pad of this footprint is on the board. Its angle is stored absolute, its position relative to the footprint.
+    pub fn of_pad(&self, pad: Node) -> Self {
+        let own = Self::of(pad);
+        Self { at: self.apply(own.at), degrees: own.degrees }
+    }
 }
 
 pub struct Reader {
+    /// Format of the file, a date such as 20241229.
+    pub version: u32,
     /// Copper layer names, top to bottom.
     pub layers: Vec<String>,
     /// Net codes, up to `KiCad` 9. Later files name the net directly.
@@ -224,12 +235,19 @@ impl Reader {
             bail!("the board lists {} copper layers", layers.len());
         }
         let nets = root.children("net").filter_map(|net| Some((net.arg(0)?.to_owned(), net.arg(1)?.to_owned())));
-        Ok(Self { layers, nets: nets.collect() })
+        let version = root.child("version").and_then(|version| version.number(0)).unwrap_or(0.0) as u32;
+        Ok(Self { version, layers, nets: nets.collect() })
     }
 
+    /// `KiCad` 10 calls it "net", earlier versions have a number there and repeat the name of a zone in "net_name".
     pub fn net(&self, node: Node) -> String {
-        let named = node.text("net").unwrap_or_default();
-        self.nets.get(named).cloned().unwrap_or_else(|| named.to_owned())
+        node.text("net_name").map_or_else(
+            || {
+                let named = node.text("net").unwrap_or_default();
+                self.nets.get(named).cloned().unwrap_or_else(|| named.to_owned())
+            },
+            str::to_owned,
+        )
     }
 
     fn all_layers(&self) -> Layers {
@@ -254,12 +272,28 @@ impl Reader {
         set
     }
 
-    fn track(&self, node: Node, pcb: &mut Pcb) {
-        let (Some(start), Some(end)) = (point(node, "start"), point(node, "end")) else { return };
-        let points = match point(node, "mid") {
-            Some(mid) => arc(start, mid, end),
-            None => vec![start, end],
+    /// First and last copper layer of a via.
+    pub fn span(&self, via: Node) -> (usize, usize) {
+        let layers = self.layers_of(via);
+        if layers == 0 {
+            return (0, self.layers.len() - 1);
+        }
+        (layers.trailing_zeros() as usize, 63 - layers.leading_zeros() as usize)
+    }
+
+    /// The filled areas of a zone, and the layers that each is on.
+    pub fn areas(&self, zone: Node) -> Vec<(Layers, Shape)> {
+        let (pen, whole) = (pen_of_areas(self.version, zone) / 2.0, self.layers_of(zone));
+        let area = |area: Node| {
+            // before KiCad 6 a zone had one layer, written on the zone itself
+            let layers = if area.child("layer").is_some() { self.layers_of(area) } else { whole };
+            (layers, Shape::polygon(points(area), pen))
         };
+        zone.children("filled_polygon").map(area).collect()
+    }
+
+    fn track(&self, node: Node, pcb: &mut Pcb) {
+        let Some(points) = track(node) else { return };
         let shapes = vec![Shape::stroke(points, width(node) / 2.0)];
         let (net, layers) = (self.net(node), self.layers_of(node));
         pcb.items.push(Item { what: What::Track, layers, shapes, net, pad: None, bridge: None });
@@ -268,39 +302,33 @@ impl Reader {
     fn via(&self, node: Node, pcb: &mut Pcb) {
         let Some(at) = point(node, "at") else { return };
         let radius = node.child("size").and_then(|size| size.number(0)).unwrap_or(0.0) / 2.0;
-        let ends: Vec<usize> =
-            node.child("layers").into_iter().flat_map(Node::args).filter_map(|name| self.bit(name.as_atom()?)).collect();
         // a via joins every layer it is drilled through
-        let layers = match (ends.iter().min(), ends.iter().max()) {
-            (Some(top), Some(bottom)) => (*top..=*bottom).fold(0, |set, bit| set | 1 << bit),
-            _ => self.all_layers(),
-        };
+        let (top, bottom) = self.span(node);
+        let layers = (top..=bottom).fold(0, |set, bit| set | 1 << bit);
         let shapes = vec![Shape::stroke(vec![at], radius)];
         pcb.items.push(Item { what: What::Via, layers, shapes, net: self.net(node), pad: None, bridge: None });
     }
 
     /// Adds the filled areas. False if the zone should have copper but was never filled.
     fn zone(&self, node: Node, pcb: &mut Pcb) -> bool {
-        // KiCad 10 calls it "net", earlier versions repeat the name in "net_name"
-        let net = node.text("net_name").map_or_else(|| self.net(node), str::to_owned);
-        let mut filled = false;
-        for area in node.children("filled_polygon") {
-            filled = true;
-            // before KiCad 6 a zone had one layer, written on the zone itself
-            let layers = if area.child("layer").is_some() { self.layers_of(area) } else { self.layers_of(node) };
-            let shapes = vec![Shape::polygon(points(area), 0.0)];
-            pcb.items.push(Item { what: What::Zone, layers, shapes, net: net.clone(), pad: None, bridge: None });
-        }
-        filled || node.child("keepout").is_some() || self.layers_of(node) == 0
+        let (net, areas) = (self.net(node), self.areas(node));
+        let is_filled = !areas.is_empty();
+        pcb.items.extend(areas.into_iter().map(|(layers, shape)| Item {
+            what: What::Zone,
+            layers,
+            shapes: vec![shape],
+            net: net.clone(),
+            pad: None,
+            bridge: None,
+        }));
+        is_filled || node.child("keepout").is_some() || self.layers_of(node) == 0
     }
 
     /// Returns how many of its zones are unfilled.
     fn footprint(&self, node: Node, pcb: &mut Pcb) -> usize {
         let place = Place::of(node);
-        let old_style = |kind: &str| node.children("fp_text").find(|text| text.arg(0) == Some(kind))?.arg(1);
-        let property = |name: &str| node.children("property").find(|p| p.arg(0) == Some(name)).and_then(|p| p.arg(1));
-        let reference = property("Reference").or_else(|| old_style("reference")).unwrap_or_default();
-        let value = property("Value").or_else(|| old_style("value")).unwrap_or_default();
+        let reference = text_of(node, "Reference").unwrap_or_default();
+        let value = text_of(node, "Value").unwrap_or_default();
         pcb.footprints.push(reference.to_owned());
         let fields = node.children("property").filter_map(|property| Some((property.arg(0)?, property.arg(1)?)));
         let fields = fields.filter(|(name, text)| !matches!(*name, "Reference" | "Value") && !text.is_empty());
@@ -310,7 +338,7 @@ impl Reader {
             value: if value == "~" { String::new() } else { value.to_owned() },
             footprint: node.arg(0).unwrap_or_default().to_owned(),
             symbol: ":".to_owned(),
-            description: property("Description").or(node.text("descr")).unwrap_or_default().to_owned(),
+            description: text_of(node, "Description").or(node.text("descr")).unwrap_or_default().to_owned(),
             fields: fields.map(|(name, text)| (name.to_owned(), text.to_owned())).collect(),
             fitted: !words.any(|word| word == "dnp"),
             marks: arrow::of_footprint(node),
@@ -336,26 +364,15 @@ impl Reader {
         if layers == 0 || node.arg(1) == Some("np_thru_hole") {
             return;
         }
-        let own = Place::of(node);
-        // a pad's angle is stored absolute, its position relative to the footprint
-        let place = Place { at: place.apply(own.at), degrees: own.degrees };
-        let mut shapes = pad_shapes(node);
-        if let Some(offset) = node.child("drill").and_then(|drill| point(drill, "offset")) {
-            for (outline, _, _) in &mut shapes {
-                for p in outline {
-                    *p = p.offset(offset);
-                }
-            }
-        }
-        let shapes: Vec<Shape> = shapes.into_iter().map(|outline| placed(outline, &place)).collect();
+        let shapes = pad_copper(node, &place.of_pad(node));
         if node.child("padstack").is_some() {
             pcb.notes.push(format!("{reference} has pads that differ per layer; the front shape is used on all"));
         }
-        let item = Item { what: What::Pad, layers, shapes, net: self.net(node), pad: Some(pcb.pads.len()), bridge: None };
         // an item without copper would leave its pad pointing at nothing
-        if item.bounds().is_none() {
+        if shapes.is_empty() {
             return;
         }
+        let item = Item { what: What::Pad, layers, shapes, net: self.net(node), pad: Some(pcb.pads.len()), bridge: None };
         let net = Some(item.net.clone()).filter(|net| !net.is_empty());
         let number = node.arg(0).unwrap_or_default();
         pcb.pads.push(Pad { reference: reference.to_owned(), number: number.to_owned(), net: net.clone() });
@@ -395,6 +412,30 @@ pub type Outline = (Vec<Point>, bool, f64);
 pub fn placed((points, filled, radius): Outline, place: &Place) -> Shape {
     let points = points.into_iter().map(|p| place.apply(p)).collect();
     if filled { Shape::polygon(points, radius) } else { Shape::stroke(points, radius) }
+}
+
+/// Width of the pen that the areas of a zone were filled with. The copper reaches half of it beyond the outline in the file.
+pub fn pen_of_areas(version: u32, zone: Node) -> f64 {
+    let is_sharp = version >= SHARP_FILLS || zone.flag("filled_areas_thickness") == Some(false);
+    zone.child("min_thickness").and_then(|width| width.number(0)).filter(|_| !is_sharp).unwrap_or(0.0)
+}
+
+/// The copper of a pad that is at this place on the board.
+pub fn pad_copper(node: Node, place: &Place) -> Vec<Shape> {
+    pad_shapes(node).into_iter().map(|outline| placed(outline, place)).filter(|shape| !shape.is_empty()).collect()
+}
+
+/// What is written at a footprint: "Reference", "Value"... Up to `KiCad` 7 these are texts, and not properties.
+pub fn text_of<'a>(footprint: Node<'a>, name: &str) -> Option<&'a str> {
+    let is_it = |own: &Node| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name));
+    let own = |kind: &str| footprint.children(kind).find(is_it)?.arg(1);
+    own("property").or_else(|| own("fp_text"))
+}
+
+/// The centre line of a track, an arc in short pieces.
+pub fn track(node: Node) -> Option<Vec<Point>> {
+    let (start, end) = (point(node, "start")?, point(node, "end")?);
+    Some(point(node, "mid").map_or_else(|| vec![start, end], |mid| arc(start, mid, end)))
 }
 
 pub fn point(node: Node, name: &str) -> Option<Point> {
@@ -470,8 +511,16 @@ pub fn outline(node: Node) -> Option<Outline> {
     })
 }
 
-/// Shapes of a pad around its centre, before rotation.
+/// Shapes of a pad around its place, before rotation. Its hole is there, and the copper may be beside it.
 pub fn pad_shapes(node: Node) -> Vec<Outline> {
+    let mut shapes = shapes(node);
+    if let Some(offset) = node.child("drill").and_then(|drill| point(drill, "offset")) {
+        shapes.iter_mut().flat_map(|(points, ..)| points).for_each(|p| *p = p.offset(offset));
+    }
+    shapes
+}
+
+fn shapes(node: Node) -> Vec<Outline> {
     let size = |index| node.child("size").and_then(|size| size.number(index)).unwrap_or(0.0);
     let (w, h) = (size(0), size(1));
     let rect = |w: f64, h: f64| {
@@ -487,6 +536,13 @@ pub fn pad_shapes(node: Node) -> Vec<Outline> {
         "circle" => vec![(vec![Point::new(0.0, 0.0)], false, w / 2.0)],
         "oval" => vec![oval()],
         "roundrect" => vec![round_rect(node, w, h)],
+        "trapezoid" => {
+            // by how much its left side is longer than the right one, and the lower one than the upper one
+            let half = |index| node.child("rect_delta").and_then(|delta| delta.number(index)).unwrap_or(0.0) / 2.0;
+            let (x, y, dx, dy) = (w / 2.0, h / 2.0, half(0), half(1));
+            let corners = [(-x + dy, -y - dx), (x - dy, -y + dx), (x + dy, y - dx), (-x - dy, y + dx)];
+            vec![(corners.map(|(x, y)| Point::new(x, y)).to_vec(), true, 0.0)]
+        }
         "custom" => {
             let anchor = node.child("options").and_then(|options| options.text("anchor"));
             let anchor =
@@ -545,7 +601,7 @@ mod tests {
     }
 
     fn covers(shape: &Shape, x: f64, y: f64) -> bool {
-        shape.touches(&Shape::stroke(vec![Point::new(x, y)], 0.0), 1e-9)
+        shape.covers(Point::new(x, y))
     }
 
     #[test]
@@ -558,6 +614,28 @@ mod tests {
             pad(r#"(pad "1" smd roundrect (at 0 0) (size 1 1) (roundrect_rratio 0.1) (chamfer_ratio 0.3) (chamfer top_left))"#);
         assert!(!covers(&cut, -0.4, -0.4) && covers(&cut, -0.34, -0.34), "top left is cut at 45 degrees");
         assert!(covers(&cut, 0.46, 0.46) && !covers(&cut, 0.49, 0.49), "bottom right is rounded");
+        // the corners are those that KiCad 10 plots for these pads
+        let left = pad(r#"(pad "1" smd trapezoid (at 0 0) (size 4 2) (rect_delta 1 0))"#);
+        assert!(covers(&left, -1.99, 1.49) && covers(&left, 1.99, -0.49) && !covers(&left, 1.99, 0.51));
+        let below = pad(r#"(pad "1" smd trapezoid (at 0 0) (size 4 2) (rect_delta 0 1))"#);
+        assert!(covers(&below, 2.49, 0.999) && covers(&below, 1.49, -0.99) && !covers(&below, 1.6, -0.99));
+    }
+
+    /// The copper of an old zone reaches half its pen beyond the lines in the file, and so may meet what these do not.
+    #[test]
+    fn areas_of_old_files_were_drawn_with_a_pen() {
+        let board = |version: u32| {
+            format!(
+                r#"(kicad_pcb (version {version}) (layers (0 F.Cu signal) (31 B.Cu signal)) (net 0 "") (net 1 A) (net 2 "1")
+                (zone (net 2) (net_name "1") (layer F.Cu) (min_thickness 0.25) (filled_polygon (pts (xy 0 0) (xy 9 0) (xy 9 9) (xy 0 9)))))"#
+            )
+        };
+        let right = |version: u32| {
+            let zone = Pcb::parse(&board(version)).unwrap().items.remove(0);
+            assert_eq!(zone.net, "1", "a name, and not a number");
+            zone.bounds().unwrap().max.x
+        };
+        assert_eq!((right(20_171_130), right(20_211_014)), (9.125, 9.0));
     }
 }
 

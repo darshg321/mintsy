@@ -4,7 +4,7 @@
 //! They are written with short relative steps, because a ground plane has thousands of corners.
 use crate::font;
 use crate::geometry::Point;
-use crate::pcb::{Outline, Place, outline, pad_shapes, point};
+use crate::pcb::{Outline, Place, outline, pad_shapes, pen_of_areas, point, text_of, track};
 use crate::sexpr::{self, Node};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -481,6 +481,7 @@ impl Drawing {
         }
         let nets: BTreeMap<&str, &str> = root.children("net").filter_map(|net| Some((net.arg(0)?, net.arg(1)?))).collect();
         let mut painter = Painter {
+            version: root.child("version").and_then(|version| version.number(0)).unwrap_or(0.0) as u32,
             origin,
             sides: [Paint::new(origin), Paint::new(origin)],
             holes: Pen::new(origin, FINE),
@@ -569,21 +570,18 @@ pub fn text_strokes<'a>(title: Option<Node<'a>>, node: Node<'a>, place: &Place, 
 
 fn variable<'a>(title: Option<Node<'a>>, name: &str, part: Option<Node<'a>>) -> Option<String> {
     let title = |name: &str| title.and_then(|title| title.text(name)).map(str::to_owned);
-    let property = |part: Node<'a>| {
-        let mut own = part.children("property").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
-        let mut old = part.children("fp_text").filter(|own| own.arg(0).is_some_and(|own| own.eq_ignore_ascii_case(name)));
-        own.next().or_else(|| old.next())?.arg(1).map(str::to_owned)
-    };
     match name {
         "TITLE" => title("title"),
         "REVISION" => title("rev"),
         "ISSUE_DATE" => title("date"),
         "COMPANY" => title("company"),
-        _ => part.and_then(property),
+        _ => text_of(part?, name).map(str::to_owned),
     }
 }
 
 struct Painter<'a> {
+    /// Format of the file.
+    version: u32,
     origin: [f64; 2],
     /// Front and back.
     sides: [Paint<'a>; 2],
@@ -633,8 +631,7 @@ impl<'a> Painter<'a> {
     fn item(&mut self, node: Node<'a>) {
         match node.name() {
             "segment" | "arc" => {
-                let (Some(start), Some(end)) = (point(node, "start"), point(node, "end")) else { return };
-                let points = point(node, "mid").map_or_else(|| vec![start, end], |mid| crate::geometry::arc(start, mid, end));
+                let Some(points) = track(node) else { return };
                 let width = node.child("width").and_then(|width| width.number(0)).unwrap_or(0.0);
                 self.track(node, width, &points);
             }
@@ -654,8 +651,11 @@ impl<'a> Painter<'a> {
     /// The net a bracket says it is on, or "".
     fn net(&self, node: Node<'a>) -> &'a str {
         // KiCad 10 calls it "net", earlier versions have a number there and repeat the name of a zone in "net_name"
-        let net = node.text("net_name").or(node.text("net")).unwrap_or_default();
-        self.nets.get(net).copied().unwrap_or(net)
+        let by_number = || {
+            let net = node.text("net").unwrap_or_default();
+            self.nets.get(net).copied().unwrap_or(net)
+        };
+        node.text("net_name").unwrap_or_else(by_number)
     }
 
     fn track(&mut self, node: Node<'a>, width: f64, points: &[Point]) {
@@ -666,11 +666,16 @@ impl<'a> Painter<'a> {
     }
 
     fn zone(&mut self, node: Node<'a>) {
-        let net = self.net(node);
+        let (net, pen) = (self.net(node), pen_of_areas(self.version, node));
         for area in node.children("filled_polygon") {
             let on = Self::copper(if area.child("layer").is_some() { area } else { node });
+            let corners = crate::pcb::points(area);
             for side in FRONT_AND_BACK.into_iter().filter(|side| on[*side]) {
-                self.sides[side].net(net).0.line(crate::pcb::points(area), true);
+                let (areas, lines) = self.sides[side].net(net);
+                areas.line(corners.iter().copied(), true);
+                if pen > 0.0 {
+                    line(lines, self.origin, pen, corners.iter().chain(corners.first()).copied());
+                }
             }
         }
     }
@@ -771,9 +776,7 @@ impl<'a> Painter<'a> {
     }
 
     fn pad(&mut self, node: Node<'a>, part_place: &Place, part: &mut PartDrawing, around: &mut Vec<Point>) {
-        let own = Place::of(node);
-        // a pad's angle is stored absolute, its position relative to the footprint
-        let place = Place { at: part_place.apply(own.at), degrees: own.degrees };
+        let place = part_place.of_pad(node);
         let drill = node.child("drill");
         if let Some(drill) = drill {
             // "(drill 0.3)" or "(drill oval 0.6 1.2)"
@@ -789,10 +792,9 @@ impl<'a> Painter<'a> {
         if !(front || back) || node.arg(1) == Some("np_thru_hole") {
             return;
         }
-        let offset = drill.and_then(|drill| point(drill, "offset")).unwrap_or(Point::new(0.0, 0.0));
         let mut pen = Pen::new(self.origin, FINE);
         for (points, filled, radius) in pad_shapes(node) {
-            let points: Vec<Point> = points.into_iter().map(|p| place.apply(p.offset(offset))).collect();
+            let points: Vec<Point> = points.into_iter().map(|p| place.apply(p)).collect();
             around.extend(
                 points.iter().flat_map(|p| [p.offset(Point::new(-radius, -radius)), p.offset(Point::new(radius, radius))]),
             );
