@@ -139,8 +139,9 @@ macro_rules! fast_access {
             if self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 1 != 0) {
                 return false;
             }
-            let Some(bytes) = self.data.get_mut(at..at + $bytes) else { return false };
-            bytes.copy_from_slice(&value.to_le_bytes());
+            // as an array, whose length the compiler knows: it calls a function to copy a slice, even for one byte
+            let Some(bytes) = self.data.get_mut(at..at + $bytes).and_then(<[u8]>::as_mut_array) else { return false };
+            *bytes = value.to_le_bytes();
             true
         }
 
@@ -365,8 +366,8 @@ impl Memory {
         if entry & WRITE == 0 || self.decoded.get(at / 256).is_none_or(|bits| bits >> (at / 4 % 64) & 15 != 0) {
             return false;
         }
-        let Some(bytes) = self.data.get_mut(at..at + 16) else { return false };
-        bytes.copy_from_slice(&value.to_le_bytes());
+        let Some(bytes) = self.data.get_mut(at..at + 16).and_then(<[u8]>::as_mut_array) else { return false };
+        *bytes = value.to_le_bytes();
         true
     }
 
