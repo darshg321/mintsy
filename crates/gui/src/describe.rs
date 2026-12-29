@@ -510,7 +510,8 @@ fn sheets(app: &App, ui: &mut Ui, own: &mut Draft) {
         let is_title = !title.is_empty() && title != "?";
         if url.starts_with("http") {
             let name = if is_title { title.as_str() } else { "Open its link" };
-            if link(ui, name).on_hover_text(&url).clicked() {
+            let about = sheet["gone"].as_str().map_or_else(|| url.clone(), crate::glance::sentence);
+            if link(ui, name).on_hover_text(about).clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(&url));
             }
         } else {

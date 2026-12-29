@@ -205,6 +205,13 @@ fn datasheets(entry: &Entry, note: &mut dyn FnMut(Checked)) {
         if !sheet.sha256.is_empty() && (sheet.sha256.len() != 64 || !sheet.sha256.bytes().all(|b| b.is_ascii_hexdigit())) {
             note(fail(at!["datasheet", index, "sha256"], "is not 64 hexadecimal digits"));
         }
+        let is_day = |day: &str| {
+            let words: Vec<&str> = day.split('-').collect();
+            words.iter().map(|word| word.len()).eq([4, 2, 2]) && words.concat().bytes().all(|byte| byte.is_ascii_digit())
+        };
+        if !sheet.gone.is_empty() && !is_day(&sheet.gone) {
+            note(fail(at!["datasheet", index, "gone"], "is not a day like 2026-12-28"));
+        }
         let is_name = |file: &str| file.ends_with(".pdf") && !file.starts_with('.') && !file.contains(['/', '\\']);
         if !sheet.file.is_empty() && !is_name(&sheet.file) {
             note(fail(at!["datasheet", index, "file"], "is not the name of a PDF file in library/datasheets/"));

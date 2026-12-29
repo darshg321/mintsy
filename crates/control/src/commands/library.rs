@@ -73,7 +73,11 @@ pub fn brief(library: &Library, entry: &Entry) -> Value {
     let sheet = |sheet: &library::Datasheet| {
         let path = sheet.path_in(&roots);
         let file = if host::fs::is_file(&path) { json!(path) } else { json!("not here: `parts fetch` gets it") };
-        json!({ "title": sheet.title, "revision": sheet.revision, "url": sheet.url, "file": file })
+        let mut shown = json!({ "title": sheet.title, "revision": sheet.revision, "url": sheet.link(), "file": file });
+        if let Some(remark) = sheet.remark() {
+            shown["gone"] = json!(remark);
+        }
+        shown
     };
     let sheets: Vec<Value> = entry.datasheet.iter().map(sheet).collect();
     json!({
