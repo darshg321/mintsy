@@ -324,6 +324,7 @@ impl Fabric {
             fabric.update_power(index);
         }
         fabric.settle();
+        fabric.core.look_at_needs();
         fabric.core.lacking = vec![None; fabric.core.nets.len()];
         fabric.core.find_causes();
         Ok(fabric)
@@ -592,6 +593,10 @@ impl Fabric {
     /// How a person would point at a pin: "U2 pin 13 (SCLK)".
     pub fn pin_label(&self, pin: PinId) -> String {
         self.core.label(pin)
+    }
+    /// How a finding about this pin names its place: the net, or the pin if it is open.
+    pub fn place_of(&self, pin: PinId) -> String {
+        self.core.place_of(pin)
     }
     /// Sum of the capacitors directly between this pin's net and ground, in farads. 0 if there are none, e.g. at an
     /// STM32 `VCAP` pin whose capacitor is missing.

@@ -24,7 +24,6 @@ impl Fabric {
         let on_purpose: Vec<u32> = lacking.filter(|net| self.is_switched_off(*net, SWITCHES)).collect();
         self.core.look_at_supplies(&on_purpose);
         self.look_for_heat();
-        self.core.look_at_needs();
     }
     /// A chip that works keeps this supply switched off. That is its business: boards give their sensors no power until the program wants
     /// them. A supply that is off because of how something is wired is another matter.

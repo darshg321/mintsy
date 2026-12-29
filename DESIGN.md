@@ -371,7 +371,7 @@ when = [{ id = ["AMS1117-{volts}*"] }]     # value, symbol name or any field; {v
 - **Capacitors that a part needs** stand under `[[capacitor]]`, one for each: `at` the pin (`coil` is the output of a converter behind the coil at `SW`), `to` the pin at the other end if that is not the
   ground, `uf` the smallest that will do (0: the data sheet says that none is needed), `left_uf` what has to be left under voltage, `uf_max`, `ohms` the range of the series resistance, `mm` how near, or `close` with
   the page that asks for it to be close, `smaller = true` if smaller ones may do, and `without`: `"oscillates"` or `"fails"` by the words of the data sheet, nothing if it only recommends it. `board::needs` compares
-  them with the netlist: one that is missing is an error in `check` and on the running board, too little a warning. The review counts what the voltage leaves and the way along the copper, and says nothing good about a
+  them with the netlist: one that is required and missing is an error in `check` and on the running board, less than half of it a warning, one that is only advised a note. The review counts what the voltage leaves and the way along the copper, and says nothing good about a
   supply whose regulator lacks one or is not known. A part that stands in for an unknown one lends it nothing of this. The voltage of the simulated supply stays quiet: how strongly a real one would swing nobody can say.
 
 - **Where something stands**: `page` counts from the first page of the PDF file, `source` is the table or section, `quote` the few words and

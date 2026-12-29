@@ -433,5 +433,8 @@ mod tests {
         assert_eq!(ask("check", &missing)["good"], false);
         let review = ask("review", &missing);
         assert!(review["decision"].as_str().unwrap().starts_with("Do not order it like this"), "{review:#}");
+        assert_eq!((count(&review, "to ground (it needs"), count(&review, "\"serious\"")), (0, 1), "said once: {review:#}");
+        // when it is fitted again nothing is left of it
+        assert_eq!(count(&ask("check", &[]), "data sheet"), 0);
     }
 }

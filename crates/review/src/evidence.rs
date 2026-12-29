@@ -18,7 +18,11 @@ pub fn apply(numbers: &Numbers, open: &[Open], remarks: &mut Vec<Remark>) {
 /// too stays with the rule, which knows more about it.
 pub fn faults(board: &Board, remarks: &mut Vec<Remark>) {
     // the rule, and the words of the simulation about the same
-    const SAME: [(&str, &str); 2] = [("needed-capacitors", " data sheet "), ("capacitor-rating", " is rated for ")];
+    const SAME: [(&str, &str); 3] = [
+        ("needed-capacitors", " data sheet "),
+        ("needed-capacitors", " has no capacitor to ground"),
+        ("capacitor-rating", " is rated for "),
+    ];
     let part_of = |name: &String| name.split('.').next().unwrap_or(name).to_owned();
     for fault in board.run.iter().flat_map(|run| &run.faults) {
         let is_same = |old: &Remark| {

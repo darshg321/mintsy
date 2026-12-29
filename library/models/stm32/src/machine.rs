@@ -434,14 +434,15 @@ impl<A: Arch> Stm32<A> {
             let Some(pin) = self.pin(name) else { continue };
             self.soc.fabric.drive(pin, 1.2, 1.0);
             let farads = self.soc.fabric.capacitance_to_ground(pin);
-            let mcu = self.soc.mcu_name.clone();
+            // the engine says it of every part that lacks one; here the sentence says what follows from it
+            let (mcu, place) = (self.soc.mcu_name.clone(), self.soc.fabric.place_of(pin));
             if farads < 0.1e-6 {
                 stable = false;
-                self.soc.fabric.report(Severity::Error, Kind::Power, &[&mcu, name], || {
+                self.soc.fabric.report(Severity::Error, Kind::Power, &[&mcu, &place], || {
                     format!("{name} of {mcu} has no capacitor to ground (it needs 2.2 uF), so the chip does not start")
                 });
             } else if farads < 0.9e-6 {
-                self.soc.fabric.report(Severity::Warning, Kind::Power, &[&mcu, name], || {
+                self.soc.fabric.report(Severity::Warning, Kind::Power, &[&mcu, &place], || {
                     format!("{name} of {mcu} has only {:.2} uF to ground instead of 2.2 uF: it may crash at random", farads * 1e6)
                 });
             }

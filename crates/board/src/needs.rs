@@ -2,8 +2,9 @@
 //! of a charge pump, at the core supply of a processor. What a part asks for stands in its entry (`[[capacitor]]`), what is there in
 //! the netlist. How far away it is only the layout knows: that is for the review.
 use crate::finding::{Kind, Story};
+use crate::solver::NONE;
 use crate::state::Core;
-use crate::{BoardSpec, PartSpec, Severity};
+use crate::{BoardSpec, PartSpec, PinId, Severity};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,6 +21,8 @@ const WIRE: f64 = 0.1;
 const ROUNDED: f64 = 0.8;
 /// Less than this part of what is asked for is as good as nothing.
 const NOTHING: f64 = 0.1;
+/// Below this part of what is asked for nobody can say that it is nearly enough.
+const SHORT: f64 = 0.5;
 /// So much of its value a ceramic capacitor may have lost at the voltage it is used at: with less than half too much, nobody can tell.
 const LEFT: f64 = 0.5;
 
@@ -295,27 +298,34 @@ pub fn is_about(finding: &crate::Finding) -> bool {
 }
 
 impl Core {
-    /// Parts without the capacitors that their data sheets ask for. The wiring stays as it is while the board runs, so once is enough.
+    /// The net at a pin, or the pin itself if it is open: whoever tells the same trouble there names the same place.
+    pub(crate) fn place_of(&self, pin: PinId) -> String {
+        let net = self.net(pin);
+        if net == NONE { self.label(pin) } else { self.net_name(net).to_owned() }
+    }
+
+    /// Parts without the capacitors that their data sheets ask for. That is how the board is built, so it is said before it is switched on,
+    /// and stays while it runs.
     pub(crate) fn look_at_needs(&mut self) {
         for asked in std::mem::take(&mut self.asked) {
             let (severity, says) = match (asked.has(), asked.need.without) {
                 (Has::Less, _) if asked.need.smaller => continue,
-                (Has::Nothing, Without::Worse) => (Severity::Warning, "has no capacitor"),
+                (Has::Nothing, Without::Worse) => (Severity::Info, "has no capacitor"),
                 (Has::Nothing, _) => (Severity::Error, "has no capacitor"),
-                (Has::Less, Without::Oscillates | Without::Fails) => (Severity::Warning, "has less capacitance"),
+                // what is only a little short is for the review: it knows what is left of each and how far away it is
+                (Has::Less, Without::Oscillates | Without::Fails) if asked.microfarads() < asked.need.uf * SHORT => {
+                    (Severity::Warning, "has less capacitance")
+                }
                 (Has::TooMuch, _) => (Severity::Warning, "has more capacitance"),
                 (Has::Less | Has::Enough | Has::Unclear, _) => continue,
             };
-            // a processor that does not start without it says so itself
-            let is_told = |own: &crate::Finding| {
-                own.kind == Kind::Power && own.parts == [asked.part.as_str()] && own.message.contains(&asked.need.at)
-            };
-            if self.findings.iter().any(is_told) {
+            let own = self.part_info.iter().find(|part| part.reference == asked.part);
+            let pads = own.into_iter().flat_map(|part| &part.pins);
+            let Some(pin) = pads.copied().find(|pin| asked.pads.contains(&self.pin_info[pin.0 as usize].number)) else {
                 continue;
-            }
-            let pin = format!("{} pin {}", asked.part, asked.pads.join(", "));
-            let place = if asked.net.is_empty() { &pin } else { &asked.net };
-            self.report(severity, Kind::Power, &[&asked.part, place], || {
+            };
+            let place = self.place_of(pin);
+            self.report(severity, Kind::Power, &[&asked.part, &place], || {
                 let than = match says {
                     "has no capacitor" => format!("though {SHEET}sks for one"),
                     "has less capacitance" => format!("than {SHEET}sks for"),
