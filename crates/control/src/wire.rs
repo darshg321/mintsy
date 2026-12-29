@@ -359,6 +359,23 @@ mod tests {
         std::fs::remove_dir_all(folder().unwrap()).unwrap();
     }
 
+    /// Boards go on for hours, and the app may have been installed anew meanwhile.
+    #[test]
+    fn a_program_that_cannot_be_followed_says_so() {
+        let listener = UnixListener::bind(folder().unwrap().join("old.sock")).unwrap();
+        let answers = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut line = String::new();
+            BufReader::new(stream.try_clone().unwrap()).read_line(&mut line).unwrap();
+            writeln!(stream, "{}", json!({ "error": "no command follow" })).unwrap();
+            line
+        });
+        let error = follow("old").err().unwrap();
+        assert!(error.contains("is of another version"), "{error}");
+        assert!(answers.join().unwrap().contains("follow"));
+        std::fs::remove_dir_all(folder().unwrap()).unwrap();
+    }
+
     #[test]
     fn nobody_waits_for_a_program_that_hangs() {
         // the kernel takes connections for it, but it never looks at them
