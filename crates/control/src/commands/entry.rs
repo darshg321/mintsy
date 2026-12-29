@@ -24,7 +24,7 @@ pub fn new(args: &Args) -> Result {
     let into = host::fs::canonicalize(&into).map_err(|error| format!("{}: {error}", into.display()))?;
     loader::refresh(Some(&into));
     let part = match (part, args.text("board")) {
-        (Some(part), Some(board)) => Some(from_board(part, Path::new(board))?),
+        (Some(part), Some(board)) => Some(from_board(part, &super::look::board_path(board))?),
         (Some(part), None) => return Err(format!("which board is {part} on? `parts new {part} BOARD`")),
         (None, _) => None,
     };
@@ -129,7 +129,7 @@ pub fn list_models(args: &Args) -> Result {
     if let Some(part) = args.text("part") {
         let board =
             args.text("board").ok_or_else(|| format!("which board is {part} on? `parts models --part {part} --board BOARD`"))?;
-        return models_for(&from_board(part, Path::new(board))?);
+        return models_for(&from_board(part, &super::look::board_path(board))?);
     }
     let like = args.text("like").unwrap_or_default().to_ascii_lowercase();
     let fits = |name: &str| name.to_ascii_lowercase().contains(&like);

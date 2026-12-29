@@ -106,15 +106,15 @@ fn a_project_is_complete_wherever_it_goes() {
     let entry_of = |computer: &Computer| computer.asks(&elsewhere, &["part", "U1"]).map(|part| part["library"]["entry"].clone());
     assert!(entry_of(&here).is_err() || entry_of(&here).unwrap().is_null());
 
-    // the part, from its symbol to an entry that works; the number of a shop is not its name
-    let models = here.must(&kicad, &["parts", "models", "--part", "U1", "--board", "lamp.net"]);
+    // The part, from its symbol to an entry that works. A project goes by its name wherever a board is asked for. The number of a shop is not its name
+    let models = here.must(&elsewhere, &["parts", "models", "--part", "U1", "--board", "lamp"]);
     assert_eq!(
         (&models["models"][0]["model"], &models["models"][0]["fits"]),
         (&json!("Ldo"), &json!(true)),
         "{}",
         models["models"][0]
     );
-    let made = here.must(&kicad, &["parts", "new", "U1", "lamp.net", "--model", "Ldo"]);
+    let made = here.must(&elsewhere, &["parts", "new", "U1", "lamp", "--model", "Ldo"]);
     assert_eq!(made["entry"], "xq9114amx330");
     let open = here.must(&elsewhere, &["parts", "edit", "xq9114amx330"]);
     assert!(open["good"] == false && !open["wrong"].as_array().unwrap().is_empty(), "{open}");
