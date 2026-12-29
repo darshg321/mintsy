@@ -1,6 +1,6 @@
 //! Everything `BoardSim` can do, as one table of commands with typed arguments and JSON results.
 //!
-//! The command line, the MCP server and the page only translate to and from `Desk::call`. A feature is a line in
+//! The command line, the MCP server and the app only translate to and from `Desk::call`. A feature is a line in
 //! `commands::all`, and with that it exists everywhere.
 //!
 //! `World` is a board that is switched on. `Session` gives it a thread of its own and lets time pass, and `Desk` keeps the
@@ -39,7 +39,7 @@ mod world;
 
 pub use args::{Arg, Args, Kind};
 pub use commands::{Answer, Command, Does, Wait};
-pub use desk::{Asked, Desk, Keep, Page};
+pub use desk::{Asked, Desk, Keep};
 pub use line::HOLD;
 #[cfg(target_os = "linux")]
 pub use line::hold;

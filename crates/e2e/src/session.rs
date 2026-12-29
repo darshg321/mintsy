@@ -24,7 +24,7 @@ impl Session {
     pub fn load(board: &Path, faults: &[&str]) -> Self {
         control::keep_apart();
         linked::register();
-        let session = Self(Desk::new(Keep::Here, None));
+        let session = Self(Desk::new(Keep::Here));
         let name = format!("e2e-{:?}-{}", std::thread::current().id(), std::process::id());
         session.ask("load", &json!({ "board": board, "faults": faults, "paused": true, "name": name, "temporary": true }));
         session
@@ -33,7 +33,7 @@ impl Session {
     pub fn open(board: &Path, project: &Path) -> Self {
         control::keep_apart();
         linked::register();
-        let session = Self(Desk::new(Keep::Here, None));
+        let session = Self(Desk::new(Keep::Here));
         session.ask("load", &json!({ "board": board, "project": project, "paused": true }));
         session
     }
@@ -107,5 +107,5 @@ impl Session {
 pub fn exec(board: &Path, blank: bool, program: &[String]) -> Value {
     let given = json!({ "board": board, "blank": blank, "program": program });
     linked::register();
-    Desk::new(Keep::Here, None).call("exec", given.as_object().unwrap().clone()).unwrap()
+    Desk::new(Keep::Here).call("exec", given.as_object().unwrap().clone()).unwrap()
 }

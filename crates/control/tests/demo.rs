@@ -9,7 +9,7 @@ fn a_missing_capacitor_and_a_chip_that_cannot_start() {
     control::keep_apart();
     linked::register();
     let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/demo");
-    let desk = Desk::new(Keep::Here, None);
+    let desk = Desk::new(Keep::Here);
     let ask = |name: &str, faults: &[String]| {
         let args = json!({ "board": folder, "faults": faults });
         desk.call(name, args.as_object().unwrap().clone()).unwrap()

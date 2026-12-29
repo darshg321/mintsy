@@ -34,7 +34,7 @@ fn run(project: &Project, commands: Option<&Path>) -> Result<(), String> {
     let kept = std::env::var_os(host::APART).and_then(|_| circuit::kept_in());
     let _ = kept.as_ref().map(std::fs::remove_dir_all);
 
-    let desk = Desk::new(Keep::Here, None);
+    let desk = Desk::new(Keep::Here);
     let call = |command: &str, given: Value| {
         let given = given.as_object().cloned().unwrap_or_default();
         desk.call(command, given).map_err(|error| format!("{}: {command}: {error}", project.name()))

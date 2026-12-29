@@ -6,7 +6,7 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 
 ## Where things stand
 
-- **0.2.2** is on main: 0.2.1 (all 14 faults of the second outside test gone) and the review of the whole code base of Dec 29 by eight agents. Packages in
+- **0.2.3** is on main: the web page of the installed program is gone at his wish (the app and the online version stay). Before it 0.2.2: 0.2.1 (all 14 faults of the second outside test gone) and the review of the whole code base of Dec 29 by eight agents. Packages in
   `.tools/linux/out`; what is new: `tools/linux/changelog`.
 - **How the review was checked:** 17 boards do exactly the same as before (`.spike/review3/baseline.txt`, `measure.sh`, `compare.sh`); only one finding of `ramps`
   names its pin now. Everything about it: `.spike/review3` (brief, handoffs, lists of copies).
@@ -16,8 +16,6 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 - **Licence of boardsim.** None yet; the package says "all rights reserved".
 - **His own three boards on the site and in the online version?** Off now (`own_boards` in `site/site.toml`, `crates/online/examples.toml`).
 - **The LumenPnP on the site?** Its licence reserves logo and names. Off now.
-- **`usb connect` from another computer or a phone** is refused since 0.2.2: the buttons of a simulated keyboard would type on his computer. Back with one line in
-  `crates/app/src/callers.rs`.
 - **Publish at all, and where?** Before that: the licences of the example programs (`long-clock` contains newlib; the iCEBreaker's `blink_count_shift` states none, so do not pass it on; RAMPS is GPL).
 
 ## Step 3: things only he can try

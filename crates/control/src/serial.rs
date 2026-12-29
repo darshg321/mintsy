@@ -5,7 +5,6 @@ use board::{Line, SerialPort};
 use host::time::{Duration, Instant};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::mpsc::Sender;
 use usb::Computer;
 
 /// Bytes kept of each port.
@@ -70,7 +69,6 @@ struct Port {
     text: Vec<u8>,
     /// There is more in it than in `shown`.
     is_old: bool,
-    program: Option<(u64, Sender<Vec<u8>>)>,
     /// How far `serial read` has read.
     read: u64,
     /// So many commands have it open for as long as they take.
@@ -80,7 +78,7 @@ struct Port {
 impl Port {
     fn new(source: Source, name: String, path: Option<String>, own: bool) -> Self {
         let shown = Terminal { name, path, own, ..Terminal::default() };
-        Self { shown, source, text: Vec::new(), is_old: false, program: None, read: 0, borrowed: 0 }
+        Self { shown, source, text: Vec::new(), is_old: false, read: 0, borrowed: 0 }
     }
     fn tail(&self) -> &[u8] {
         &self.text[self.text.len().saturating_sub(KEPT)..]
@@ -91,7 +89,7 @@ impl Port {
     }
     /// At this speed somebody wants the port open.
     fn wanted(&self) -> Option<u32> {
-        self.shown.baud.or((self.program.is_some() || self.borrowed > 0).then_some(USUAL_BAUD))
+        self.shown.baud.or((self.borrowed > 0).then_some(USUAL_BAUD))
     }
 
     fn take(&mut self, computer: &mut Computer, program: &Path) -> Vec<u8> {
@@ -202,12 +200,6 @@ impl Terminals {
             if data.is_empty() {
                 continue;
             }
-            if let Some((_, program)) = &own.program {
-                if program.send(data).is_err() {
-                    own.program = None;
-                }
-                continue; // others would only see the protocol of the program
-            }
             own.shown.received += data.len() as u64;
             own.text.extend(data);
             if own.text.len() > 2 * KEPT {
@@ -222,7 +214,7 @@ impl Terminals {
             if std::mem::take(&mut port.is_old) {
                 port.shown.tail = port.tail().into();
             }
-            Terminal { taken: port.shown.taken || port.program.is_some(), ..port.shown.clone() }
+            port.shown.clone()
         };
         self.ports.iter_mut().map(look).collect()
     }
@@ -319,21 +311,6 @@ impl Terminals {
     /// The same without taking it.
     pub fn unread(&self, port: usize) -> &[u8] {
         self.ports.get(port).map_or(&[], Port::unread)
-    }
-
-    /// The newest program wins: a browser that lost its network would otherwise block the port.
-    pub fn attach(&mut self, client: u64, port: usize, output: Sender<Vec<u8>>) {
-        if let Some(port) = self.ports.get_mut(port) {
-            port.program = Some((client, output));
-        }
-    }
-    pub fn detach(&mut self, client: u64) {
-        for port in &mut self.ports {
-            port.program.take_if(|(current, _)| *current == client);
-        }
-    }
-    pub fn port_of(&self, client: u64) -> Option<usize> {
-        self.ports.iter().position(|port| port.program.as_ref().is_some_and(|(current, _)| *current == client))
     }
 
     /// The board was switched on again from the start. Whoever had a port open still has.

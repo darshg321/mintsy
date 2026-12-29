@@ -7,7 +7,7 @@ fn main() -> Result<(), String> {
     linked::register();
     let mut seen: BTreeMap<String, String> = BTreeMap::new();
     for board in std::env::args().skip(1) {
-        let desk = Desk::new(Keep::Here, None);
+        let desk = Desk::new(Keep::Here);
         let given = |value: Value| if let Value::Object(map) = value { map } else { Map::new() };
         desk.call("load", given(json!({ "board": board, "temporary": true })))?;
         desk.call("run", given(json!({ "seconds": 0.5 })))?;

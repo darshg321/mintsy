@@ -1,17 +1,10 @@
-//! The three ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
-use crate::files::Shelf;
-use crate::page::{FILES, Site, serve};
+//! The two ways to the table of commands, on a small board that is written down as a netlist (`tests/demo`).
 use crate::{cli, mcp};
 use control::{Desk, Keep};
-use serde_json::{Map, Value, json};
+use serde_json::{Value, json};
 use std::collections::BTreeSet;
-use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-const PATIENCE: Duration = Duration::from_secs(60);
+use std::sync::Arc;
 
 /// A copy of the demo board that a test may add files to. Goes away with the test.
 struct Demo(PathBuf);
@@ -70,7 +63,7 @@ impl Agent {
     fn new() -> Self {
         control::keep_apart();
         linked::register();
-        Self { desk: Desk::new(Keep::Here, None), id: 0 }
+        Self { desk: Desk::new(Keep::Here), id: 0 }
     }
     fn ask(&mut self, method: &str, params: &Value) -> Value {
         self.id += 1;
@@ -269,224 +262,18 @@ fn a_board_that_is_off_is_not_replaced_by_another() {
     other.must("stop", &json!({}));
 }
 
-// ---- the page --------------------------------------------------------------------------------------------------
-struct Bench {
-    page: SocketAddr,
-    desk: Arc<Desk>,
-    _demo: Demo,
-}
-
-impl Bench {
-    fn new(name: &str) -> Self {
-        control::keep_apart();
-        linked::register();
-        let demo = Demo::new(name);
-        let file = "[board]\nname = \"demo\"\nschematic = \"demo.net\"\n[program.U1]\nfile = \"blink.bin\"\n\
-                    [plugs.PC1]\nmodel = \"UsbHost\"\n\
-                    wires = { VBUS = \"J1.A4\", GND = \"J1.A1\", DP = \"J1.A6\", DM = \"J1.A7\", CC = \"J1.A5\" }\n";
-        std::fs::write(demo.0.join("board.toml"), file).unwrap();
-        let desk = Desk::new(Keep::Here, None);
-        let name = format!("test-{}-{name}", std::process::id());
-        let given = json!({ "board": demo.file("board.toml"), "name": name, "temporary": true });
-        desk.call("load", given.as_object().unwrap().clone()).unwrap();
-        let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
-        let page = listener.local_addr().unwrap();
-        let site = Arc::new(Site { desk: desk.clone(), drawing: Mutex::default(), shelf: Shelf::new(demo.0.join("state")) });
-        std::thread::spawn(move || serve(&listener, &site));
-        Self { page, desk, _demo: demo }
-    }
-    /// Status and body.
-    fn ask(&self, head: &str, more: &str, body: &str) -> (u16, Vec<u8>) {
-        let mut stream = TcpStream::connect(self.page).unwrap();
-        stream.set_read_timeout(Some(PATIENCE)).unwrap();
-        write!(stream, "{head} HTTP/1.1\r\n{more}Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).unwrap();
-        let mut answer = Vec::new();
-        stream.read_to_end(&mut answer).unwrap();
-        let split = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-        (String::from_utf8_lossy(&answer[9..12]).parse().unwrap(), answer[split + 4..].to_vec())
-    }
-    fn get(&self, path: &str) -> (u16, Vec<u8>) {
-        self.ask(&format!("GET {path}"), &format!("Host: {}\r\n", self.page), "")
-    }
-    fn json(&self, path: &str) -> Value {
-        serde_json::from_slice(&self.get(path).1).unwrap()
-    }
-    fn call(&self, command: &str, given: &Value) -> Result<Value, String> {
-        let (status, body) = self.ask(&format!("POST /api/{command}"), &format!("Host: {}\r\n", self.page), &given.to_string());
-        if status == 200 { Ok(serde_json::from_slice(&body).unwrap()) } else { Err(String::from_utf8(body).unwrap()) }
-    }
-}
-impl Drop for Bench {
-    fn drop(&mut self) {
-        let _ = self.desk.call("stop", Map::new());
-    }
-}
-
-/// A feature that is missing in one of the three would be a mistake.
+/// A feature that is missing in one of the two would be a mistake.
 #[test]
-fn command_line_agents_and_page_offer_the_same() {
-    let table: BTreeSet<String> = control::commands::all().iter().map(control::Command::word).collect();
-    let names = |list: &Value, key: &str| -> BTreeSet<String> {
-        list.as_array().unwrap().iter().map(|entry| entry[key].as_str().unwrap().to_owned()).collect()
-    };
+fn command_line_and_agents_offer_the_same() {
     let tools = Agent::new().ask("tools/list", &json!({}));
-    assert_eq!(names(&tools["tools"], "name"), table);
-    let bench = Bench::new("same");
-    let page = bench.json("/commands.json");
-    assert_eq!(names(&page, "word"), table);
-    let help = cli::overview();
-    for (command, tool) in control::commands::all().iter().zip(tools["tools"].as_array().unwrap()) {
+    let (tools, help) = (tools["tools"].as_array().unwrap(), cli::overview());
+    assert_eq!(tools.len(), control::commands::all().len());
+    for (command, tool) in control::commands::all().iter().zip(tools) {
+        assert_eq!(tool["name"], command.word());
         assert!(help.contains(&format!("  {} ", command.name)), "{}", command.name);
         // and each of them takes the same arguments
         let own: BTreeSet<&str> = command.args.iter().map(|arg| arg.name).collect();
         let tool: BTreeSet<&str> = tool["inputSchema"]["properties"].as_object().unwrap().keys().map(String::as_str).collect();
-        let page = page.as_array().unwrap().iter().find(|entry| entry["name"] == command.name).unwrap();
-        let page: BTreeSet<&str> = page["args"].as_array().unwrap().iter().map(|arg| arg["name"].as_str().unwrap()).collect();
-        assert_eq!((&own, &own), (&tool, &page), "{}", command.name);
-    }
-}
-
-#[test]
-fn the_page_has_its_data_and_carries_commands() {
-    let bench = Bench::new("data");
-    let (status, page) = bench.get("/");
-    assert_eq!(status, 200);
-    let page = String::from_utf8(page).unwrap();
-    assert!(!page.contains("http://") && !page.contains("https://"), "the page works offline");
-    let board = bench.json("/board.json");
-    assert_eq!(board["spec"]["name"], "demo");
-    assert_eq!(board["supplies"], json!(["+3V3", "VBUS"]));
-    assert!(board["settings"]["SW1"][0]["key"] == "closed" && board["settings"]["U2"].is_null());
-    assert_eq!(bench.get("/nothing").0, 404);
-    assert_eq!(bench.get("/../Cargo.toml").0, 404);
-
-    assert_eq!(bench.call("pause", &json!({})).unwrap()["running"], false);
-    assert!(bench.call("measure", &json!({ "at": "VBUS" })).unwrap()["volts"].as_f64().unwrap() > 4.5);
-    assert!(bench.call("dance", &json!({})).unwrap_err().contains("no command dance"));
-
-    // without a board file there is no drawing, and the page makes one of the schematic
-    assert_eq!(bench.get("/drawing.json").0, 404);
-    let start = bench.json("/start.json");
-    assert!(start["boards"].is_array() && start["running"].as_array().unwrap().iter().any(|session| session["here"] == true));
-    let folder = format!("{}/", env!("CARGO_MANIFEST_DIR"));
-    let found = bench.json(&format!("/files.json?in={folder}"));
-    assert!(found.as_array().unwrap().contains(&json!(format!("{folder}web/"))));
-
-    // what somebody else's page must not do: press buttons here, or pass for this one under a name of its own
-    let foreign = format!("Host: {}\r\nOrigin: https://example.com\r\n", bench.page);
-    assert_eq!(bench.ask("POST /api/pause", &foreign, "{}").0, 403);
-    assert_eq!(bench.ask("POST /drop?name=1&path=a.kicad_pcb", &foreign, "x").0, 403);
-    assert_eq!(bench.ask("GET /board.json", "Host: evil.example.com\r\n", "").0, 403);
-}
-
-/// The page answers in the whole Tailscale network without a password: from there a board can be used, this computer cannot.
-#[test]
-fn another_computer_can_use_the_board_but_not_this_computer() {
-    let bench = Bench::new("elsewhere");
-    // what a proxy on this computer adds for a caller from elsewhere
-    let phone = format!("Host: {}\r\nX-Forwarded-For: 100.101.102.103\r\n", bench.page);
-    let ask = |command: &str, given: &Value| {
-        let (status, body) = bench.ask(&format!("POST /api/{command}"), &phone, &given.to_string());
-        (status, String::from_utf8(body).unwrap())
-    };
-    let written = |name: &str| std::env::temp_dir().join(format!("boardsim-elsewhere-{}-{name}", std::process::id()));
-    let (made, saved) = (written("exec"), written("vcd"));
-    for name in ["exec", "EXEC", "ex%65c", "program", "exec_read"] {
-        let given = json!({ "board": "x", "program": ["touch", made], "processor": "U1", "file": "/etc/hostname", "into": "U1" });
-        let (status, says) = ask(name, &given);
-        assert!(
-            status == 400 && (says.contains("only on the computer") || says.contains("no command")),
-            "{name}: {status} {says}"
-        );
-    }
-    let (status, says) = ask("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001, "file": saved }));
-    assert!(status == 400 && says.contains("writes to the disk"), "{says}");
-    // a card writes its contents where it is told, starts with what it is told, and a keyboard types into the computer that it is plugged into
-    let card = |image: &str| json!({ "part": "CARD1", "model": "MicroSd", "at": "J1", "params": { "image": image } });
-    for (name, given, why) in [
-        ("set", json!({ "part": "U1", "key": "save", "value": saved }), "writes to the disk"),
-        ("plug", card("/etc/hostname"), "names a file"),
-        ("plug", card(".."), "names a file"),
-        ("usb connect", json!({}), "only on the computer"),
-    ] {
-        let (status, says) = ask(name.replace(' ', "_").as_str(), &given);
-        assert!(status == 400 && says.contains(why), "{name}: {status} {says}");
-    }
-    assert!(!made.exists() && !saved.exists());
-    assert_eq!(bench.ask("POST /drop?name=1&path=board.toml", &phone, "x").0, 403);
-    // everything that a hand and a meter do goes on working, and the page does not offer the rest
-    assert_eq!(ask("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001 })).0, 200);
-    assert_eq!(ask("hold", &json!({ "part": "SW1", "react": 0 })).0, 200);
-    let (_, offered) = bench.ask("GET /commands.json", &phone, "");
-    let offered: Value = serde_json::from_slice(&offered).unwrap();
-    let is_offered = |name: &str| offered.as_array().unwrap().iter().any(|command| command["name"] == name);
-    assert!(is_offered("press") && !is_offered("exec") && !is_offered("program"));
-    assert!(offered.as_array().unwrap().iter().flat_map(|c| c["args"].as_array().unwrap()).all(|arg| arg["name"] != "file"));
-    // here nothing is refused
-    bench.call("capture", &json!({ "nets": ["/LED"], "seconds": 0.0001, "file": saved })).unwrap();
-    assert!(saved.exists());
-    let _ = std::fs::remove_file(saved);
-}
-
-/// Every file of the page is part of the program, and together they stay small.
-#[test]
-fn the_page_is_whole_and_small() {
-    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
-    for entry in std::fs::read_dir(web).unwrap().map(Result::unwrap).filter(|entry| entry.path().is_file()) {
-        let name = entry.file_name().into_string().unwrap();
-        let served = if name == "index.html" { "/".to_owned() } else { format!("/{name}") };
-        assert!(FILES.iter().any(|(path, ..)| *path == served), "{name} is not served");
-    }
-    let size: usize = FILES.iter().map(|(.., text)| text.len()).sum();
-    assert!(size < 160_000, "{size} bytes");
-    let strange = |text: &str| text.replace("http://www.w3.org/2000/svg", "").contains("//cdn") || text.contains("@import");
-    assert!(FILES.iter().all(|(.., text)| !strange(text)), "it needs nothing from elsewhere");
-}
-
-#[test]
-fn events_send_everything_once_and_then_changes() {
-    let bench = Bench::new("events");
-    let mut stream = TcpStream::connect(bench.page).unwrap();
-    stream.set_read_timeout(Some(PATIENCE)).unwrap();
-    write!(stream, "GET /events HTTP/1.1\r\nHost: localhost\r\n\r\n").unwrap();
-    let lines = BufReader::new(stream).lines().map(Result::unwrap);
-    let mut lines = lines.filter_map(|line| line.strip_prefix("data: ").map(str::to_owned));
-    let mut next = || -> Value { serde_json::from_str(&lines.next().unwrap()).unwrap() };
-    let first = next();
-    let nets = bench.json("/board.json")["spec"]["nets"].as_array().unwrap().len();
-    assert_eq!(first["volts"].as_array().unwrap().len(), nets);
-    assert!(first["parts"]["U2"].is_object() && first["findings"].is_array());
-    let second = next();
-    assert!(second["ns"].as_u64() > first["ns"].as_u64());
-    assert!(second["parts"]["R3"].is_null() && second["findings"].is_null(), "unchanged");
-    // built again: everything once more
-    assert!(second["board"].is_null() && second["volts"].as_array().is_none_or(|volts| volts.len() < nets / 2), "{second}");
-    let given = json!({ "fault": "remove R1" });
-    bench.call("fault", &given).unwrap();
-    let again = std::iter::repeat_with(next).find(|update| update["board"].is_string()).unwrap();
-    assert!(again["parts"]["U2"].is_object() && again["parts"]["R1"].is_null());
-}
-
-/// The scripts of the page, with node and a stand-in for the browser's document. Skipped where there is no node.
-#[test]
-fn the_page_runs() {
-    let folders = std::env::var_os("PATH").map_or_default(|path| std::env::split_paths(&path).collect::<Vec<_>>());
-    let home = std::env::home_dir().unwrap_or_default().join(".local/node/bin");
-    let Some(node) = folders.into_iter().chain([home]).map(|folder| folder.join("node")).find(|node| node.is_file()) else {
-        return testbench::missing("node, which runs the scripts of the page");
-    };
-    let web = Path::new(env!("CARGO_MANIFEST_DIR")).join("web");
-    let bench = Bench::new("runs");
-    let page = || format!("http://{}", bench.page).into();
-    let runs: [(&str, Vec<std::ffi::OsString>); 4] = [
-        ("test/model.mjs", vec![web.join("model.js").into()]),
-        ("../../online/tests/worker.mjs", Vec::new()),
-        ("test/run.mjs", vec![page(), "phone".into()]),
-        ("test/run.mjs", vec![page()]), // switches the board off at the end
-    ];
-    for (script, arguments) in runs {
-        let run = std::process::Command::new(&node).arg(web.join(script)).args(&arguments).output().unwrap();
-        let printed = [run.stdout, run.stderr].concat();
-        assert!(run.status.success(), "{script} {arguments:?}: {}", String::from_utf8_lossy(&printed));
+        assert_eq!(own, tool, "{}", command.name);
     }
 }

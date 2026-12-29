@@ -21,7 +21,7 @@ pub fn app(words: &[String]) -> Result<ExitCode, String> {
         return Err("open takes one board: a folder, a file of a KiCad project or a board.toml".into());
     }
     if !has_display() {
-        return Err("there is no display here; `boardsim run BOARD` shows the board as a page".into());
+        return Err("there is no display here; `boardsim run BOARD` runs the board without a window".into());
     }
     let app = program().ok_or("the app boardsim-gui is not beside this program; build it with `cargo build --release -p gui`")?;
     let error = std::os::unix::process::CommandExt::exec(std::process::Command::new(&app).args(words));

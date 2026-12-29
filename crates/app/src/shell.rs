@@ -6,9 +6,8 @@ use control::{Arg, Kind};
 use std::fmt::Write;
 
 /// What this program does itself, beside the commands.
-const OWN: [(&str, &str); 6] = [
+const OWN: [(&str, &str); 5] = [
     ("open", "The app with a board, or with the last ones"),
-    ("page", "The page without a board, to load one there"),
     ("help", "What a command takes"),
     ("mcp", "All commands for AI agents, over standard input and output"),
     ("completions", "The completions for a shell, to be put where it looks for them"),

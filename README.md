@@ -10,12 +10,12 @@ It reads projects of KiCad 7 and later by itself; KiCad does not have to be inst
 
 On Pop!_OS, Ubuntu 22.04 and later, Mint and Debian 12 and later, for x86_64: double-click the `.deb`, or
 
-    sudo apt install ./boardsim_0.2.2_amd64.deb      # sudo apt remove boardsim
+    sudo apt install ./boardsim_0.2.3_amd64.deb      # sudo apt remove boardsim
 
 On every other distribution of that age, without root, into `~/.local`:
 
-    tar xf boardsim-0.2.2-linux-x86_64.tar.xz
-    boardsim-0.2.2-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
+    tar xf boardsim-0.2.3-linux-x86_64.tar.xz
+    boardsim-0.2.3-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
 
 Nothing else is needed: no KiCad, no compiler, no network. A board to try it with comes along: the app offers it, and it lies in
 `/usr/lib/boardsim/examples/demo` or `~/.local/lib/boardsim/examples/demo`. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can
@@ -29,7 +29,7 @@ of parts.
 ## Start
 
     boardsim open ~/coding/ultisense           # the app with this board; `boardsim` alone offers the last ones
-    boardsim run ~/coding/ultisense --project ~/sim/ultisense   # the same without a window, with a page for the browser
+    boardsim run ~/coding/ultisense --project ~/sim/ultisense   # the same without a window, until Ctrl-C
 
 Every board has a project: a folder that you choose, where everything about its simulation is kept by itself: programs, contents of its
 memories, what was set, plugged in and broken, recordings and a note about each run. `--project` is needed the first time only; afterwards
@@ -103,23 +103,6 @@ once, and `boardsim setup usb` prints the commands. Keyboards, mice, disks and n
 wait for `boardsim usb connect`. `usb disconnect` takes the board out, `boardsim config simulation.usb false` ends all of it. When the
 computer goes to sleep the devices leave, as if somebody pulled the cable, and come back when it wakes; a program that has the port open
 has to open it again.
-
-## The page
-
-For a phone or another computer. `boardsim run BOARD` prints its address; `boardsim page` opens it without a board, to load one there by its path, from the last ones, or
-by dropping its folder. It also answers in the Tailscale network, on a phone as well.
-
-There is no password: whoever is in your Tailscale network can use the page. From another computer or a phone a board can be loaded by
-its path, used and measured, but not `exec`, `program`, `usb connect`, dropping a board, or files of the computer (`crates/app/src/callers.rs`).
-`--listen 127.0.0.1` keeps the page to this computer.
-
-- Point at a pad or a trace: net, voltage, level. Click it: everything on that net, and recording it. Click a part: its state,
-  currents, settings, problems and datasheet.
-- Press the buttons of the board with the mouse, a finger, or space and enter; "Hold" beside a button keeps it down while you press
-  another one. Click switches and plugs. The plug button in the bar puts the USB cable in or pulls it out.
-- `/` goes to the search field, which finds parts, nets, pins, problems, settings and every command. Arrow keys, `+`, `-` and `0` move and
-  zoom the board, Escape closes what is open.
-- What is open and which nets were recorded is kept per board in the browser. A part or net in the address (`#net=/SCL`) can be sent to somebody.
 
 ## In a browser, without installing
 

@@ -43,7 +43,7 @@ impl Default for Far {
 impl Far {
     pub fn new() -> Self {
         Self {
-            desk: Desk::new(Keep::Here, None),
+            desk: Desk::new(Keep::Here),
             waiting: Vec::new(),
             told: None,
             teller: Teller::default(),

@@ -45,6 +45,16 @@ fn alive(word: &str) -> usize {
     programs.filter(is_it).count()
 }
 
+/// The program that has the board of this name.
+fn keeper(name: &str) -> u32 {
+    let programs = std::fs::read_dir("/proc").unwrap().flatten();
+    let is_it = |entry: &std::fs::DirEntry| {
+        let line = std::fs::read(entry.path().join("cmdline")).unwrap_or_default();
+        line.split(|byte| *byte == 0).any(|own| own == name.as_bytes())
+    };
+    programs.filter(is_it).find_map(|entry| entry.file_name().to_str()?.parse().ok()).unwrap()
+}
+
 #[test]
 fn a_board_in_the_background() {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
@@ -67,8 +77,21 @@ fn a_board_in_the_background() {
     ask(&["plug", "PC1", "--model", "UsbHost", "--wires", "VBUS=J1.A4", "--wires", "GND=J1.A1"]);
     ask(&["run", "0.02"]);
     assert!(ask(&["measure", "+3V3"])["volts"].as_f64().unwrap() > 3.2);
-    let page = loaded["page"].as_str().unwrap();
-    assert!(page.starts_with("http://"), "{page}");
+    // it is reached through a socket of this computer only: nothing listens on the network
+    let keeper = keeper(&name);
+    let inodes = |file: &str| std::fs::read_to_string(format!("/proc/{keeper}/net/{file}")).unwrap_or_default();
+    let listening = [inodes("tcp"), inodes("tcp6")].concat();
+    let own: Vec<String> = std::fs::read_dir(format!("/proc/{keeper}/fd"))
+        .unwrap()
+        .flatten()
+        .filter_map(|fd| {
+            let link = std::fs::read_link(fd.path()).ok()?.to_string_lossy().into_owned();
+            Some(link.strip_prefix("socket:[")?.strip_suffix(']')?.to_owned())
+        })
+        .collect();
+    assert!(!own.is_empty(), "the socket for the commands");
+    let is_own = |line: &&str| line.split_whitespace().nth(9).is_some_and(|inode| own.iter().any(|own| own == inode));
+    assert_eq!(listening.lines().find(is_own), None);
 
     // a second one of the same name gets a number, and ends like the first
     let second = json(&["load", demo, "--name", &name, "--paused", "--no_usb", "--temporary", "--json"]);

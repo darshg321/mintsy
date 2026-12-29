@@ -61,7 +61,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         app.link.call("project new", serde_json::json!({ "board": other, "folder": folder }))?;
     }
     // as a terminal or an agent would: it reaches this program through sockets only
-    let other = control::Desk::new(control::Keep::Here, None);
+    let other = control::Desk::new(control::Keep::Here);
     for board in rest.iter().filter_map(|word| word.strip_prefix("other=")) {
         let given = serde_json::json!({ "board": board, "temporary": true });
         other.call("load", given.as_object().cloned().unwrap_or_default())?;

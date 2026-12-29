@@ -132,9 +132,8 @@ pub fn overview() -> String {
     format!(
         "Runs KiCad boards with their real programs, without the hardware.\n\n\
          \x20 boardsim open BOARD           the app with this board; without a board it offers the last ones\n\
-         \x20 boardsim run BOARD            switch a board on and show its page, also for other computers\n\
-         \x20 boardsim page                 the page without a board, to load one there\n\
-         \x20 boardsim load BOARD           the same in the background, for the commands below\n\
+         \x20 boardsim run BOARD            the same without a window, until Ctrl-C\n\
+         \x20 boardsim load BOARD           switch a board on in the background, for the commands below\n\
          \x20 boardsim COMMAND ARGUMENTS    a command for the running board\n\
          \x20 boardsim help COMMAND         what it takes\n\
          \x20 boardsim mcp                  all of this for AI agents, over standard input and output\n\n\
