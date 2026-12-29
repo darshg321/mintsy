@@ -54,7 +54,7 @@ impl Slot {
         let (index, first) = (offset as usize / 256, offset / 4 % 64);
         let Some(bits) = self.decoded.get(index) else { return false };
         let next = if first + words > 64 { self.decoded.get(index + 1).map_or(0, |bits| bits << (64 - first)) } else { 0 };
-        (bits >> first | next) & (u64::MAX >> (64 - words)) != 0
+        ((bits >> first) | next) & (u64::MAX >> (64 - words)) != 0
     }
 
     fn write(&mut self, offset: usize, data: &[u8]) {
