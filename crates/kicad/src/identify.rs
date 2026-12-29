@@ -64,6 +64,25 @@ pub struct Identified {
 }
 
 pub fn identify(library: &Library, component: &Component) -> Identified {
+    let mut broken = None;
+    let mut found = look(library, component, &mut broken);
+    let Some((entry, problem)) = broken else { return found };
+    let why = format!("its entry in the library has a mistake. {problem}");
+    // Somebody has begun to describe it, or made a slip. What worked without that entry goes on working meanwhile.
+    if found.useless.is_some() || !matches!(found.coverage.status, Status::Modelled | Status::Assumed) {
+        return useless(component, &entry, &why);
+    }
+    let name = &component.reference;
+    let story = format!("{name} ({}) is not simulated the way its entry says: {why}", component.value);
+    found.findings.push(finding(Severity::Warning, board::Kind::Library, &[name], &[], story));
+    let known = std::mem::take(&mut found.coverage.why);
+    found.coverage.why = if known.is_empty() { why } else { format!("{known}; {why}") };
+    found.coverage.status = Status::Assumed;
+    found
+}
+
+/// `broken` gets the best entry that fits and has a mistake, with what is wrong in it.
+fn look(library: &Library, component: &Component, broken: &mut Option<(String, String)>) -> Identified {
     let not_fitted = !component.fitted || is_dnp(&component.value) || has_dnp_field(component);
     if not_fitted {
         return without_part(component, Status::NotFitted, Kind::Chip, "marked do not populate");
@@ -75,7 +94,10 @@ pub fn identify(library: &Library, component: &Component) -> Identified {
         let entry = &library.head_of(way).id;
         let rule = match library.rule(way) {
             Ok(rule) => rule,
-            Err(problem) => return useless(component, entry, &format!("its entry in the library has a mistake. {problem}")),
+            Err(problem) => {
+                broken.get_or_insert_with(|| (entry.clone(), problem.to_string()));
+                continue;
+            }
         };
         // a rule for connectors in general says less than the pins do
         if library.head_of(way).rank > 0

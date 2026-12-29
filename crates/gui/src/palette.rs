@@ -121,7 +121,11 @@ pub fn show(app: &mut App, ui: &mut Ui) {
 impl Search {
     /// Returns whether the list stays open.
     fn show(&mut self, app: &mut App, ui: &mut Ui, commands: bool, next: &mut Option<Palette>) -> bool {
-        let hint = if commands { "What to do" } else { "Part, net or pin" };
+        let hint = match (commands, &app.board) {
+            (true, None) => "What to do",
+            (true, Some(_)) => "What to do, or a part, net or pin",
+            (false, _) => "Part, net or pin",
+        };
         let (up, down, enter) = ui.input_mut(|input| {
             let mut pressed = |key| input.consume_key(egui::Modifiers::NONE, key);
             (pressed(Key::ArrowUp), pressed(Key::ArrowDown), pressed(Key::Enter))
@@ -139,11 +143,11 @@ impl Search {
         ui.painter().hline(ui.max_rect().x_range().expand(6.0), line, Stroke::new(1.0, theme::of(ui).line));
         ui.add_space(5.0);
         if self.found.as_ref().is_none_or(|(text, _)| *text != self.text) {
-            let hits = if commands {
-                all_commands(app)
-            } else {
-                app.board.as_ref().map_or_else(Vec::new, |board| things(board, &app.now))
-            };
+            let mut hits = if commands { all_commands(app) } else { Vec::new() };
+            // who looks for a part here finds it too, but nobody wants all parts below the commands
+            if !commands || !self.text.trim().is_empty() {
+                hits.extend(app.board.iter().flat_map(|board| things(board, &app.now)));
+            }
             self.found = Some((self.text.clone(), best(hits, &self.text)));
             self.at = 0;
         }
@@ -283,11 +287,14 @@ fn best(hits: Vec<Hit>, text: &str) -> Vec<Hit> {
     if wanted.is_empty() {
         return hits.into_iter().filter(|hit| hit.kind != "pin").take(MOST).collect();
     }
+    let has_commands = hits.iter().any(|hit| !matches!(hit.to, To::Thing(_)));
     let mut ranked: Vec<(i32, Hit)> = hits
         .into_iter()
         .filter_map(|hit| {
             // a chip has more pins than anybody wants to see first
             let less = if hit.kind == "pin" { 40 } else { 0 };
+            // where both are looked for, a command comes before a net that fits as well
+            let less = less + if has_commands && matches!(hit.to, To::Thing(_)) { 15 } else { 0 };
             let title = score(&wanted, &hit.title);
             // a word that says what it does counts more than letters strewn over a name
             let about = || {
