@@ -11,7 +11,7 @@ The page in the browser does the same. Only a model in Rust needs the installed 
 
 ## By command
 
-1. `boardsim parts new U3 my-board` makes the entry from the symbol of `U3`: pads, names, the maker's number, the link of the datasheet. What only the datasheet knows is a `?`.
+1. `boardsim parts new U3 my-board` makes the entry from the symbol of `U3` on the board of the project `my-board`: pads, names, the maker's number, the link of the datasheet. What only the datasheet knows is a `?`.
 2. `boardsim parts fetch NAME` gets the datasheet and writes down its hash.
 3. Fill in what is a `?`: words, then figures, each with its page and what is printed there. To try a part, `volts = 3.3` without a page is enough, but no `?` may be left.
 4. `boardsim parts check NAME` says what is wrong and what is missing. Repeat until it is good.

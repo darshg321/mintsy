@@ -230,11 +230,13 @@ pub fn at(world: &World, part: &str, model: Option<&str>, full: bool) -> Result<
     fits.sort_unstable();
     let shown: Vec<Value> = pins.iter().map(|pin| json!({ "pin": pin.place, "name": pin.name, "net": pin.net })).collect();
     let mut result = json!({
-        "at": part, "pins": shown, "things": fits.iter().map(|(.., is, model)| json!({ "model": model, "is": is })).collect::<Vec<_>>(),
+        "at": part, "pins": shown, "fits": fits.iter().map(|(.., is, model)| json!({ "model": model, "is": is })).collect::<Vec<_>>(),
     });
     if !others.is_empty() {
-        result["others"] = json!(others);
-        result["about_others"] = json!("their contacts are not on this connector: `plug` with `wires` says where they go");
+        result["only_with_wires"] = json!(others);
+        result["note"] = json!(
+            "the contacts of what goes in `only_with_wires` are not on this connector: `plug` with `wires` says where they go"
+        );
     }
     if let Some(model) = model {
         let thing = Thing::new(&world.loaded.library, model)?;
