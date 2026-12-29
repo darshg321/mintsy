@@ -172,9 +172,8 @@ impl Pio {
     }
     /// Everything is as it was then, but later.
     pub fn goes_on_like(&self, before: &Rhythm, now: Cycles) -> bool {
-        let rhythm = self.rhythm(now);
-        (rhythm.pins, rhythm.flags, rhythm.debug) == (before.pins, before.flags, before.debug)
-            && before.machines.iter().zip(&rhythm.machines).all(|(before, now)| before.is_like(now))
+        ((self.out, self.oe), self.flags, self.debug) == (before.pins, before.flags, before.debug)
+            && before.machines.iter().zip(&self.machines).all(|(before, machine)| before.is_like(&Beat::of(machine, now)))
     }
     /// What went on in the rhythm of somebody outside goes on in it for so long.
     pub fn pass(&mut self, cycles: Cycles) {

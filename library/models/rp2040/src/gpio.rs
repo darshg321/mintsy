@@ -194,7 +194,14 @@ impl Gpio {
         for pad in Self::bank(qspi) {
             self.ctrl[pad] = 31;
             self.ctrl_changed(pad);
+            self.edges.fell &= !(1 << pad);
+            self.edges.rose &= !(1 << pad);
         }
+        let words = if qspi { 4..5 } else { 0..4 };
+        for who in self.enable.iter_mut().chain(&mut self.force) {
+            who[words.clone()].fill(0);
+        }
+        self.watch();
     }
 
     fn pad_changed(&mut self, pad: usize) {
@@ -613,5 +620,28 @@ impl Soc {
             6 if qspi => Some(QSPI + 1),
             _ => None,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The interrupts that a program asked for are gone with the reset of their bank, or the next program is called by them.
+    #[test]
+    fn a_reset_takes_the_interrupts_of_a_bank_along() {
+        let mut gpio = Gpio::new();
+        gpio.edges.rose = 1 << 3 | 1 << QSPI;
+        for word in [0, 4] {
+            gpio.enable[0][word] = 8 << (if word == 0 { 12 } else { 0 });
+        }
+        gpio.force[1][2] = 1;
+        gpio.watch();
+        assert!(gpio.irq(0, false) && gpio.irq(0, true) && gpio.irq(1, false));
+        gpio.reset_bank(false);
+        assert_eq!((gpio.irq(0, false), gpio.irq(1, false), gpio.irq(0, true)), (false, false, true));
+        assert_eq!(gpio.edges.rose, 1 << QSPI);
+        gpio.reset_bank(true);
+        assert_eq!(gpio.watched, 0);
     }
 }

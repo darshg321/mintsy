@@ -158,7 +158,7 @@ fn it_answers_a_running_bus_in_time() {
     let start = std::time::Instant::now();
     let (mut old, mut random) = (None, 1_u32);
     let mut wrong = Vec::new();
-    for _ in 0..5_000 {
+    for _ in 0..std::env::var("READS").map_or(5_000, |n| n.parse().unwrap()) {
         random = random.wrapping_mul(0x915F_77F5).wrapping_add(0x6C07_8965);
         let address = bases[(random >> 8) as usize % 3] + (random >> 16) % 32;
         let moves = old.map_or(0xFFFF, |old: u32| old ^ address);
