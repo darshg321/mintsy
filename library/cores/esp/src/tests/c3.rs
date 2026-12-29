@@ -3,6 +3,7 @@
 use crate::bench;
 use crate::clock::TICK_HZ;
 use crate::gpio::{Pad, signal};
+use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::rig::{models, part, resistors};
 use crate::soc::Soc;
@@ -254,4 +255,20 @@ fn an_erase_can_be_suspended_and_goes_on() {
     bench.run(25); // tSUS of the flash is 20 us
     bench.write(SPI1 + 0x9C, 1 << 0);
     assert!(left(&bench) > whole / 100 * 99);
+}
+
+/// The interrupt watchdog as `mwdt_ll` of ESP-IDF sets it up for this chip: the crystal by 20000 gives half a millisecond.
+#[test]
+fn a_watchdog_counts_the_crystal() {
+    const GROUP1: u32 = 0x6002_0000;
+    let mut bench = Bench::new(&[]);
+    for (offset, value) in
+        [(0x64, 0x50D8_3AA1), (0x4C, 20_000 << 16), (0x50, 600), (0x70, 2), (0x48, 1 << 31 | 1 << 29 | 1 << 21)]
+    {
+        bench.write(GROUP1 + offset, value);
+    }
+    bench.run(299_000);
+    assert!(!bench.0.matrix.level(source::TIMER_GROUP + 5));
+    bench.run(2_000);
+    assert!(bench.0.matrix.level(source::TIMER_GROUP + 5));
 }

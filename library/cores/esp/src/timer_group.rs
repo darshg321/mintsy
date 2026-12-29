@@ -91,9 +91,11 @@ impl TimerGroup {
         }
     }
 
-    /// Length of a watchdog stage. Its clock is the APB clock through a prescaler.
+    /// Length of a watchdog stage. Its clock is the APB clock through a prescaler, or with `WDT_USE_XTAL`, which only the ESP32-C3 has,
+    /// the crystal (C3 TRM 12.2.2.1).
     fn hold(&self, stage: usize, apb: Ticks) -> Ticks {
-        Ticks::from(self.dog[2 + stage]).saturating_mul(Ticks::from((self.dog[1] >> 16).max(1)) * apb)
+        let clock = if self.dog[0] >> 21 & 1 != 0 { XTAL } else { apb };
+        Ticks::from(self.dog[2 + stage]).saturating_mul(Ticks::from((self.dog[1] >> 16).max(1)) * clock)
     }
     fn bite(&self, stage: usize) -> Bite {
         Bite::from_bits(self.dog[0] >> (29 - 2 * stage) & 3)
