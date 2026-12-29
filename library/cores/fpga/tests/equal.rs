@@ -224,6 +224,20 @@ fn random_counters(random: &mut Random) -> (Circuit, Vec<Signal>) {
         seen.extend(&bits);
         seen.push(is_last);
     }
+    // registers that take something in or keep what they have, with others on the way back to themselves
+    for _ in 0..random.below(4) {
+        let clock = inputs[random.below(8) / 7];
+        let chain: Vec<Signal> = (0..1 + random.below(5)).map(|_| circuit.new_signal()).collect();
+        let [data, takes] = [0; 2].map(|_| seen[random.below(seen.len())]);
+        let next = circuit.gate(&[chain[chain.len() - 1], data, takes], 0xCA);
+        let reset = if random.below(4) == 0 { pin(random) } else { LOW };
+        for (at, q) in chain.iter().enumerate() {
+            let (d, reset) = if at == 0 { (next, reset) } else { (chain[at - 1], LOW) };
+            let enable = if random.below(12) == 0 { pin(random) } else { HIGH };
+            circuit.ffs.push(Ff { d, q: *q, clock, enable, reset, set: random.below(2) == 0, ..Ff::default() });
+        }
+        seen.extend(&chain);
+    }
     for _ in 0..random.below(20) {
         let picked: Vec<Signal> = (0..4).map(|_| seen[random.below(seen.len())]).collect();
         let out = circuit.gate(&picked, random.next() & 0xFFFF);
