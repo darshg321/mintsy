@@ -107,8 +107,9 @@ impl Numbers<'_, '_> {
     /// happened.
     fn demand_within(&self, net: NetId, on_the_way: &mut Vec<NetId>) -> (Arc<Demand>, bool) {
         let known = || self.shared.demands.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(own) = known().get(&net) {
-            return (own.clone(), false);
+        // one that was cut is the whole answer about itself, and too much as a part of another one
+        if let Some(own) = known().get(&net).filter(|(_, is_cut)| !is_cut || on_the_way.is_empty()) {
+            return own.clone();
         }
         let mut is_cut = false;
         on_the_way.push(net);
@@ -155,11 +156,11 @@ impl Numbers<'_, '_> {
             demand.through.clear();
         }
         on_the_way.pop();
-        let demand = Arc::new(demand);
+        let found = (Arc::new(demand), is_cut);
         if !is_cut || on_the_way.is_empty() {
-            known().insert(net, demand.clone());
+            known().insert(net, found.clone());
         }
-        (demand, is_cut)
+        found
     }
 
     /// The currents that this review counted with, for whoever wants to check them.

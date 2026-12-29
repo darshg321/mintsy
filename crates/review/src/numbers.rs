@@ -16,8 +16,8 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 pub struct Shared<'a> {
     /// The ground solved for all who ask about supplies.
     supplies: OnceLock<Option<Supplies<'a>>>,
-    /// What the parts on each supply take.
-    pub(crate) demands: Mutex<BTreeMap<NetId, Arc<Demand>>>,
+    /// What the parts on each supply take, and whether supplies that feed each other were cut apart for that.
+    pub(crate) demands: Mutex<BTreeMap<NetId, (Arc<Demand>, bool)>>,
     /// By net, where it gets its current from.
     pub(crate) feeds: OnceLock<Vec<Option<Fed>>>,
     /// Regulators that lack a capacitor, or of which nobody knows what they need.
