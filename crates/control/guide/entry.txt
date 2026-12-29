@@ -18,6 +18,9 @@ model       what simulates it; `parts models NAME` shows its pins and the figure
             Values are in volts, amperes, ohms, farads, hertz; a name that ends in _us, _ms, _khz, _mah... is in that unit.
 
 [[package]] footprint = ["*WSON-6*"], [package.pads] "1" = "SCL"; page, source and quote as above, best one quote for each pad
+[[capacitor]] at = "OUT", uf = 1.0, without = "oscillates"; page, source and quote: one that the datasheet asks for at a pin; `at = "coil"` for the output behind
+            the coil at SW, to = "SW" for one between two pins, uf = 0 if it says that none is needed, left_uf = 0.47 what has to be left under voltage, uf_max,
+            mm = 10 or close = PAGE for how near, smaller = true if smaller ones may do; without = "fails" if it is required, nothing if it is only advised
 [functions] VDD = ["V+", "VS"]: other names that symbols use for a pin of the model
 [[match]]   when = [{ id = ["TMP117*"] }]; may have [match.rules], [[match.package]], params of its own for a variant. The first way that fits counts.
 In an id `*` is any text, {volts} a number that becomes that figure, and {volts<3.3} the same, but only below 3.3

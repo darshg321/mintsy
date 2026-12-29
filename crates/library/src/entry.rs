@@ -52,6 +52,9 @@ pub struct Datasheet {
     /// Its name in `library/datasheets/`; made from the title if none is given.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub file: String,
+    /// The day on which nobody could get it from `url` any more, "2026-12-28". `tools/check-links.py` finds such links.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub gone: String,
 }
 
 /// Where something stands in a document, so that anybody can look it up and a program can compare it.

@@ -19,4 +19,5 @@ pads = { 1 = "1", 2 = "W", 3 = "3" }
 when = [
   { symbol = ["*:R_Potentiometer*", "*:R_POT*", "*:POT", "*:Potentiometer*"], pins = 3 },
   { refs = ["RV", "VR", "POT"], pins = 3 },
+  { symbol = ["*:R_Potentiometer_MountingPin"], pins = 4 },
 ]

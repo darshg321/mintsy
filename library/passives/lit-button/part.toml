@@ -1,0 +1,24 @@
+name = "Buttons with a light"
+description = "Push buttons and switches with an LED in them"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "what the entries of buttons and of LEDs leave out"
+model = "Module"
+kind = "passive"
+functions = { 1 = ["1"], 2 = ["2"], A = ["A"], K = ["K"] }
+
+[[inside]]
+ref = "1"
+value = ""
+symbol = "Switch:SW_Push"
+wires = { 1 = "1", 2 = "2" }
+
+[[inside]]
+ref = "2"
+value = ""
+symbol = "Device:LED"
+wires = { A = "A", K = "K" }
+
+[[match]]
+when = [{ symbol = ["*:SW_Push_LED", "*:SW_MEC_5E", "*:SW_MEC_5G_LED"], named = ["1", "2", "A", "K"], pins = 4 }]

@@ -207,6 +207,13 @@ fn datasheets(entry: &Entry, note: &mut dyn FnMut(Checked)) {
         if !sheet.sha256.is_empty() && (sheet.sha256.len() != 64 || !sheet.sha256.bytes().all(|b| b.is_ascii_hexdigit())) {
             note(fail(at!["datasheet", index, "sha256"], "is not 64 hexadecimal digits"));
         }
+        let is_day = |day: &str| {
+            let words: Vec<&str> = day.split('-').collect();
+            words.iter().map(|word| word.len()).eq([4, 2, 2]) && words.concat().bytes().all(|byte| byte.is_ascii_digit())
+        };
+        if !sheet.gone.is_empty() && !is_day(&sheet.gone) {
+            note(fail(at!["datasheet", index, "gone"], "is not a day like 2026-12-28"));
+        }
         let is_name = |file: &str| file.ends_with(".pdf") && !file.starts_with('.') && !file.contains(['/', '\\']);
         if !sheet.file.is_empty() && !is_name(&sheet.file) {
             note(fail(at!["datasheet", index, "file"], "is not the name of a PDF file in library/datasheets/"));
@@ -332,8 +339,10 @@ fn inside(entry: &Entry) -> Checked {
         let message = if is_module { "is missing: a Module consists of parts" } else { "is only for the model Module" };
         return fail(at!["inside"], message);
     }
-    let pads: Vec<&String> =
-        entry.package.iter().flat_map(|package| package.pads.values()).chain(entry.functions.keys()).collect();
+    let packages = entry.package.iter().chain(entry.matches.iter().flat_map(|own| &own.package));
+    let functions = entry.functions.keys().chain(entry.matches.iter().flat_map(|own| own.functions.keys()));
+    let named = entry.pads.values().chain(entry.matches.iter().flat_map(|own| own.pads.values()));
+    let pads: Vec<&String> = packages.flat_map(|package| package.pads.values()).chain(functions).chain(named).collect();
     for (index, part) in entry.inside.iter().enumerate() {
         if part.reference.is_empty() || part.reference.contains(['/', '.', ' ']) {
             return fail(at!["inside", index, "ref"], "must be a plain name, like U1");

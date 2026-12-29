@@ -140,9 +140,8 @@ fn a_drawing_against_the_footprint_is_a_light_the_wrong_way_round() {
     assert!(finding.severity == Severity::Error && finding.message.contains("pad 1 is A (as drawn)"), "{}", finding.message);
 }
 
-/// The lights that the check of the wiring says something about. Parts are as in `part`, one in a line: name, value, symbol and
-/// PAD=NET or PAD:NAME=NET.
-fn dark(lines: &str) -> Vec<String> {
+/// Parts are as in `part`, one in a line: name, value, symbol and PAD=NET or PAD:NAME=NET.
+pub(super) fn board_of(lines: &str) -> Built {
     let component = |line: &str| {
         let mut words = line.split_whitespace();
         let mut word = || words.next().unwrap();
@@ -158,7 +157,12 @@ fn dark(lines: &str) -> Vec<String> {
     };
     let netlist = netlist(lines.lines().map(str::trim).filter(|line| !line.is_empty()).map(component).collect());
     linked::register();
-    let built = build(Library::built_in().unwrap(), &Harness::default(), netlist, BTreeMap::new(), &[]).unwrap();
+    build(Library::built_in().unwrap(), &Harness::default(), netlist, BTreeMap::new(), &[]).unwrap()
+}
+
+/// The lights that the check of the wiring says something about.
+fn dark(lines: &str) -> Vec<String> {
+    let built = board_of(lines);
     let dark = built.checks.iter().filter(|finding| finding.message.contains("can never light"));
     dark.map(|finding| {
         assert_eq!((finding.severity, finding.kind), (Severity::Warning, board::Kind::Silent), "{finding:?}");

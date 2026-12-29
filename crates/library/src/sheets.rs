@@ -12,6 +12,8 @@ const AGENT: &str = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, 
 
 /// Followed by a link: that page as it was in the year closest to this one.
 const ARCHIVE: &str = "https://web.archive.org/web/2024id_/";
+/// The same with the Archive's own line above it, which says what it is.
+const READABLE: &str = "https://web.archive.org/web/2024/";
 
 fn download(link: &str, to: &Path) -> Result<(), String> {
     let output = Command::new("curl")
@@ -83,11 +85,28 @@ impl Datasheet {
         host::fs::create_dir_all(folder).map_err(|error| format!("cannot make {}: {error}", folder.display()))?;
         let draft = folder.join(format!(".{}.new", host::process_id()));
         let get = |link: &str| download(link, &draft).and_then(|()| self.accept(&draft, path));
-        let result = get(&self.url).or_else(|why| {
-            if self.sha256.is_empty() { Err(why) } else { get(&format!("{ARCHIVE}{}", self.url)).map_err(|_| why) }
-        });
+        let archived = || get(&format!("{ARCHIVE}{}", self.url));
+        let result = if self.sha256.is_empty() {
+            get(&self.url)
+        } else if self.gone.is_empty() {
+            get(&self.url).or_else(|why| archived().map_err(|_| why))
+        } else {
+            archived().or_else(|_| get(&self.url))
+        };
         let _ = host::fs::remove_file(&draft);
         result.map_err(|why| format!("{why}. Or save it by hand and give it to `parts fetch` with `file`"))
+    }
+
+    /// Where people can read it: its link, or what the Internet Archive has kept of a dead one.
+    pub fn link(&self) -> String {
+        if self.gone.is_empty() { self.url.clone() } else { format!("{READABLE}{}", self.url) }
+    }
+    /// What there is to say about its link.
+    pub fn remark(&self) -> Option<String> {
+        let Self { url, gone, .. } = self;
+        (!gone.is_empty()).then(|| {
+            format!("its link was dead on {gone} ({url}): what counts is the copy saved in the library, with the same content")
+        })
     }
 
     /// Takes a file that somebody has saved.

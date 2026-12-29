@@ -1,0 +1,19 @@
+# Pads as in EN 50005: A1 and A2 the coil, 11 the common contact, 12 the one that rests closed, 14 the one that closes.
+name = "Relays"
+description = "Relays with one contact whose value or symbol says the voltage of the coil"
+status = "assumed"
+generic = true
+rank = 60
+leaves_out = "switching time, contact bounce and the voltage spike of the coil: check for a flyback diode yourself"
+model = "Relay"
+by_pad = true
+assumed = "a coil of 0.4 W that pulls in at three quarters of its voltage"
+params = { watts = 0.4, pull_in = 0.75, drop_out = 0.1 }
+
+[[match]]
+when = [{ symbol = ["Relay:*"], id = ["{coil}V", "{coil}VDC", "*-{coil}V", "*-{coil}VDC", "* {coil}V", "* {coil}VDC", "*DC{coil}", "*DC{coil}V"], pins = 5 }]
+pads = { A1 = "COIL1", A2 = "COIL2", 11 = "COM", 12 = "NC", 14 = "NO" }
+
+[[match]]
+when = [{ symbol = ["Relay:*"], id = ["{coil}V", "{coil}VDC", "*-{coil}V", "*-{coil}VDC", "* {coil}V", "* {coil}VDC", "*DC{coil}", "*DC{coil}V"], pins = 4 }]
+pads = { A1 = "COIL1", A2 = "COIL2", 11 = "COM", 12 = "NC", 13 = "COM", 14 = "NO" }

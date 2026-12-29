@@ -143,7 +143,13 @@ pub const MODELS: &[Model] = &[
     },
     Model { name: "Thermistor", roles: &["1", "2"], required: &["1", "2"], ..CHIP },
     Model { name: "Potentiometer", roles: &["1", "W", "3"], required: &["1", "W", "3"], ..CHIP },
-    Model { name: "Selector", roles: &["COM", "T1", "T2", "T3", "T4"], required: &["COM", "T1"], ..CHIP },
+    Model {
+        name: "Selector",
+        roles: &["COM", "T1", "T2", "T3", "T4", "T5", "T6", "T7", "T8", "T9", "T10", "T11", "T12"],
+        required: &["COM", "T1"],
+        ..CHIP
+    },
+    Model { name: "Encoder", roles: &["A", "B", "C"], required: &["A", "B", "C"], ..CHIP },
     Model { name: "Relay", roles: &["COIL1", "COIL2", "COM", "NO", "NC"], required: &["COIL1", "COIL2", "COM"], ..CHIP },
     Model { name: "Battery", roles: &["POS", "NEG"], supplies: &[("POS", "NEG")], ..PLUG },
     Model { name: "Supply", roles: &["POS", "NEG"], supplies: &[("POS", "NEG")], ..PLUG },
@@ -208,6 +214,7 @@ pub fn about(name: &str) -> &'static str {
         "Switch" => "Button, switch or jumper with two contacts",
         "Selector" => "Switch with several positions",
         "Potentiometer" => "Potentiometer",
+        "Encoder" => "Rotary encoder, two contacts one after the other",
         "Relay" => "Relay",
         "Thermistor" => "Thermistor, NTC",
         "PtcFuse" => "Fuse that comes back",

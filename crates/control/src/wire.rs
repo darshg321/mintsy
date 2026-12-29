@@ -8,7 +8,7 @@ use serde_json::{Map, Value, json};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::os::unix::fs::{DirBuilderExt, MetadataExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
@@ -64,12 +64,27 @@ pub fn running() -> Vec<String> {
         };
         match UnixStream::connect(&path) {
             Ok(_) => names.push(name),
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => _ = std::fs::remove_file(&path),
+            Err(error) if error.kind() == ErrorKind::ConnectionRefused => clear(&path),
             Err(_) => {}
         }
     }
     names.sort();
     names
+}
+
+/// Removes the socket of a program that died. Another board may have taken the name since somebody knocked there in vain: then it stays.
+fn clear(path: &Path) {
+    static NUMBER: AtomicU64 = AtomicU64::new(0);
+    let aside = path.with_extension(format!("{}-{}.gone", host::process_id(), NUMBER.fetch_add(1, Ordering::Relaxed)));
+    if std::fs::rename(path, &aside).is_err() {
+        return; // somebody else was quicker
+    }
+    let is_dead = UnixStream::connect(&aside).is_err_and(|error| error.kind() == ErrorKind::ConnectionRefused);
+    // a link and not a new name, so that it takes the place of nobody
+    if !is_dead {
+        let _ = std::fs::hard_link(&aside, path);
+    }
+    let _ = std::fs::remove_file(&aside);
 }
 
 /// The file of a socket. Whoever finds one that nobody listens to any more takes its place. So it has to go while somebody still
@@ -80,8 +95,12 @@ struct Door {
 }
 impl Door {
     fn open(path: PathBuf) -> std::io::Result<(Self, UnixListener)> {
-        let _ = std::fs::remove_file(&path); // left by a program that died
-        let listener = UnixListener::bind(&path)?;
+        // Its file is there a moment before anybody listens, and whoever knocks in that moment takes it for the socket of a dead program. So it
+        // gets its name when somebody does. A file that a dead program has left goes with that.
+        let draft = path.with_extension(format!("{}.opening", host::process_id()));
+        let _ = std::fs::remove_file(&draft);
+        let listener = UnixListener::bind(&draft)?;
+        std::fs::rename(&draft, &path)?;
         Ok((Self { path, is_open: Mutex::new(true) }, listener))
     }
     fn is_open(&self) -> bool {
@@ -238,7 +257,7 @@ impl Remote {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::time::Instant;
+    use std::sync::atomic::AtomicBool;
 
     /// "stop" and at once "load": the old program still clears up when the new one is there already.
     #[test]
@@ -268,5 +287,47 @@ mod tests {
         assert!(error.contains("hangs does not answer any more"), "{error}");
         assert!(start.elapsed() < Duration::from_secs(60), "it gives up in good time, also on a busy computer");
         std::fs::remove_dir_all(folder().unwrap()).unwrap();
+    }
+
+    /// Everybody who looks for running boards tidies up behind dead programs. That must not hit a board that is just starting, also where one of
+    /// the same name has died.
+    #[test]
+    fn a_board_that_starts_is_not_taken_for_a_dead_one() {
+        let folder = folder().unwrap().join("doors");
+        std::fs::create_dir_all(&folder).unwrap();
+        let done = AtomicBool::new(false);
+        let lost = std::thread::scope(|scope| {
+            for _ in 0..3 {
+                scope.spawn(|| {
+                    while !done.load(Ordering::Relaxed) {
+                        for number in 0..4 {
+                            let path = folder.join(format!("board-{number}.sock"));
+                            if UnixStream::connect(&path).is_err_and(|error| error.kind() == ErrorKind::ConnectionRefused) {
+                                clear(&path);
+                            }
+                        }
+                    }
+                });
+            }
+            let mut lost = 0;
+            for number in 0..2000 {
+                let path = folder.join(format!("board-{}.sock", number % 4));
+                // the last one of this name has died: its file is there and nobody listens
+                drop(UnixListener::bind(&path));
+                let (_door, _listener) = Door::open(path.clone()).unwrap();
+                std::thread::yield_now();
+                let start = Instant::now();
+                while UnixStream::connect(&path).is_err() {
+                    if start.elapsed() > Duration::from_millis(200) {
+                        lost += 1;
+                        break;
+                    }
+                }
+            }
+            done.store(true, Ordering::Relaxed);
+            lost
+        });
+        assert_eq!(lost, 0, "of 2000 cannot be reached");
+        std::fs::remove_dir_all(folder).unwrap();
     }
 }
