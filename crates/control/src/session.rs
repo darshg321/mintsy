@@ -33,10 +33,10 @@ thread_local! {
 pub fn turn(time: Duration) -> Option<Duration> {
     // taken out meanwhile: a command may end another board
     let mut boards = HERE.take();
-    let until = Instant::now() + time / boards.len().max(1) as u32;
+    let share = time / boards.len().max(1) as u32;
     let mut next: Option<Duration> = None;
     boards.retain_mut(|(runner, inbox)| {
-        let wants = runner.turn(inbox, until);
+        let wants = runner.turn(inbox, Instant::now() + share);
         next = next.into_iter().chain(wants).min();
         wants.is_some()
     });
@@ -111,6 +111,14 @@ pub struct Drawn {
     pub schematic: PathBuf,
     /// The design variant of the schematic, if not the design as drawn.
     pub variant: Option<String>,
+}
+impl Drawn {
+    /// The board file as a drawing, with the parts of modules, of which it knows nothing.
+    pub fn drawing(&self) -> Result<kicad::Drawing, String> {
+        let mut drawing = kicad::draw(&self.pcb).map_err(|error| format!("{error:#}"))?;
+        drawing.add_inner(&self.inner);
+        Ok(drawing)
+    }
 }
 
 /// A board as it is now, for whoever looks at it: one of this program, or one that another program tells about (`wire::follow`).
@@ -503,13 +511,13 @@ impl Runner {
         }
         let mut describe = world.machine.board().describe();
         describe["findings"] = json!(world.findings());
-        for part in &world.loaded.spec.parts {
-            let degrees = world.turned(&part.reference);
-            let Some(screen) = world.machine.board().screen(&part.reference) else { continue };
-            if self.screens.get(&part.reference).is_none_or(|old| old.version != mounted::version(screen, degrees)) {
-                self.screens.insert(part.reference.clone(), Arc::new(mounted::turn(screen, degrees)));
+        for part in &world.displays {
+            let degrees = world.turned(part);
+            let Some(screen) = world.machine.board().screen(part) else { continue };
+            if self.screens.get(part).is_none_or(|old| old.version != mounted::version(screen, degrees)) {
+                self.screens.insert(part.clone(), Arc::new(mounted::turn(screen, degrees)));
             }
-            describe["parts"][&part.reference]["state"]["turned"] = json!(degrees);
+            describe["parts"][part]["state"]["turned"] = json!(degrees);
         }
         let live = Live {
             sequence: self.shared.live().sequence + 1,

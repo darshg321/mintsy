@@ -1,4 +1,4 @@
-//! What the app keeps from one time to the next: sizes of the docks, keys, the last boards. All reading and writing of its own
+//! What the app keeps from one time to the next: sizes of the docks, settings, themes. All reading and writing of its own
 //! files is here. That something cannot be kept is no reason to disturb anybody.
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -108,26 +108,6 @@ impl Shelf {
         host::fs::create_dir_all(file.parent()?).and_then(|()| host::fs::write(&file, text)).ok()?;
         Some(file)
     }
-
-    /// The last boards that are still there, newest first: name and path. The page has the same list.
-    pub fn recent(&self) -> Vec<(String, String)> {
-        let known = read(self.state("recent.json"));
-        let text = |value: &Value| value.as_str().map(str::to_owned);
-        let boards =
-            known.as_array().into_iter().flatten().filter_map(|board| Some((text(&board["name"])?, text(&board["path"])?)));
-        boards.filter(|(_, path)| host::fs::exists(path)).collect()
-    }
-    pub fn remember(&self, name: &str, path: &str) {
-        const MOST: usize = 12;
-        let Ok(path) = host::fs::absolute(expand(path)) else { return };
-        let path = path.to_string_lossy().into_owned();
-        let mut boards = self.recent();
-        boards.retain(|(_, other)| *other != path);
-        boards.insert(0, (name.to_owned(), path));
-        boards.truncate(MOST);
-        let list: Vec<Value> = boards.into_iter().map(|(name, path)| serde_json::json!({ "name": name, "path": path })).collect();
-        write(self.state("recent.json"), &list.into());
-    }
 }
 
 /// Where a page puts single files that were dropped on it (`crates/online/src/bring.rs`).
@@ -139,8 +119,5 @@ pub fn expand(path: &str) -> PathBuf {
         let dropped = DROPPED.iter().map(|folder| Path::new(folder).join(path)).find(|file| host::fs::exists(file));
         return dropped.unwrap_or_else(|| PathBuf::from(path));
     }
-    match (path.strip_prefix('~'), host::home_dir()) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-        _ => PathBuf::from(path),
-    }
+    control::file::expand(path)
 }

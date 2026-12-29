@@ -29,7 +29,7 @@ pub(crate) use parts::compile;
 pub use record::png;
 
 use crate::World;
-use crate::args::{Arg, Args, Kind, may, need};
+use crate::args::{Arg, Args, Kind, may, need, on};
 use board::Ns;
 use serde_json::{Map, Value, json};
 
@@ -85,6 +85,13 @@ impl Command {
     pub fn word(&self) -> String {
         self.name.replace(' ', "_")
     }
+    /// It needs nothing more, changes nothing and lets no time pass, so a form can ask it at once. Everything else waits for a click.
+    pub fn is_question(&self) -> bool {
+        // with the space: "Listen to a speaker" makes a recording
+        let asks = ["What ", "List ", "How ", "Everything ", "Serial ports ", "USB devices "];
+        let waits = |arg: &Arg| arg.needed || matches!(arg.name, "seconds" | "ms");
+        !self.args.iter().any(waits) && asks.iter().any(|start| self.about.starts_with(start))
+    }
     /// JSON Schema of the arguments as one object.
     pub fn schema(&self) -> Value {
         let property = |arg: &Arg| {
@@ -127,7 +134,7 @@ const CHOSEN: Arg = need(
 const CALLED: Arg = may("name", Kind::Text, "what a new folder is called; after the board otherwise");
 const NEW_PLACE: Arg = need("folder", Kind::File, "where to: a new folder, or one that it goes into");
 const OF: Arg = may("board", Kind::Text, "a project by its name; the running board otherwise");
-const KEEP: Arg = may("keep", Kind::Flag, "with false it is not kept in the project");
+const KEEP: Arg = on("keep", "with false it is not kept in the project");
 const INTO: Arg = may("into", Kind::File, "the library folder that is meant; ~/.config/boardsim/library otherwise");
 const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
 const REACT: Arg =
@@ -402,6 +409,15 @@ static COMMANDS: &[Command] = &[
 mod tests {
     use super::*;
     use std::collections::BTreeSet;
+
+    #[test]
+    fn only_questions_are_asked_without_a_click() {
+        let asks = |name: &str| find(name).unwrap().is_question();
+        assert!(["board", "findings", "sessions", "usb", "parts list", "serial list", "nets", "projects"].into_iter().all(asks));
+        // what one program reads from a serial port no other one gets
+        let does = ["sound", "reset", "stop", "usb connect", "repair", "net", "pause", "physics", "compare", "serial read"];
+        assert!(!does.into_iter().any(asks));
+    }
 
     #[test]
     fn the_table_is_fit_for_every_client() {

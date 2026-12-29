@@ -5,7 +5,7 @@ use crate::icons::{self, Icon};
 use crate::keys::Action;
 use crate::live::{Board, Plug};
 use crate::theme;
-use crate::widgets::dim;
+use crate::widgets::{dim, menu_line};
 use eframe::egui;
 use egui::viewport::{ResizeDirection, ViewportCommand};
 use egui::{Align, Button, CursorIcon, Layout, Rect, RichText, Role, Sense, Ui, WidgetInfo, pos2, vec2};
@@ -145,8 +145,7 @@ fn name(app: &mut App, ui: &mut Ui, end: f32) {
             wanted = Some(Action::Load);
         }
         for project in app.start.others(app.board.as_ref()).take(8) {
-            let text = Button::new(project.name.as_str()).right_text(dim(ui, short_path(&project.folder)));
-            if ui.add_sized(vec2(ui.available_width(), theme::ROW), text).clicked() {
+            if menu_line(ui, &project.name, &short_path(&project.folder)) {
                 to_load = Some(project.folder.clone());
             }
         }
@@ -173,8 +172,7 @@ pub fn short_path(path: &str) -> String {
     }
 }
 fn entry(app: &App, ui: &mut Ui, action: Action) -> bool {
-    let key = dim(ui, app.keys.words(action));
-    ui.add_sized(vec2(ui.available_width(), theme::ROW), Button::new(crate::keys::deed_of(action).name).right_text(key)).clicked()
+    menu_line(ui, crate::keys::deed_of(action).name, &app.keys.words(action))
 }
 
 /// Run or pause, what has passed on the board, and how fast.

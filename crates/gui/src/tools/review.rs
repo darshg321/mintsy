@@ -1,16 +1,17 @@
 //! What the review says about the layout: what matters on this board, what is fine, and which common advice does not count here.
 //! While it is open, the places it speaks of are marked on the board.
 use crate::app::App;
-use crate::glance::{count, plain};
-use crate::icons::{self, Icon};
+use crate::glance::{capital, count, plain, three};
+use crate::icons::Icon;
 use crate::link::{Asked, Link};
 use crate::live::Board;
+use crate::read::{list, text, texts};
 use crate::shape::Point;
 use crate::stage::{Note, Thing};
 use crate::theme;
-use crate::widgets::{dim, link, mono, net_link, part_link};
+use crate::widgets::{dim, entry, link, mono, net_link, part_link};
 use eframe::egui;
-use egui::{Align, Button, CollapsingHeader, ComboBox, Label, Layout, Rect, RichText, ScrollArea, Sense, Ui, vec2};
+use egui::{Align, Button, CollapsingHeader, ComboBox, Label, Layout, RichText, ScrollArea, Sense, Ui};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -111,21 +112,10 @@ pub struct Review {
     typed: BTreeMap<String, String>,
 }
 
-fn texts(list: &Value) -> Vec<String> {
-    list.as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect()
-}
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
-}
 /// "narrowest track" and "0.1 mm"
 fn number(number: &Value) -> Option<(String, String)> {
-    let value = number["value"].as_f64()?;
-    // three digits that count, and no zeros at the end
-    let digits = (2 - value.abs().max(1e-9).log10().floor() as i32).clamp(0, 6) as usize;
-    let shown = format!("{value:.digits$}");
-    let shown = if shown.contains('.') { shown.trim_end_matches('0').trim_end_matches('.') } else { &shown };
-    let unit = number["unit"].as_str().unwrap_or_default();
-    Some((text(&number["what"]), format!("{shown} {unit}").trim_end().to_owned()))
+    let (value, unit) = (three(number["value"].as_f64()?), number["unit"].as_str().unwrap_or_default());
+    Some((text(&number["what"]), format!("{value} {unit}").trim_end().to_owned()))
 }
 fn area_name(word: &str) -> String {
     let name = match word {
@@ -139,10 +129,7 @@ fn area_name(word: &str) -> String {
         "mechanics" => "Connectors and mechanics",
         "test" => "Test and repair",
         "making" => "Making the board",
-        other => {
-            let mut letters = other.chars();
-            return letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect());
-        }
+        other => return capital(other),
     };
     name.to_owned()
 }
@@ -166,7 +153,7 @@ impl Remark {
                 nets: texts(&place["nets"]),
             }
         };
-        let places: Vec<Place> = remark["places"].as_array().into_iter().flatten().map(place).collect();
+        let places: Vec<Place> = list(&remark["places"]).map(place).collect();
         Self {
             verdict: Verdict::read(&remark["verdict"]),
             area: area_name(remark["area"].as_str().unwrap_or_default()),
@@ -199,7 +186,7 @@ impl Review {
         if let Some(answer) = self.makers_asked.as_ref().and_then(Asked::take) {
             self.makers_asked = None;
             if let Ok(answer) = answer {
-                let makers = answer["makers"].as_array().into_iter().flatten();
+                let makers = list(&answer["makers"]);
                 let usable = makers.filter(|maker| maker["title"].is_string());
                 self.makers = usable.map(|maker| (text(&maker["name"]), text(&maker["title"]))).collect();
                 if self.maker.is_empty() {
@@ -211,10 +198,10 @@ impl Review {
             self.asked = None;
             (self.reads, self.trouble) = match answer {
                 Ok(answer) => {
-                    let remarks = answer["remarks"].as_array().into_iter().flatten();
+                    let remarks = list(&answer["remarks"]);
                     let remarks = remarks.map(|remark| Remark::read(remark, board.picture.origin)).collect();
                     let (assumed, not_judged) = (texts(&answer["assumed"]), texts(&answer["not_judged"]));
-                    let open = answer["open"].as_array().into_iter().flatten();
+                    let open = list(&answer["open"]);
                     // what a regulator passes on is known as soon as the others are
                     let open = open.filter(|own| own["passes_on"] != true).map(Open::read).collect();
                     let stated = answer["stated"].as_object().into_iter().flatten();
@@ -456,34 +443,23 @@ fn head(app: &mut App, ui: &mut Ui) {
 fn one(ui: &mut Ui, board: &Board, index: usize, remark: &Remark, is_open: bool) -> Option<Way> {
     let c = theme::of(ui);
     let mut way = None;
-    let start = ui.cursor().min;
-    let back = ui.painter().add(egui::Shape::Noop);
-    ui.horizontal_top(|ui| {
-        let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-        let (icon, colour) = match remark.verdict {
-            Verdict::Serious => (Icon::Error, c.error),
-            Verdict::Worth => (Icon::Warning, c.warning),
-            _ => (Icon::Good, c.dim),
-        };
-        icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
-        ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 1.0;
-            let title = ui.add(Label::new(&remark.title).wrap().sense(Sense::click()));
-            title.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_open, &remark.title));
-            let text = dim(ui, &remark.reason);
-            let reason = ui.add(Label::new(text).wrap().sense(Sense::click()));
-            if title.union(reason).clicked() {
-                way = Some(Way::Toggle(index));
-            }
-            if is_open {
-                way = more(ui, board, remark).or(way.take());
-            }
-        });
+    let icon = match remark.verdict {
+        Verdict::Serious => (Icon::Error, c.error),
+        Verdict::Worth => (Icon::Warning, c.warning),
+        _ => (Icon::Good, c.dim),
+    };
+    entry(ui, icon, is_open, |ui| {
+        let title = ui.add(Label::new(&remark.title).wrap().sense(Sense::click()));
+        title.widget_info(|| egui::WidgetInfo::selected(egui::Role::Button, true, is_open, &remark.title));
+        let text = dim(ui, &remark.reason);
+        let reason = ui.add(Label::new(text).wrap().sense(Sense::click()));
+        if title.union(reason).clicked() {
+            way = Some(Way::Toggle(index));
+        }
+        if is_open {
+            way = more(ui, board, remark).or(way.take());
+        }
     });
-    if is_open {
-        let field = Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().top())).expand2(vec2(4.0, 1.0));
-        ui.painter().set(back, egui::Shape::rect_filled(field, 4.0, c.hover));
-    }
     ui.add_space(5.0);
     way
 }

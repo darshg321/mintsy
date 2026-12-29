@@ -1,14 +1,15 @@
 //! "Where should this project live?": a board that is opened for the first time gets a folder that the user chooses. Nothing is
 //! written before that, and no place is made up.
 use crate::app::App;
-use crate::icons::{self, Icon};
+use crate::icons::Icon;
 use crate::link::{Asked, Link};
+use crate::read::text;
 use crate::shelf::expand;
 use crate::theme;
 use crate::title::short_path;
-use crate::widgets::{caption, dim};
+use crate::widgets::{caption, dim, sign};
 use eframe::egui;
-use egui::{Button, RichText, Sense, TextEdit, Ui, vec2};
+use egui::{Button, RichText, TextEdit, Ui, vec2};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 
@@ -57,10 +58,7 @@ impl Question {
         }
         if let Some(answer) = self.asked.as_ref().and_then(Asked::take) {
             self.asked = None;
-            self.answer = Some(answer.map(|plan| Plan {
-                folder: plan["folder"].as_str().unwrap_or_default().to_owned(),
-                is_new: plan["is_new"] == true,
-            }));
+            self.answer = Some(answer.map(|plan| Plan { folder: text(&plan["folder"]), is_new: plan["is_new"] == true }));
         }
         let folder = self.folder.trim();
         if self.asked.is_none() && self.asked_for != folder {
@@ -147,8 +145,7 @@ pub fn show(app: &mut App, ui: &mut Ui) -> Option<(String, Decision)> {
             }
             Some(Err(why)) => {
                 ui.horizontal_top(|ui| {
-                    let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-                    icons::draw(ui.painter(), field, Icon::Error, c.error);
+                    sign(ui, Icon::Error, c.error);
                     ui.add(egui::Label::new(why).wrap().selectable(true));
                 });
             }

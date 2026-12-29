@@ -157,7 +157,7 @@ impl Keeper {
     pub fn outdated(harness: &Harness) -> Vec<String> {
         let changed = |(processor, origin): (&String, &Origin)| {
             let copy = &harness.programs.get(processor)?.file;
-            let from = kicad::expand_home(&origin.from);
+            let from = crate::file::expand(&origin.from);
             let is_same = match (contents(&from), project::disk::read(copy)) {
                 (Some(new), Some(old)) => new == old,
                 _ => true,

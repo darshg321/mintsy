@@ -29,7 +29,8 @@ export function level(net) {
 }
 
 // ---- how it is ----
-const matters = (finding) => finding.severity !== "info";
+/** More than a note, and it is so now: `over_ns` is when it has ended. */
+const matters = (finding) => finding.severity !== "info" && finding.over_ns === null;
 /** Findings that count: no small notes, and no consequences of others. */
 export const problems = () => live.findings.filter((finding) => matters(finding) && finding.cause === null);
 export const problemsAt = (name) => live.findings.filter((finding) => matters(finding) && (finding.parts.includes(name) || finding.nets.includes(name)));

@@ -9,7 +9,7 @@ use crate::shelf::{Shelf, expand};
 use crate::theme::{self, Coat};
 use crate::themes::{self, Theme};
 use crate::view::Ways;
-use crate::widgets::{cover, cut_label, dim, link, mono, row};
+use crate::widgets::{cover, cut_label, dim, is_pressed_beside, link, mono, row};
 use control::config::{Config, Entry, GROUPS, Kind, TABLE};
 use eframe::egui;
 use egui::{
@@ -194,9 +194,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             });
         });
     });
-    let elsewhere = ui.input(|input| {
-        input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !shown.response.rect.contains(at))
-    });
+    let elsewhere = is_pressed_beside(ui, shown.response.rect);
     if !stays || elsewhere && !egui::Popup::is_any_open(ui) {
         app.settings.page = None;
     }

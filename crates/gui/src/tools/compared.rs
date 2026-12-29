@@ -3,10 +3,11 @@ use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::link::{Asked, Link};
 use crate::live::Board;
+use crate::read::{list, number};
 use crate::theme;
-use crate::widgets::dim;
+use crate::widgets::{dim, sign};
 use eframe::egui;
-use egui::{Align, Button, Layout, Rect, RichText, Sense, Ui, vec2};
+use egui::{Align, Button, Layout, RichText, Ui};
 use serde_json::{Value, json};
 
 /// Between two looks at how far the two boards are, seconds.
@@ -35,10 +36,7 @@ struct Verdict {
 impl Verdict {
     fn read(value: &Value) -> Self {
         let says = |key: &str| -> Vec<String> {
-            let mut all: Vec<String> = value[key]
-                .as_array()
-                .into_iter()
-                .flatten()
+            let mut all: Vec<String> = list(&value[key])
                 .filter_map(|line| line["says"].as_str().or_else(|| line["finding"].as_str()))
                 .map(crate::glance::sentence)
                 .collect();
@@ -51,13 +49,13 @@ impl Verdict {
             }
             all
         };
-        let lines = |key: &str| value[key].as_array().into_iter().flatten().filter_map(|line| line["says"].as_str());
+        let lines = |key: &str| list(&value[key]).filter_map(|line| line["says"].as_str());
         Self {
             copper: says("only_with_copper"),
             ideal: says("only_with_ideal_wires"),
-            both: value["asked_about"].as_array().map_or(0, Vec::len),
+            both: list(&value["asked_about"]).len(),
             unseen: lines("did_not_appear").map(crate::glance::sentence).collect(),
-            seconds: value["ran_seconds"].as_f64().unwrap_or(0.0),
+            seconds: number(&value["ran_seconds"]),
         }
     }
     /// The answer in one sentence. It says nothing about what did not happen in that time.
@@ -152,8 +150,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     let mut close = false;
     let line = |ui: &mut Ui, icon: Icon, colour, says: &str, font| {
         ui.horizontal_top(|ui| {
-            let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-            icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
+            sign(ui, icon, colour);
             ui.add(egui::Label::new(RichText::new(says).font(font)).wrap());
         });
     };

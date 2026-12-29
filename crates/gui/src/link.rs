@@ -1,7 +1,9 @@
 //! The line between the window and the boards. The window never waits: a board is followed on a thread of its own, and every
 //! command is carried out on another one. Nothing else in the app starts threads.
 use crate::clock::Instant;
-use crate::live::{Board, Now, Watcher};
+use crate::coming::lock;
+pub use crate::coming::{Answer, Asked, Drawn, Seen, Wake};
+use crate::live::{Board, Watcher};
 use crate::picture::Picture;
 use crate::plan;
 use crate::schematic;
@@ -11,57 +13,20 @@ use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
-
-pub type Answer = Result<Value, String>;
-/// Has the window drawn again. Works from any thread.
-pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
 /// Between two looks for a board while there is none.
 const LOOK: Duration = Duration::from_millis(100);
 /// The longest wait for news from a paused board.
 const PATIENCE: Duration = Duration::from_millis(250);
 
-/// A command on its way.
-#[derive(Debug, Clone, Default)]
-pub struct Asked(Arc<Mutex<Option<Answer>>>);
-
-impl Asked {
-    /// The answer, once.
-    pub fn take(&self) -> Option<Answer> {
-        lock(&self.0).take()
-    }
-    pub fn is_there(&self) -> bool {
-        lock(&self.0).is_some()
-    }
-}
-
-/// A small picture that is being made.
-#[derive(Debug, Clone, Default)]
-pub struct Drawn(Arc<Mutex<Option<ColorImage>>>);
-
-impl Drawn {
-    /// The picture, once.
-    pub fn take(&self) -> Option<ColorImage> {
-        lock(&self.0).take()
-    }
-}
 type Job = Box<dyn FnOnce() + Send>;
 
 struct Errand {
     command: &'static str,
     given: Map<String, Value>,
     asked: Asked,
-}
-
-/// What the thread that follows the board has seen last.
-#[derive(Debug, Default, Clone)]
-pub struct Seen {
-    pub board: Option<Arc<Board>>,
-    pub now: Arc<Now>,
-    /// Why the board cannot be shown.
-    pub trouble: Option<String>,
 }
 
 pub struct Link {
@@ -88,13 +53,11 @@ struct Boards {
     changed: AtomicBool,
 }
 
-/// What `control` says while something takes long, like "Working out the copper of the board, 40 %".
+/// What `control` says while something takes long.
 static WORK: Mutex<String> = Mutex::new(String::new());
-/// The words, and how much of it is done if they say so.
+/// See `how_far`.
 pub fn work() -> Option<(String, Option<f32>)> {
-    let says = lock(&WORK).clone();
-    let done = says.strip_suffix('%').and_then(|says| says.trim_end().rsplit(' ').next()?.parse::<f32>().ok());
-    (!says.is_empty()).then_some((says, done.map(|percent| percent / 100.0)))
+    crate::coming::how_far(lock(&WORK).clone())
 }
 /// Nobody wants to wait for it: the board goes on without.
 pub fn skip_work() {
@@ -105,9 +68,6 @@ pub fn forget_work() {
     lock(&WORK).clear();
 }
 
-fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
-}
 fn table(given: Value) -> Map<String, Value> {
     if let Value::Object(table) = given { table } else { Map::new() }
 }
@@ -138,7 +98,7 @@ impl Link {
             let (desk, wake) = (desk.clone(), wake.clone());
             move || {
                 for errand in errands {
-                    *lock(&errand.asked.0) = Some(desk.call(errand.command, errand.given));
+                    errand.asked.put(desk.call(errand.command, errand.given));
                     wake();
                 }
             }
@@ -169,7 +129,7 @@ impl Link {
         let asked = Asked::default();
         let (desk, wake, answer) = (self.desk.clone(), self.wake.clone(), asked.clone());
         spawn("command", move || {
-            *lock(&answer.0) = Some(desk.call(command, table(given)));
+            answer.put(desk.call(command, table(given)));
             wake();
         });
         asked
@@ -224,7 +184,7 @@ impl Link {
         let _ = self.pictures.send(Box::new(move || {
             // without one there is only its name in the list
             let Ok(drawing) = kicad::draw(&file) else { return };
-            *lock(&answer.0) = Some(make(&Picture::new(&drawing)));
+            answer.put(make(&Picture::new(&drawing)));
             wake();
         }));
         drawn
@@ -247,7 +207,7 @@ impl Link {
         let (wake, answer) = (self.wake.clone(), asked.clone());
         spawn("dialog", move || {
             let file = ask();
-            *lock(&answer.0) = Some(Ok(json!(file)));
+            answer.put(Ok(json!(file)));
             wake();
         });
         asked
@@ -415,7 +375,7 @@ impl Follower {
         }
     }
 
-    fn follow(&self, watcher: &mut Watcher, live: &Live) {
+    fn follow(&self, watcher: &mut Watcher, live: &Arc<Live>) {
         let mut seen = lock(&self.seen);
         if seen.board.as_ref().is_none_or(|board| board.generation != live.generation) {
             return; // built again meanwhile, so its nets and parts may be others
@@ -467,8 +427,7 @@ impl Follower {
         if let Some((_, picture)) = self.drawn.as_ref().filter(|(old, _)| *old == shown) {
             return Some(picture.clone());
         }
-        let mut drawing = kicad::draw(&files.pcb).ok()?;
-        drawing.add_inner(&files.inner);
+        let drawing = files.drawing().ok()?;
         if drawing.parts.is_empty() {
             return None;
         }

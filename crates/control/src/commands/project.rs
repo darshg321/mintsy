@@ -55,14 +55,14 @@ fn made(project: &Project) -> Value {
     json!({ "name": project.name(), "folder": project.folder() })
 }
 fn chosen(args: &Args) -> PathBuf {
-    kicad::expand_home(args.must("folder"))
+    crate::file::expand(args.must("folder"))
 }
 pub fn plan(args: &Args) -> Result {
     let known = known()?;
     if let Some(project) = known.find(args.must("board"))? {
         return Ok(json!({ "name": project.name(), "folder": project.folder(), "is_new": false }));
     }
-    let place = known.plan(&kicad::expand_home(args.must("board")), &chosen(args), args.text("name"))?;
+    let place = known.plan(&crate::file::expand(args.must("board")), &chosen(args), args.text("name"))?;
     let name = place.folder.file_name().unwrap_or_default().to_string_lossy().into_owned();
     Ok(json!({ "name": name, "folder": place.folder, "is_new": place.is_new }))
 }
@@ -75,7 +75,7 @@ pub fn new(args: &Args) -> Result {
             project.name()
         ));
     }
-    known.make(&kicad::expand_home(board), &chosen(args), args.text("name")).map(|project| made(&project))
+    known.make(&crate::file::expand(board), &chosen(args), args.text("name")).map(|project| made(&project))
 }
 pub fn rename(args: &Args) -> Result {
     known()?.rename(args.must("name"), args.must("to")).map(|project| made(&project))

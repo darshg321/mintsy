@@ -1,11 +1,11 @@
 //! Small things that every dock is made of.
-use crate::glance::plain;
-use crate::icons;
+use crate::glance::{capital, plain};
+use crate::icons::{self, Icon};
 use crate::live::Board;
 use crate::stage::Thing;
 use crate::theme;
 use eframe::egui;
-use egui::{Align, FontId, Layout, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
+use egui::{Align, Color32, FontId, Layout, Rect, Response, RichText, Role, Sense, Stroke, Ui, WidgetInfo, vec2};
 
 /// A word that leads somewhere.
 pub fn link(ui: &mut Ui, text: &str) -> Response {
@@ -32,7 +32,7 @@ pub fn link_in(ui: &mut Ui, text: &str, font: FontId) -> Response {
     if is_cut { response.on_hover_text(text) } else { response }
 }
 /// One line that ends in dots where the room does.
-fn cut(text: &str, galley: &egui::Galley, room: f32, colour: egui::Color32) -> egui::text::LayoutJob {
+fn cut(text: &str, galley: &egui::Galley, room: f32, colour: Color32) -> egui::text::LayoutJob {
     let font = galley.job.sections.first().map_or_else(theme::text, |section| section.format.font_id.clone());
     let mut job = egui::text::LayoutJob::simple_singleline(text.to_owned(), font, colour);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room);
@@ -61,9 +61,7 @@ pub fn caption(ui: &mut Ui, wide: f32, text: RichText) -> Response {
 /// A name at the left and a value at the right.
 pub fn line(ui: &mut Ui, name: &str, value: &str) {
     ui.horizontal(|ui| {
-        let mut capital = name.chars();
-        let name = capital.next().map_or_else(String::new, |first| first.to_uppercase().chain(capital).collect());
-        let name = dim(ui, name);
+        let name = dim(ui, capital(name));
         ui.label(name);
         let is_number = value.contains(|c: char| c.is_ascii_digit());
         let text = if is_number { mono(value) } else { RichText::new(value) };
@@ -92,6 +90,33 @@ pub fn row(ui: &mut Ui, says: &str, is_chosen: bool, add: impl FnOnce(&mut Ui)) 
     response
 }
 
+/// The sign before a text that says how bad it is, as high as the first line of that.
+pub fn sign(ui: &mut Ui, icon: Icon, colour: Color32) {
+    let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
+    icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
+}
+/// Something with a sign that can take several lines. The one that is meant has a brighter ground.
+pub fn entry(ui: &mut Ui, (icon, colour): (Icon, Color32), is_here: bool, add: impl FnOnce(&mut Ui)) {
+    let start = ui.cursor().min;
+    let back = ui.painter().add(egui::Shape::Noop);
+    ui.horizontal_top(|ui| {
+        sign(ui, icon, colour);
+        ui.vertical(|ui| {
+            ui.spacing_mut().item_spacing.y = 1.0;
+            add(ui);
+        });
+    });
+    if is_here {
+        let field = Rect::from_min_max(start, egui::pos2(ui.max_rect().right(), ui.cursor().top())).expand2(vec2(4.0, 1.0));
+        ui.painter().set(back, egui::Shape::rect_filled(field, 4.0, theme::of(ui).hover));
+    }
+}
+/// A line of a menu with its key or what else there is to say. Returns whether it was clicked.
+pub fn menu_line(ui: &mut Ui, text: &str, key: &str) -> bool {
+    let key = dim(ui, key);
+    ui.add_sized(vec2(ui.available_width(), theme::ROW), egui::Button::new(text).right_text(key)).clicked()
+}
+
 /// A link to a part or net. Returns where it leads if it was clicked.
 pub fn part_link(ui: &mut Ui, name: &str) -> Option<Thing> {
     link(ui, name).clicked().then(|| Thing::part(name))
@@ -106,10 +131,14 @@ pub fn net_link(ui: &mut Ui, board: &Board, net: Option<&str>) -> Option<Thing> 
     }
 }
 
+/// Whether the mouse was pressed beside a window that lies over the others.
+pub fn is_pressed_beside(ui: &Ui, window: Rect) -> bool {
+    ui.input(|input| input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !window.contains(at)))
+}
 /// Keeps the mouse off the board while a window is open over it: no hints from below, and a click beside the window only closes that.
 pub fn cover(ui: &Ui) {
     let room = ui.content_rect();
-    let below = egui::Rect::from_min_max(egui::pos2(room.left(), room.top() + theme::TITLE_HEIGHT), room.max);
+    let below = Rect::from_min_max(egui::pos2(room.left(), room.top() + theme::TITLE_HEIGHT), room.max);
     let area = egui::Area::new(egui::Id::unique("cover")).order(egui::Order::Middle).fixed_pos(below.min);
     area.show(ui, |ui| _ = ui.allocate_response(below.size(), egui::Sense::click_and_drag()));
 }

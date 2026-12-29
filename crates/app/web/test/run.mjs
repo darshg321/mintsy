@@ -170,6 +170,12 @@ try {
   button($("tools"), "Faults").fire("click");
   assert.ok(tool.hidden, "a second click closes a tool");
 
+  // what was so until something was changed is no problem any more
+  const now = live.findings;
+  modules.live.changed({ findings: [{ severity: "error", message: "it was so", over_ns: 5 }, { severity: "error", message: "it is so" }] });
+  assert.deepEqual(modules.glance.problems().map((finding) => finding.message), ["it is so"]);
+  modules.live.changed({ findings: now });
+
   // ---- nothing is out of reach ----
   const commands = await (await fetch("/commands.json")).json();
   for (const command of commands) {
@@ -188,6 +194,10 @@ try {
   const { read } = modules.forms;
   assert.deepEqual(read({ kind: "table" }, { value: "VBUS=J1.A4,J1.B4\nGND=J1.A1" }), { VBUS: ["J1.A4", "J1.B4"], GND: "J1.A1" });
   assert.deepEqual([read({ kind: "texts" }, { value: "a b, c" }), read({ kind: "any" }, { value: "[1,2]" }), read({ kind: "number" }, { value: "" })], [["a b", "c"], [1, 2], undefined]);
+  // what nobody has touched is left out, also a choice, and a flag that is on
+  assert.deepEqual([[false, false], [true, false], [false, true], [true, true]].map(([on, checked]) => read({ kind: "flag", on }, { checked })), [undefined, false, true, undefined]);
+  location.hash = "#do=physics";
+  await until("a choice", () => $("beside").querySelector("select")?.value === "");
   location.hash = "#do=measure";
   await until("the form", () => $("beside").querySelector("h2")?.textContent === "measure");
   $("beside").querySelector("input").value = "VBUS";

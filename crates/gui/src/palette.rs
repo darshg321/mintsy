@@ -7,7 +7,7 @@ use crate::link::Asked;
 use crate::live::{Board, Now};
 use crate::stage::Thing;
 use crate::theme;
-use crate::widgets::{caption, cover, cut_label, dim, mono, row};
+use crate::widgets::{caption, cover, cut_label, dim, is_pressed_beside, mono, row};
 use control::commands::{all, find};
 use control::{Command, Kind, text};
 use eframe::egui;
@@ -108,9 +108,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    let elsewhere = ui.input(|input| {
-        input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !shown.response.rect.contains(at))
-    });
+    let elsewhere = is_pressed_beside(ui, shown.response.rect);
     let has_popup = egui::Popup::is_any_open(ui);
     let is_left = elsewhere && !has_popup;
     if app.palette.is_none() {
@@ -262,11 +260,10 @@ fn things(board: &Board, now: &Now) -> Vec<Hit> {
         .iter()
         .enumerate()
         .map(|(index, net)| hit(plain(net), volts(now.volts(index)), "net", Thing::Net(net.clone())));
-    let problems = now.problems.iter().filter(|problem| problem.is_open()).filter_map(|problem| {
-        let thing =
-            problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net))?;
-        Some(hit(&problem.message, String::new(), "problem", thing))
-    });
+    let problems =
+        now.problems.iter().filter(|problem| problem.is_open()).filter_map(|problem| {
+            Some(hit(&problem.message, String::new(), "problem", crate::tools::problems::place_of(problem)?))
+        });
     let settings = board.settings.iter().flat_map(|(part, settings)| {
         settings.iter().map(|setting| hit(&setting.name, part.clone(), "setting", Thing::part(part)))
     });
@@ -354,11 +351,6 @@ fn score(wanted: &str, name: &str) -> Option<i32> {
 }
 
 // ---- a form for a command -------------------------------------------------------------------------------------------------
-/// A question that needs nothing more is asked at once; what changes the board waits for a click.
-fn is_question(command: &Command) -> bool {
-    let asks = ["What", "List", "How", "Everything", "Serial ports", "USB"];
-    command.args.iter().all(|arg| !arg.needed) && asks.iter().any(|start| command.about.starts_with(start))
-}
 /// What was typed, as the kind of value that the argument wants.
 fn read(kind: Kind, typed: &str) -> Value {
     match kind {
@@ -393,13 +385,14 @@ impl Form {
         });
         ui.add_space(4.0);
         let is_new = std::mem::take(&mut self.is_new);
-        let mut goes = is_new && is_question(self.command);
+        let mut goes = is_new && self.command.is_question();
         // the first field that is still empty gets the keyboard
         let mut is_waiting = is_new && !goes;
         Frame::NONE.inner_margin(Margin::symmetric(4, 0)).show(ui, |ui| {
             for arg in self.command.args {
                 if arg.kind == Kind::Flag {
-                    ui.checkbox(self.flags.entry(arg.name).or_default(), arg.name.replace('_', " ")).on_hover_text(arg.about);
+                    ui.checkbox(self.flags.entry(arg.name).or_insert(arg.is_on), arg.name.replace('_', " "))
+                        .on_hover_text(arg.about);
                     continue;
                 }
                 ui.horizontal(|ui| {
@@ -447,7 +440,10 @@ impl Form {
                 let typed = self.texts.get(arg.name)?.trim();
                 (!typed.is_empty()).then(|| (arg.name.to_owned(), read(arg.kind, typed)))
             });
-            let flags = self.flags.iter().filter(|(_, on)| **on).map(|(name, _)| ((*name).to_owned(), Value::Bool(true)));
+            let flags = self.command.args.iter().filter_map(|arg| {
+                let is_on = *self.flags.get(arg.name)?;
+                (is_on != arg.is_on).then(|| (arg.name.to_owned(), Value::Bool(is_on)))
+            });
             let given: Map<String, Value> = texts.chain(flags).collect();
             self.answer = None;
             self.asked = Some(app.link.ask(self.command.name, given.into()));
@@ -549,12 +545,5 @@ mod tests {
             json!({ "VBUS": "J1.A4", "GND": ["J1.A1", "J1.A12"], "volts": 5 })
         );
         assert_eq!(read(Kind::Table, "{\"a\": 1}"), json!({ "a": 1 }));
-    }
-
-    #[test]
-    fn only_questions_are_asked_without_a_click() {
-        let asks = |name: &str| is_question(find(name).unwrap());
-        assert!(asks("board") && asks("findings") && asks("sessions") && asks("usb"));
-        assert!(!asks("reset") && !asks("stop") && !asks("usb connect") && !asks("repair") && !asks("net") && !asks("pause"));
     }
 }

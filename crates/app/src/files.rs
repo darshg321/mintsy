@@ -1,4 +1,5 @@
 //! Files on this computer for the page: completing a path, and boards that were dropped on the page.
+use control::file::expand;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -12,14 +13,6 @@ const KEPT: Duration = Duration::from_hours(24 * 30);
 /// Where the page keeps something from one time to the next: it may get lost, but should not.
 #[derive(Debug, Clone)]
 pub struct Shelf(PathBuf);
-
-/// `~` at the start of a path is the home folder.
-pub fn expand(path: &str) -> PathBuf {
-    match (path.strip_prefix('~'), std::env::home_dir()) {
-        (Some(rest), Some(home)) if rest.is_empty() || rest.starts_with('/') => home.join(rest.trim_start_matches('/')),
-        _ => PathBuf::from(path),
-    }
-}
 
 impl Shelf {
     pub const fn new(folder: PathBuf) -> Self {
@@ -110,7 +103,5 @@ mod tests {
         assert!(found.contains(&format!("{folder}src/")) && found.contains(&format!("{folder}Cargo.toml")), "{found:?}");
         assert!(!inside(&folder, true).contains(&format!("{folder}Cargo.toml")));
         assert_eq!(inside("/no/such/folder/", false), Vec::<String>::new());
-        assert_eq!(expand("~/x"), std::env::home_dir().unwrap().join("x"));
-        assert_eq!(expand("~x"), Path::new("~x"));
     }
 }

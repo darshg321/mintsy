@@ -54,13 +54,15 @@ export function problemsView() {
         asked = performance.now();
         call("board").then(need, () => {});
       }
-      const key = JSON.stringify(live.findings.map((f) => [f.message, f.cause, f.evidence]));
+      const key = JSON.stringify(live.findings.map((f) => [f.message, f.cause, f.evidence, f.over_ns]));
       if (key === seen) return;
       seen = key;
       const serious = problems();
-      const small = live.findings.filter((f) => f.severity === "info" && f.cause === null);
+      const small = live.findings.filter((f) => f.severity === "info" && f.cause === null && f.over_ns === null);
+      const over = live.findings.filter((f) => f.severity !== "info" && f.over_ns !== null);
+      const folded = (title, own) => (own.length ? [fold(title, h("ul", { class: "findings" }, ...own.map((f) => findingRow(f))))] : []);
       list.replaceChildren(...(serious.length ? serious.map((f) => findingRow(f)) : [h("li", {}, "Nothing so far.")]));
-      notes.replaceChildren(...(small.length ? [fold(count(small.length, "small note"), h("ul", { class: "findings" }, ...small.map((f) => findingRow(f))))] : []));
+      notes.replaceChildren(...folded(count(small.length, "small note"), small), ...folded(`${count(over.length, "problem")} until something was changed`, over));
     },
   };
 }

@@ -140,6 +140,21 @@ fn the_demo_board_runs_and_answers_to_hands() {
     assert!(page.live.spec.parts.is_empty(), "the window hears that there is no board any more");
 }
 
+/// The button and the light of a Pico are parts of the board, and somebody has to find them on the picture.
+#[test]
+fn what_is_on_a_module_is_in_the_drawing() {
+    let mut page = Page::new();
+    let board = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../boards/pico/hardware/Pico.kicad_pro");
+    page.ask("load", json!({ "board": board, "temporary": true, "paused": true })).unwrap();
+    let mut parcel = page.board.take().unwrap();
+    let place = parcel.head["drawing"].take();
+    let drawing: Drawing = serde_json::from_slice(&parcel.take(&place).unwrap()).unwrap();
+    let controls = parcel.head["controls"]["controls"].as_array().unwrap();
+    let on_module = controls.iter().filter_map(|control| control["part"].as_str()).find(|part| part.starts_with("U1/")).unwrap();
+    assert!(drawing.parts.iter().any(|part| part.reference == on_module), "{on_module}");
+    page.ask("stop", json!({})).unwrap();
+}
+
 #[test]
 fn a_review_of_a_project_is_for_another_worker() {
     let Some(demo) = demo() else { return };

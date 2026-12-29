@@ -101,13 +101,25 @@ fn run_and_pause() {
     let mut bench = Bench::new();
     bench.click_on("Pause");
     bench.wait("it to stand still", |app| !app.now.running);
+    // what is measured again and again is that of now, and not of the last time that it was asked while the board ran
+    let is_of_now = |app: &App| {
+        let time = app.supplied.reads.as_ref().and_then(|reads| reads["time"].as_f64());
+        time == Some((app.now.ns / 1000) as f64 / 1e6)
+    };
+    let soon = |start: Instant| assert!(start.elapsed() < Duration::from_secs(8), "it was asked by the clock on the wall");
+    let start = Instant::now();
+    bench.wait("what the supplies deliver", is_of_now);
+    soon(start);
     let at = bench.app().now.ns;
     bench.pass(200);
     assert_eq!(bench.app().now.ns, at);
     // with nothing to show there is nothing to draw
     assert!(!bench.harness.ctx.has_requested_repaint(), "{:?}", bench.harness.ctx.repaint_causes());
     bench.key(Modifiers::NONE, Key::F10);
+    let start = Instant::now();
     bench.wait("a millisecond to pass", |app| app.now.ns == at + 1_000_000);
+    bench.wait("what the supplies deliver after it", is_of_now);
+    soon(start);
     bench.key(Modifiers::NONE, Key::F5);
     bench.wait("it to run", |app| app.now.running && app.now.ns > at + 2_000_000);
 }

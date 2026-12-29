@@ -9,9 +9,34 @@ fn on(name: &str) -> Option<Session> {
     e2e::is_here(name).then(|| Session::load(&board(name), &[]))
 }
 
+/// Whether something is said to be silent as if the board was to blame.
+fn is_blamed(hands: &Session) -> bool {
+    let findings = hands.ask("findings", &json!({ "all": true }));
+    findings["findings"].as_array().unwrap().iter().any(|f| f["kind"] == "silent" && f["severity"] != "info")
+}
+
 /// `was` and `is` of something that changed.
 fn moved(change: &Value) -> (Value, Value) {
     (change["was"].clone(), change["is"].clone())
+}
+
+/// A finger may be on a button already when the board starts. One that was put there twice has left it when it comes up.
+#[test]
+fn a_button_that_is_held_from_the_start() {
+    let Some(hands) = on("demo") else { return };
+    let hold = || hands.ask("hold", &json!({ "part": "SW3", "react": 0 }));
+    hold();
+    hands.ask("reset", &json!({}));
+    hold();
+    hands.run(0.5);
+    assert_eq!(hands.processor("U1"), "held in reset");
+    assert!(!is_blamed(&hands), "somebody holds its reset button");
+    hands.part("release", "SW3");
+    hands.run(0.1);
+    // now it is the board
+    hands.ask("fault", &json!({ "fault": "short /RESET GND" }));
+    hands.run(0.5);
+    assert!(is_blamed(&hands), "nobody holds it any more");
 }
 
 #[test]
@@ -25,10 +50,7 @@ fn ultisense() {
     assert_eq!(pressed["while_pressed"]["processors"]["U1"]["is"]["state"], "held in reset", "{pressed}");
     assert!(pressed["after_release"]["printed"].to_string().contains("entry 0x"), "the ROM speaks: {pressed}");
     assert_eq!(hands.processor("U1"), "running");
-    // that was a finger, not a mistake of the board
-    let about = hands.ask("findings", &json!({ "about": "U1" }));
-    let silent = |f: &Value| f["kind"] == "silent" && f["severity"] != "info";
-    assert!(!about["findings"].as_array().unwrap().iter().any(silent), "{about}");
+    assert!(!is_blamed(&hands), "that was a finger, not a mistake of the board");
 
     // BOOT held while RESET is pressed: the ROM waits for a download
     hands.part("hold", "SW2");
