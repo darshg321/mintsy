@@ -173,14 +173,6 @@ fn one(app: &mut App, ui: &mut Ui, chip: &str, own: &str) -> Option<Value> {
 fn several(app: &mut App, ui: &mut Ui, chip: &str) -> Option<Value> {
     let mut goes = false;
     let mut pieces = app.programs.pieces.remove(chip)?;
-    for piece in &mut pieces {
-        ui.horizontal(|ui| {
-            let name = piece.file.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
-            let field = ui.add(TextEdit::singleline(&mut piece.at).hint_text("0x...").font(theme::mono()).desired_width(84.0));
-            field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Address of {name}")));
-            cut_label(ui, name.into()).on_hover_text(piece.file.to_string_lossy());
-        });
-    }
     let mut stays = true;
     ui.horizontal(|ui| {
         let is_ready = pieces.iter().all(|piece| !piece.at.trim().is_empty());
@@ -190,6 +182,11 @@ fn several(app: &mut App, ui: &mut Ui, chip: &str) -> Option<Value> {
         let text = dim(ui, format!("{} files, together one image of the flash", pieces.len()));
         ui.label(text);
     });
+    // beside each other where there is room: what is to be done with them stays in sight
+    let across = (ui.available_width() / 300.0).max(1.0) as usize;
+    for line in pieces.chunks_mut(across) {
+        ui.columns(across, |columns| line.iter_mut().zip(columns).for_each(|(piece, ui)| one_of_several(ui, piece)));
+    }
     let files = goes.then(|| pieces.iter().map(|piece| format!("{}={}", piece.at.trim(), piece.file.display())).collect());
     if stays {
         app.programs.pieces.insert(chip.to_owned(), pieces);
@@ -197,4 +194,13 @@ fn several(app: &mut App, ui: &mut Ui, chip: &str) -> Option<Value> {
         app.programs.typed.remove(chip);
     }
     files
+}
+
+fn one_of_several(ui: &mut Ui, piece: &mut Piece) {
+    ui.horizontal(|ui| {
+        let name = piece.file.file_name().map_or_default(|name| name.to_string_lossy().into_owned());
+        let field = ui.add(TextEdit::singleline(&mut piece.at).hint_text("0x...").font(theme::mono()).desired_width(76.0));
+        field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::TextInput, true, format!("Address of {name}")));
+        cut_label(ui, name.into()).on_hover_text(piece.file.to_string_lossy());
+    });
 }
