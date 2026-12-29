@@ -1,0 +1,12 @@
+name = "Antennas"
+description = "Antennas in the copper, as a chip or in a socket"
+status = "assumed"
+generic = true
+rank = 45
+leaves_out = "everything that is radio"
+model = "TestPoint"
+kind = "connector"
+note = "nothing is simulated of an antenna"
+
+[[match]]
+when = [{ symbol = ["*:Antenna", "*:Antenna_*"] }, { refs = ["AE", "ANT"], pins = 1 }, { refs = ["AE", "ANT"], pins = 2 }]

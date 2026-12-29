@@ -49,6 +49,11 @@ when = [
 ]
 params = { closed = false }
 
+# the case has a pad of its own
+[[match]]
+when = [{ symbol = ["*:SW_Push_Shielded", "Switch:CK_KMS2xxG*"], pins = 3 }]
+params = { closed = false }
+
 [[match]]
 when = [{ id = ["*button*", "*tact*", "TS-1187*", "B3F-*", "PTS645*", "GT-TC*"], refs = ["SW", "S", "KEY", "BTN", "BUT", "BUTTON", "PB", "BOOT", "RST", "RESET", "K"], pins = 4 }]
 assumed = "legs 1 and 2 are taken as one contact and 3 and 4 as the other, as on nearly all buttons with four legs"

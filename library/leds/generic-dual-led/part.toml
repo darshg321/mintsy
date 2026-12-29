@@ -1,0 +1,51 @@
+name = "Two LEDs in one case"
+description = "Pairs of LEDs, by symbol: with a common pin, with four pins, or one against the other"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "brightness, temperature, which colour is which"
+model = "DiodeArray"
+kind = "passive"
+assumed = "typical voltages"
+
+[[match]]
+when = [{ symbol = ["*:LED_*", "LED:*"], named = ["A1", "A2", "K"], pins = 3 }]
+
+[match.params]
+junctions = [
+  { a = "A1", k = "K", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+  { a = "A2", k = "K", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+]
+
+[[match]]
+when = [{ symbol = ["*:LED_*", "LED:*"], named = ["K1", "K2", "A"], pins = 3 }]
+
+[match.params]
+junctions = [
+  { a = "A", k = "K1", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+  { a = "A", k = "K2", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+]
+
+[[match]]
+when = [{ symbol = ["*:LED_*", "LED:*"], named = ["A1", "A2", "K1", "K2"], pins = 4 }]
+
+[match.params]
+junctions = [
+  { a = "A1", k = "K1", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+  { a = "A2", k = "K2", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+]
+
+# lights either way: which of its two LEDs says the direction of the current
+[[match]]
+when = [{ symbol = ["*:LED_Dual_Bidirectional*"], pins = 2 }]
+pads = { 1 = "K", 2 = "A" }
+
+[match.params]
+junctions = [
+  { a = "A", k = "K", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+  { a = "K", k = "A", vf = 2.0, ohms = 15.0, amps_max = 0.03, color = "" },
+]
+
+[match.functions]
+K = ["KA"]
+A = ["AK"]

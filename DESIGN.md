@@ -201,7 +201,8 @@ share a name.
 | `Npn` / `Pnp` | `B` `C` `E` | `gain`, `vbe`, `ohms_on`, `amps_max` |
 | `DiodeArray` (pairs, clamps, RGB LEDs) | `A` `K` `COM` `A1` `K2` `R` `G` `B` `IO1` .. | `junctions`, or `volts` / `standoff` / `zener` |
 | `Thermistor` / `Potentiometer` | `1` `2` / `1` `W` `3` | `ohms`, `beta`, `temperature_c` / `ohms`, `position` |
-| `Selector` (change-over switch) | `COM` `T1` .. `T4` | `position`, 0 = none |
+| `Selector` (change-over switch) | `COM` `T1` .. `T12` | `position`, 0 = none |
+| `Encoder` (rotary encoder) | `A` `B` `C` | `turn`, clicks to the right |
 | `Relay` | `COIL1` `COIL2` `COM` `NO` `NC` | `coil` (volts), `watts`, `pull_in`, `drop_out` |
 | `Unmodelled` | pad numbers | |
 

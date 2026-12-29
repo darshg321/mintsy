@@ -300,8 +300,10 @@ fn inside(entry: &Entry) -> Checked {
         let message = if is_module { "is missing: a Module consists of parts" } else { "is only for the model Module" };
         return fail(at!["inside"], message);
     }
-    let pads: Vec<&String> =
-        entry.package.iter().flat_map(|package| package.pads.values()).chain(entry.functions.keys()).collect();
+    let packages = entry.package.iter().chain(entry.matches.iter().flat_map(|own| &own.package));
+    let functions = entry.functions.keys().chain(entry.matches.iter().flat_map(|own| own.functions.keys()));
+    let named = entry.pads.values().chain(entry.matches.iter().flat_map(|own| own.pads.values()));
+    let pads: Vec<&String> = packages.flat_map(|package| package.pads.values()).chain(functions).chain(named).collect();
     for (index, part) in entry.inside.iter().enumerate() {
         if part.reference.is_empty() || part.reference.contains(['/', '.', ' ']) {
             return fail(at!["inside", index, "ref"], "must be a plain name, like U1");

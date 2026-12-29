@@ -1,6 +1,7 @@
 //! Diodes, LEDs, connectors and capacitors.
 use crate::coupling::Coupling;
 use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use kit::passive::join_pads;
 use serde_json::{Value, json};
 
 /// A junction as the solver sees it: a fixed forward voltage behind a small resistance, or open.
@@ -126,7 +127,7 @@ impl Diode {
 
 impl Part for Diode {
     fn start(&mut self, ctx: &mut Ctx) {
-        if let (Some(anode), Some(cathode)) = (ctx.soldered_pin("A"), ctx.soldered_pin("K")) {
+        if let (Some(anode), Some(cathode)) = (join_pads(ctx, "A"), join_pads(ctx, "K")) {
             self.junction = Some(Junction::new(ctx, anode, cathode, self.vf, self.ohms));
         }
     }

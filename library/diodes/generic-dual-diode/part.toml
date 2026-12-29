@@ -1,0 +1,346 @@
+# The pads are in the names of these symbols, "KAK": the names of their pins are wrong in some of them (KiCad 10.0.0,
+# D_Schottky_Dual_CommonCathode_KAA_Parallel and most of those in series), so they do not count.
+name = "Two diodes in one case"
+description = "Pairs of diodes without an entry of their own, by symbol"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "reverse leakage, capacitance, recovery, temperature"
+model = "DiodeArray"
+by_pad = true
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_CommonAnode_AKK*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "K1", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_CommonAnode_KAK*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K1", 2 = "COM", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_CommonAnode_KKA*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_CommonCathode_AAK*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "A2", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_CommonCathode_AKA*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "A2", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "COM", 3 = "A2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_CommonCathode_KAA*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "A2", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "A1", 3 = "A2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_Series_ACK*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "COM", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_Series_AKC*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_Series_CAK*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "A1", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_Series_CKA*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "K2", 3 = "A1" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_Series_KAC*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K2", 2 = "A1", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Schottky_Dual_Series_KCA*"], pins = 3 }]
+assumed = "generic Schottky figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+  { a = "COM", k = "K2", vf = 0.35, ohms = 0.5, amps_max = 1.0 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K2", 2 = "COM", 3 = "A1" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_CommonAnode_AKK*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "K1", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_CommonAnode_KAK*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K1", 2 = "COM", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_CommonAnode_KKA*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "COM", k = "K1", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_CommonCathode_AAK*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "A2", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_CommonCathode_AKA*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "A2", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "COM", 3 = "A2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_CommonCathode_KAA*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "A2", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "A1", 3 = "A2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_Series_ACK*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "COM", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_Series_AKC*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "K2", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_Series_CAK*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "A1", 3 = "K2" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_Series_CKA*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "COM", 2 = "K2", 3 = "A1" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_Series_KAC*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K2", 2 = "A1", 3 = "COM" }
+
+[[match]]
+when = [{ symbol = ["*:D_Dual_Series_KCA*"], pins = 3 }]
+assumed = "generic silicon figures, not taken from this part's datasheet"
+
+[match.params]
+junctions = [
+  { a = "A1", k = "COM", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+  { a = "COM", k = "K2", vf = 0.7, ohms = 0.5, amps_max = 0.15 },
+]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "K2", 2 = "COM", 3 = "A1" }

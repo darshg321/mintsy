@@ -89,7 +89,12 @@ pub fn expand(library: &Library, wiring: &mut Wiring) -> anyhow::Result<Vec<Plac
                 nets.insert(name.clone(), net);
             }
         }
+        let shared = |net: &String| inside.iter().flat_map(|part| part.wires.values()).filter(|other| *other == net).count() > 1;
         for part in inside {
+            // a smaller variant, with fewer pads, has fewer of the parts
+            if !part.wires.values().any(|net| pads.contains_key(net) || shared(net)) {
+                continue;
+            }
             let mut pins = Vec::new();
             for (role, name) in &part.wires {
                 if name.is_empty() {

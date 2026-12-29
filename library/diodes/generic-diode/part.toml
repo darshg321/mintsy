@@ -7,13 +7,21 @@ generic = true
 rank = 60
 leaves_out = "reverse leakage, capacitance, recovery, temperature"
 
+# a Zener diode whose value is its voltage: "3.3V", "5V1"
+[[match]]
+when = [{ symbol = ["*:D_Zener", "*:D_Zener_Small*", "*:D_Zener_Filled", "*:D_Zener_45deg*"], id = ["{zener}", "{zener}V", "{zener}V *", "{zener}V,*", "{zener}V/*", "{zener}±*"], pins = 2 }]
+model = "DiodeArray"
+assumed = "a Zener diode of this voltage and 0.3 W; how steep it is differs"
+params = { vf = 0.7, watts = 0.3, ohms = 10.0 }
+pads = { 1 = "K", 2 = "A", A = "A", K = "K", C = "K" }
+
 [[match]]
 when = [{ symbol = ["*:D_Zener*", "*:D_TVS*", "Diode:SMAJ*", "Diode:SMBJ*", "Power_Protection:*", "*:Varistor*"] }]
 model = "Unmodelled"
 note = "voltage clamps are not simulated"
 
 [[match]]
-when = [{ symbol = ["*:D_Schottky*", "*:*Schottky*"], pins = 2 }, { refs = ["D"], id = ["*schottky*"], pins = 2 }, { symbol = ["Diode:*"], description = ["*Schottky*"], pins = 2 }]
+when = [{ symbol = ["*:D_Schottky*", "*:*Schottky*"], pins = 2 }, { refs = ["D"], id = ["*schottky*"], pins = 2 }, { symbol = ["Diode:*"], description = ["*Schottky*"], pins = 2 }, { symbol = ["Diode:*"], description = ["*Schottky*"], named = ["A", "K", "NC"], pins = 3 }, { symbol = ["*:D_Schottky_AAK", "*:D_Schottky_AKA", "*:D_Schottky_AKK", "*:D_Schottky_KAA", "*:D_Schottky_KAK", "*:D_Schottky_KKA"], pins = 3 }]
 model = "Diode"
 assumed = "generic Schottky figures, not taken from this part's datasheet"
 params = { vf = 0.35, amps_max = 1.0 }
@@ -24,7 +32,7 @@ footprint = ["Diode_SMD:D_SOD*", "Diode_SMD:D_SM*", "Diode_SMD:D_M*", "Diode_SMD
 pads = { 1 = "K", 2 = "A" }
 
 [[match]]
-when = [{ symbol = ["*:D", "*:D_Small*", "*:D_Filled", "*:*Diode*"], pins = 2 }, { symbol = ["Diode:*"], pins = 2 }]
+when = [{ symbol = ["*:D", "*:D_Small*", "*:D_Filled", "*:D_45deg*", "*:*Diode*"], pins = 2 }, { symbol = ["Diode:*"], pins = 2 }, { symbol = ["Diode:*"], named = ["A", "K", "NC"], pins = 3 }, { symbol = ["*:D_AAK", "*:D_AKA", "*:D_AKK", "*:D_KAA", "*:D_KAK", "*:D_KKA"], pins = 3 }]
 model = "Diode"
 assumed = "generic silicon diode figures, not taken from this part's datasheet"
 params = { vf = 0.7, amps_max = 0.15 }

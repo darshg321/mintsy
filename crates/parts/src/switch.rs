@@ -5,12 +5,12 @@ use kit::passive::join_pads;
 use kit::values::whole;
 use serde_json::{Value, json};
 
-const CONTACT_OHMS: f64 = 0.05;
+pub(crate) const CONTACT_OHMS: f64 = 0.05;
 
 /// A mechanical contact makes and breaks several times before it rests. J. Ganssle, "A Guide to Debouncing", measured 18
 /// kinds of switches: 1.6 ms on average, 6.2 ms at worst. Here that is 1 to 6 extra makes, 0.02 to 0.42 ms apart.
-struct Bounce {
-    on: bool,
+pub(crate) struct Bounce {
+    pub on: bool,
     /// Changes yet to come.
     left: u32,
     /// State of a xorshift generator, from the reference: every run is the same, every switch is different.
@@ -20,7 +20,7 @@ struct Bounce {
 impl Bounce {
     const REST: u32 = 0;
 
-    fn new(spec: &PartSpec) -> Self {
+    pub fn new(spec: &PartSpec) -> Self {
         let seed = spec
             .reference
             .bytes()
@@ -39,7 +39,7 @@ impl Bounce {
         ctx.after(pause, Self::REST);
     }
     /// The contact has just been moved.
-    fn start(&mut self, ctx: &mut Ctx) {
+    pub fn start(&mut self, ctx: &mut Ctx) {
         ctx.cancel(Self::REST);
         self.left = 0;
         if self.on {
@@ -48,18 +48,18 @@ impl Bounce {
         }
     }
     /// The pause is over. True when the contact is where it was moved to, false when it has sprung back once more.
-    fn step(&mut self, ctx: &mut Ctx) -> bool {
+    pub fn step(&mut self, ctx: &mut Ctx) -> bool {
         self.left = self.left.saturating_sub(1);
         if self.left > 0 {
             self.wait(ctx);
         }
         self.left.is_multiple_of(2)
     }
-    fn set(&mut self, value: &Value) -> Result<(), String> {
+    pub fn set(&mut self, value: &Value) -> Result<(), String> {
         self.on = value.as_bool().ok_or("bounce must be true or false")?;
         Ok(())
     }
-    const fn setting() -> Setting {
+    pub const fn setting() -> Setting {
         Setting::switch("bounce", "Contacts bounce")
     }
 }
@@ -120,6 +120,9 @@ impl Part for Switch {
     }
 }
 
+/// As many as the roles of the model.
+const THROWS: usize = 12;
+
 /// `Selector`: a common contact and throws `T1`, `T2`...; `position` 0 connects none.
 pub(crate) struct Selector {
     position: usize,
@@ -146,7 +149,7 @@ impl Selector {
 impl Part for Selector {
     fn start(&mut self, ctx: &mut Ctx) {
         let Some(common) = ctx.soldered_pin("COM") else { return };
-        for index in 1..=4 {
+        for index in 1..=THROWS {
             let throw = ctx.soldered_pin(&format!("T{index}")).filter(|pin| ctx.is_soldered(*pin));
             self.throws.push(throw.map(|throw| ctx.branch(common, throw)));
         }
@@ -167,7 +170,7 @@ impl Part for Selector {
     fn set(&mut self, ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
         match key {
             "position" => {
-                let most = self.throws.len();
+                let most = self.throws.iter().rposition(Option::is_some).map_or(0, |last| last + 1);
                 let position = whole(value, most).ok_or_else(|| format!("position is 0 to {most}"))?;
                 if std::mem::replace(&mut self.position, position) != position {
                     self.touch(ctx, true);
