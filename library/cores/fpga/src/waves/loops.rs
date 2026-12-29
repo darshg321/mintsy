@@ -260,12 +260,6 @@ impl<M: Model> Waves<M> {
 impl Default for Loop {
     /// Holds the place of one that is being solved.
     fn default() -> Self {
-        Self {
-            outside: Vec::new(),
-            domains: Vec::new(),
-            members: Vec::new(),
-            gates: Vec::new(),
-            next: Vec::new(),
-        }
+        Self { outside: Vec::new(), domains: Vec::new(), members: Vec::new(), gates: Vec::new(), next: Vec::new() }
     }
 }

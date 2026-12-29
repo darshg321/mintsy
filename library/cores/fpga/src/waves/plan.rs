@@ -392,11 +392,8 @@ impl Plan<'_> {
         let is_control = |place: u32| matches!(self.order[place as usize], Node::Control(_));
         let reach = |next: u32| if is_control(next) { self.after_in(places, next).count() } else { 1 };
         let inside = |place: u32| self.after_in(places, place).map(reach).sum::<usize>();
-        let mut candidates: Vec<(usize, u32)> = places
-            .iter()
-            .filter(|place| !is_control(**place))
-            .map(|place| (inside(*place), *place))
-            .collect();
+        let mut candidates: Vec<(usize, u32)> =
+            places.iter().filter(|place| !is_control(**place)).map(|place| (inside(*place), *place)).collect();
         candidates.sort_unstable_by_key(|(count, place)| (std::cmp::Reverse(*count), *place));
         let left = |cut: u32| -> usize {
             let parts = self.parts(places, &[cut]);

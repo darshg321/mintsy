@@ -195,23 +195,26 @@ impl User {
                 }
             }
         }
-        while let Some(index) = self.moved.pop() {
-            let pad = &self.design.pads[index as usize];
-            let Some(place) = self.place[index as usize] else {
-                // without a pin the pad still hears itself
-                if self.design.engine.watched(pad.enable) {
-                    let (input, level) = (pad.input, self.design.engine.watched(pad.output));
-                    self.design.engine.set(input, level);
-                }
-                continue;
-            };
-            let pull = match (self.design.engine.watched(pad.enable), self.design.engine.watched(pad.output)) {
-                (false, _) => pad.pull_up.map_or(Pull::Open, Pull::Up),
-                (true, true) => Pull::High,
-                (true, false) => Pull::Low,
-            };
-            pins.set(board, place, pull);
-        }
+        // the bits of a colour or of an address move at the same moment
+        board.together(|board| {
+            while let Some(index) = self.moved.pop() {
+                let pad = &self.design.pads[index as usize];
+                let Some(place) = self.place[index as usize] else {
+                    // without a pin the pad still hears itself
+                    if self.design.engine.watched(pad.enable) {
+                        let (input, level) = (pad.input, self.design.engine.watched(pad.output));
+                        self.design.engine.set(input, level);
+                    }
+                    continue;
+                };
+                let pull = match (self.design.engine.watched(pad.enable), self.design.engine.watched(pad.output)) {
+                    (false, _) => pad.pull_up.map_or(Pull::Open, Pull::Up),
+                    (true, true) => Pull::High,
+                    (true, false) => Pull::Low,
+                };
+                pins.set(board, place, pull);
+            }
+        });
         if clocks {
             self.clocks.update(&mut self.design, now);
         }
