@@ -291,7 +291,9 @@ impl Memory {
 
     /// Bring `pages` up to date with `mapped` and `hidden`.
     fn refresh(&mut self, pages: Range<usize>) {
-        let holds_code = |pages: &[u32]| pages.iter().any(|entry| entry & EXECUTE != 0);
+        // many entries at a time: ESP-IDF switches windows of thousands of them off and on around every access to the flash
+        let holds_code =
+            |pages: &[u32]| pages.chunks(64).any(|some| some.iter().fold(0, |all, entry| all | entry) & EXECUTE != 0);
         let mut moves_code = holds_code(&self.pages[pages.clone()]);
         self.pages[pages.clone()].copy_from_slice(&self.mapped[pages.clone()]);
         for hidden in &self.hidden {
