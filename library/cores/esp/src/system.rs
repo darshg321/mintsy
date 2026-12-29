@@ -54,6 +54,11 @@ impl System {
         Self { regs, clk_en: chip.gates.0, rst_en: chip.gates.1 }
     }
 
+    /// The clock with this register and bit is on, and the reset next to it off.
+    pub fn runs(&self, (register, bit): (usize, u32)) -> bool {
+        self.clk_en[register] >> bit & 1 != 0 && self.rst_en[register] >> bit & 1 == 0
+    }
+
     /// Core 1 has its clock, is out of reset and is not stalled here (the RTC part can stall it too).
     pub fn core_1_runs(&self) -> bool {
         self.regs[CORE_1_CONTROL_0 as usize / 4] & 7 == 2
@@ -135,11 +140,10 @@ impl Soc {
                 let set = value & !self.system.rst_en[register];
                 self.system.rst_en[register] = value;
                 self.gates_changed();
-                for bit in (0..32).filter(|b| set >> b & 1 != 0) {
-                    for unit in self.chip.map {
-                        if (self.chip.clock_bit)(unit) == Some((register, bit)) {
-                            self.reset_unit(mem, unit);
-                        }
+                for index in 0..self.gates.len() {
+                    let (block, gate) = self.gates[index];
+                    if gate.0 == register && set >> gate.1 & 1 != 0 {
+                        self.reset_unit(mem, self.chip.map[block]);
                     }
                 }
             }

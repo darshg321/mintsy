@@ -155,6 +155,8 @@ pub(crate) struct Soc {
     /// Blocks already reported as unmodelled.
     reported: [u32; BLOCKS.div_ceil(32)],
     poll: Poll,
+    /// The blocks that have a clock gate and a reset bit, with register and number of these.
+    pub gates: Vec<(usize, (usize, u32))>,
     /// Blocks without clock or in reset, one bit each: kept up to date by `gates_changed`, asked at every access.
     dead: [u64; BLOCKS.div_ceil(64)],
     /// Accesses to blocks without clock or in reset.
@@ -231,6 +233,7 @@ impl Soc {
             scratch: Vec::new(),
             reported: [0; BLOCKS.div_ceil(32)],
             poll: Poll { addresses: [0; 2], since: 0, reads: 0, told: None },
+            gates: chip.map.iter().enumerate().filter_map(|(block, unit)| Some((block, (chip.clock_bit)(*unit)?))).collect(),
             dead: [0; BLOCKS.div_ceil(64)],
             ignored: [0; BLOCKS],
             board_event: None,
@@ -401,11 +404,10 @@ impl Soc {
 
     /// `PERIP_CLK_EN` or `PERIP_RST_EN` was written.
     pub fn gates_changed(&mut self) {
-        let mut dead = [0; BLOCKS.div_ceil(64)];
-        for (block, unit) in self.chip.map.iter().enumerate() {
-            dead[block / 64] |= u64::from(!self.is_clocked(*unit)) << (block % 64);
+        self.dead = [0; BLOCKS.div_ceil(64)];
+        for (block, gate) in &self.gates {
+            self.dead[block / 64] |= u64::from(!self.system.runs(*gate)) << (block % 64);
         }
-        self.dead = dead;
     }
     #[inline]
     fn alive(&mut self, unit: Unit, address: u32) -> bool {
@@ -432,10 +434,7 @@ impl Soc {
 
     /// The peripheral has its clock and is out of reset. For what reaches it from outside.
     pub fn is_clocked(&self, unit: Unit) -> bool {
-        let running = |(register, bit): (usize, u32)| {
-            self.system.clk_en[register] >> bit & 1 != 0 && self.system.rst_en[register] >> bit & 1 == 0
-        };
-        (self.chip.clock_bit)(unit).is_none_or(running)
+        (self.chip.clock_bit)(unit).is_none_or(|gate| self.system.runs(gate))
     }
 
     #[cold]
