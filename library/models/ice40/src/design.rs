@@ -153,6 +153,9 @@ impl Design {
         Self { device, engine, pads, clocks, specials, probes, troubles: circuit.troubles, size }
     }
 
+    pub(crate) fn plls(&self) -> impl Iterator<Item = &Port> {
+        self.specials.iter().filter(|port| port.cell.kind == "PLL")
+    }
     pub fn pad(&self, pio: Pio) -> Option<&Pad> {
         self.pads.iter().find(|p| p.pio == pio)
     }

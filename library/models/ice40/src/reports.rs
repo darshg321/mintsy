@@ -132,7 +132,7 @@ impl Ice40 {
     pub(crate) fn report_remarks(&mut self, board: &mut Fabric) {
         let name = &self.name;
         let Some(user) = &mut self.user else { return };
-        for (kind, text) in user.clocks.remarks.drain(..) {
+        for (kind, text) in user.take_remarks() {
             board.report(Severity::Warning, kind, &[name, "PLL"], || format!("{name}: {text}"));
         }
         if user.clocks.has_pll() && !user.clocks.pll_power {
@@ -165,7 +165,7 @@ impl Ice40 {
                 });
             }
         }
-        if user.clocks.lacks_reference(&user.design) {
+        if user.clocks.lacks_reference(&user.design.engine) {
             // the clock may come later
             board.report(Severity::Warning, Kind::Silent, &[&self.name, "PLL"], || {
                 format!("the PLL in {} does not run: no clock arrives at its reference input", self.name)

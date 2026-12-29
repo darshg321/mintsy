@@ -522,7 +522,8 @@ impl<M: Model> Waves<M> {
             let mut places = if is_written {
                 Wave::HIGH
             } else {
-                state.inputs.iter().fold(Wave::LOW, |moves, signal| moves | self.wave[*signal as usize].moves()).later(1) | Wave::only(self.here)
+                state.inputs.iter().fold(Wave::LOW, |moves, signal| moves | self.wave[*signal as usize].moves()).later(1)
+                    | Wave::only(self.here)
             };
             places &= Wave::first(self.steps + 1);
             for signal in &state.inputs[state.enables.clone()] {

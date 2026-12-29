@@ -5,7 +5,7 @@
 //! file there before the measurement. Time is processor time of this thread, so that other programs disturb less.
 use fpga::edges::{Beat, Rate};
 use ice40::bitstream::Bitstream;
-use ice40::clockwork::Clockwork;
+use ice40::clockwork;
 use ice40::design::Design;
 use std::time::Instant;
 
@@ -55,19 +55,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let started = Instant::now();
         let mut design = Design::with_probes(&image, |_| false, waves)?;
         let ready = started.elapsed();
-        let mut clocks = Clockwork::new(&design, [48_000_000, 10_000]);
+        let mut clocks = clockwork::of(&design, [48_000_000, 10_000]);
         let inputs: Vec<usize> = design.pads.iter().map(|pad| pad.input).collect();
         for input in inputs {
             design.engine.set(input, true);
         }
-        clocks.update(&mut design, 0);
+        clocks.update(&mut design.engine, 0);
         let input_of = |design: &Design, pin: &String| {
             let pio = design.device.package("sg48")?.iter().find(|p| p.0 == pin)?.1;
             Some(design.pad(pio)?.input)
         };
         if let Some(input) = input_of(&design, &clock.0) {
-            clocks.set_beat(&mut design, input, Some(Beat { start: 0, rising: true, rate: Rate::new(clock.1, 1) }), 0);
-            clocks.update(&mut design, 0);
+            clocks.set_beat(&mut design.engine, input, Some(Beat { start: 0, rising: true, rate: Rate::new(clock.1, 1) }), 0);
+            clocks.update(&mut design.engine, 0);
         }
         let uart_input = uart.as_ref().and_then(|pin| input_of(&design, pin));
         // oscillators and PLLs start in the first 200 us
@@ -93,10 +93,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     let level = bit % 11 > 8 || bit % 11 > 0 && (bit / 11 * 0x9E37_79B9) >> (bit % 11) & 1 == 1;
                     design.engine.set(input, level);
                 }
-                now = clocks.run(&mut design, stop);
+                now = clocks.run(&mut design.engine, stop);
                 changes += 1;
                 if design.engine.take_changed() {
-                    clocks.update(&mut design, now);
+                    clocks.update(&mut design.engine, now);
                     design.engine.take_changed();
                 }
             }

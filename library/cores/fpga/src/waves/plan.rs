@@ -322,7 +322,9 @@ impl Plan<'_> {
         // takes no more rounds, and what is left is gates and flip-flops instead of a table for each of them.
         let count = cuts.len();
         if count > 0 {
-            cuts.extend(parts.iter().filter(|(_, part)| matches!(part, Part::Table(_))).filter_map(|(places, _)| self.copy(places)));
+            cuts.extend(
+                parts.iter().filter(|(_, part)| matches!(part, Part::Table(_))).filter_map(|(places, _)| self.copy(places)),
+            );
         }
         if cuts.len() > count {
             parts = self.parts(places, &cuts);

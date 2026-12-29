@@ -1,7 +1,6 @@
 //! An iCE40 on a board: supplies, reset, configuration, and then the design.
 use crate::bitstream::Bitstream;
 use crate::chipdb::{self, Device};
-use crate::clockwork::Clockwork;
 use crate::config::{Config, Event};
 use crate::design::Design;
 use crate::figures::Figures;
@@ -206,8 +205,7 @@ impl Ice40 {
         self.comment.clone_from(&image.comment);
         self.failure = None;
         self.report_design(&design, image, board);
-        let clocks = Clockwork::new(&design, self.figures.oscillator_hz);
-        self.loaded = Some(User::new(design, clocks, &self.pins, image.warm_boot));
+        self.loaded = Some(User::new(design, self.figures.oscillator_hz, &self.pins, image.warm_boot));
     }
 
     // ---- running -------------------------------------------------------------------------------------------------
