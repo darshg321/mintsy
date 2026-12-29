@@ -250,14 +250,14 @@ impl Sdram {
         }
         let name = ctx.reference();
         for (what, was, least) in early {
-            ctx.report(Severity::Error, Kind::Signal, &[&name], || {
+            ctx.report(Severity::Error, Kind::Signal, &[&name, "timing"], || {
                 Story::new(format!("{name} gets commands faster than its data sheet allows: the data may be wrong"))
                     .shows(what, format!("{was} ns"))
                     .shows("at least", format!("{least} ns"))
             });
         }
         if at < self.powered_at + PAUSE {
-            ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[&name, "power-up"], || {
                 Story::new(format!("{name} gets commands before it has started up"))
                     .shows("after power-up", format!("{} us", (at - self.powered_at) / 1_000))
                     .shows("needs", format!("{} us", PAUSE / 1_000))
@@ -302,14 +302,15 @@ fn control(inputs: u64) -> [bool; 4] {
 
 fn report(ctx: &mut Ctx, fault: Fault) {
     let name = ctx.reference();
-    let what = match fault {
-        Fault::Closed => "reads or writes a bank that has no open row".to_string(),
-        Fault::Open => "opens a row in a bank that still has one open".to_string(),
-        Fault::Busy => "refreshes it or sets its mode while a row is open".to_string(),
-        Fault::NoMode => "reads or writes before its mode register has been set".to_string(),
-        Fault::BadMode(value) => format!("reads or writes in a mode that it does not have, {value:03X}"),
+    // with a word each, so that one does not hide the others
+    let (about, what) = match fault {
+        Fault::Closed => ("closed row", "reads or writes a bank that has no open row".to_string()),
+        Fault::Open => ("open row", "opens a row in a bank that still has one open".to_string()),
+        Fault::Busy => ("busy", "refreshes it or sets its mode while a row is open".to_string()),
+        Fault::NoMode => ("mode", "reads or writes before its mode register has been set".to_string()),
+        Fault::BadMode(value) => ("mode", format!("reads or writes in a mode that it does not have, {value:03X}")),
     };
-    ctx.report(Severity::Error, Kind::Signal, &[&name], || format!("the controller of {name} {what}"));
+    ctx.report(Severity::Error, Kind::Signal, &[&name, about], || format!("the controller of {name} {what}"));
 }
 
 impl Part for Sdram {
@@ -435,7 +436,7 @@ impl Part for Sdram {
                 if self.has_data && !self.self_refresh && count < needed / 10 * 9 {
                     let name = ctx.reference();
                     let milliseconds = self.figures.refresh / MS;
-                    ctx.report(Severity::Error, Kind::Signal, &[&name], || {
+                    ctx.report(Severity::Error, Kind::Signal, &[&name, "refresh"], || {
                         Story::new(format!("{name} is refreshed too seldom: a real one would lose its contents"))
                             .shows("refreshes", format!("{count} in {milliseconds} ms"))
                             .shows("needs", format!("{needed} in {milliseconds} ms"))

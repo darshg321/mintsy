@@ -170,7 +170,7 @@ impl HdmiMonitor {
         let name = ctx.reference();
         let megahertz = self.pixel_hz / 1e6;
         if !(PIXEL_MHZ[0]..=PIXEL_MHZ[1]).contains(&megahertz) {
-            ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[&name, "clock"], || {
                 format!(
                     "{name} gets a pixel clock of {megahertz:.2} MHz; {} to {} MHz are allowed, and many monitors show nothing",
                     PIXEL_MHZ[0], PIXEL_MHZ[1]
@@ -178,7 +178,7 @@ impl HdmiMonitor {
             });
         }
         if self.ragged {
-            ctx.report(Severity::Warning, Kind::Signal, &[&name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[&name, "lines"], || {
                 format!("the lines that arrive at {name} are not all of the same width")
             });
         }

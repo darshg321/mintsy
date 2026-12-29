@@ -500,7 +500,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `machine` | `Machine`: owns the `Fabric` and the `Processor`s of a board, loads their programs, runs them; what `app` and `e2e` use |
 | `stm32` | module `library/models/stm32`; implements `Processor` |
 | `otg` | in `library/cores`: the USB controller of the STM32F405 and the ESP32-S3 as a device |
-| `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
+| `fpga` | in `library/cores`: what all FPGAs have in common: supplies, early events and findings of the chip (`pins`, `reports`), and running the circuit: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
 | `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
 | `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core` |
@@ -588,8 +588,13 @@ of 256 bits, one for each step. What is slow about that is not the logic but loo
 track of what has to be computed again when little moves, and `waves::dense`, which computes everything without asking, when much does.
 `waves::plan` lays the second one out: gates are taken apart into those of three inputs, of which each kind has a loop of its own (`kernels`);
 flip-flops that depend on themselves are solved for the whole block; larger loops are cut at a few wires, assumed, and computed again until
-the assumption holds. Only what cannot be cut open, such as a processor, is tried step by step; `Runner` has the event evaluator (`engine`) for
-that and for inputs that never rest. A circuit with several clocks comes apart where one part only looks at another at its own clock
+the assumption holds. Every change of a cut wire that was not foreseen costs a round, so where a loop is cut decides about its speed: at the
+gate that sets a counter back (which reaches all its bits through the reset of a unit) one round is the rule, at a bit of the counter it takes one
+for each step. A flip-flop that is cut still keeps what it has by itself, and registers that hold a copy of others are cut as well. Small loops have
+a table of their states (`loops`), which is left alone while nothing moves or only one flip-flop does. Only what cannot be cut open, such as a
+processor, is tried step by step. An input that moves in the middle of a block changes the rest of it: what hangs on that input is computed again,
+the rest stays (`Waves::turn`), and other parts of the circuit are only disturbed if something that they take has changed. If that is more
+work than it saves, the rest of the block is forgotten; `Runner` has the event evaluator (`engine`) for inputs that never rest then. A circuit with several clocks comes apart where one part only looks at another at its own clock
 (`split`, `fleet`): the parts run ahead separately, so a slow one is not computed in the steps of a fast one. All ways give the same to the bit:
 `tests/equal.rs` compares them with a plain evaluator on random circuits (`EQUAL_ROUNDS=20000` for a long run), and the chips' tests with
 the original Verilog.
