@@ -81,7 +81,7 @@ struct Poll {
     since: Ticks,
     reads: u32,
     /// The register that this has been said about.
-    told: Option<String>,
+    told: Option<u32>,
 }
 
 /// So many reads in a row over so long a time are a loop that waits for something. Drivers that do give up are quicker.
@@ -469,10 +469,10 @@ impl Soc {
     pub fn note_poll(&mut self, address: u32) {
         let poll = &mut self.poll;
         if !poll.addresses.contains(&address) {
-            let told = std::mem::take(&mut poll.told);
+            let told = poll.told;
             *poll = Poll { addresses: [address, poll.addresses[0]], since: self.now, reads: 0, told: None };
             if let Some(register) = told {
-                let chip = self.name.clone();
+                let (chip, register) = (self.name.clone(), format!("0x{register:08X}"));
                 self.fabric.settled(Kind::Library, &[&chip, &register]);
             }
             return;
@@ -489,7 +489,7 @@ impl Soc {
                 ))
                 .shows("register", &register)
             });
-            self.poll.told = Some(register);
+            self.poll.told = Some(address);
         }
     }
 
