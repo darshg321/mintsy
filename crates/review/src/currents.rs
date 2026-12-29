@@ -375,7 +375,7 @@ impl Numbers<'_, '_> {
     pub fn along(&self) -> impl Iterator<Item = (NetId, &Along)> {
         let nets = self.board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role != Role::Ground).map(|(id, _)| id);
         let nets: Vec<NetId> = nets.collect();
-        let all = self.shared.along.get_or_init(|| kicad::each(&nets, |net| self.flow(*net)));
+        let all = self.shared.along.get_or_init(|| host::thread::each(&nets, |net| self.flow(*net)));
         nets.into_iter().zip(all)
     }
 

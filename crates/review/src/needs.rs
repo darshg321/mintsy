@@ -83,7 +83,7 @@ impl Numbers<'_, '_> {
     pub fn held(&self) -> &Held {
         self.shared.held.get_or_init(|| {
             let board = self.board;
-            let judged = kicad::each(&board.asked, |asked| {
+            let judged = host::thread::each(&board.asked, |asked| {
                 let part = board.layout.parts.iter().position(|part| part.reference == asked.part)?;
                 Some((part, judge(self, part, asked)))
             });

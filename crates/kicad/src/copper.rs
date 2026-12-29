@@ -123,7 +123,7 @@ fn contacts(items: &[Item], pairs: &[(usize, usize)]) -> Vec<Touch> {
     const SHARE: usize = 1000;
     let touch = |(a, b): &(usize, usize)| Some(((*a, *b), contact(&items[*a], &items[*b])?));
     let shares: Vec<&[(usize, usize)]> = pairs.chunks(SHARE).collect();
-    crate::each(&shares, |pairs| pairs.iter().filter_map(touch).collect::<Vec<Touch>>()).concat()
+    host::thread::each(&shares, |pairs| pairs.iter().filter_map(touch).collect::<Vec<Touch>>()).concat()
 }
 
 /// Where two items of one footprint touch.

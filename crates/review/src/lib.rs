@@ -463,7 +463,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         &[(&[Area::Crystals], &crystals::look)],
         &[(&[Area::Radio], &coils::look)],
     ];
-    let found = kicad::each(&groups, |rules| {
+    let found = host::thread::each(&groups, |rules| {
         let (numbers, mut remarks) = (numbers(), Vec::new());
         for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
             look(&numbers, &mut remarks);

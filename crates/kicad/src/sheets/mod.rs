@@ -364,7 +364,7 @@ pub fn draw_schematic(schematic: &Path, variant: Option<&str>) -> Result<Schemat
         draft.say_classes(&mut said);
     }
     let pages = labels::pages_of_global_labels(&drafts);
-    let drawn = crate::each(&drafts, |draft| {
+    let drawn = host::thread::each(&drafts, |draft| {
         let mut notes = Vec::new();
         let mut sheet = draft.draw(&mut Classes::new(&looks, &said), &nets, &pages, &mut notes);
         spots::find(&mut sheet);

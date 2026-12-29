@@ -11,7 +11,6 @@ mod find;
 mod fits;
 mod font;
 mod geometry;
-mod hands;
 mod harness;
 mod identify;
 pub mod inside;
@@ -36,7 +35,7 @@ mod wiring;
 pub use bridges::JUMPER_PADS;
 pub use copper::CopperReport;
 pub use drawing::{Drawing, Mark, NetCopper, PadDrawing, PartDrawing, Side, draw};
-pub use hands::each;
+
 pub use harness::{Harness, Override, Physics, Plug, SOURCE, State, expand_home};
 pub use identify::{Coverage, Status, is_dnp};
 pub use inside::Placed;

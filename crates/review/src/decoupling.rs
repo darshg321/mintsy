@@ -99,7 +99,7 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let mut all = Judged::default();
     // supplies that could not be judged, and the names of the others
     let (mut open, mut judged) = (0, Vec::new());
-    for own in kicad::each(&nets, |net| judge(numbers, supplies, *net)) {
+    for own in host::thread::each(&nets, |net| judge(numbers, supplies, *net)) {
         all.dips.extend(own.dips);
         all.idle.extend(own.idle);
         all.tried += own.tried;

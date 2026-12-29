@@ -74,7 +74,7 @@ pub struct Known<'a> {
 
 impl<'a> Known<'a> {
     pub fn of(library: &'a Library, components: &'a [Component]) -> Self {
-        let found = crate::each(components, |component| identify(library, component));
+        let found = host::thread::each(components, |component| identify(library, component));
         let found = components.iter().zip(found).map(|(component, found)| (component.reference.as_str(), (component, found)));
         Self { library, components, found: found.collect() }
     }
