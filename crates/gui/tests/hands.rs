@@ -561,21 +561,31 @@ fn another_board_takes_the_place_of_the_first() {
     let mut bench = Bench::new();
     let (first, more) = (bench.app().board.as_ref().unwrap().name.clone(), folder());
     let board = demo(&more);
-    let pad = |app: &App| {
-        let picture = &app.board.as_ref().unwrap().picture;
-        app.stage.on_screen(picture.parts[picture.find("D1").unwrap()].pads[0].at).unwrap()
-    };
-    let at = pad(bench.app());
-    bench.click(at);
     bench.app_mut().look(&board);
     bench.wait("the other one", |app| app.board.as_ref().is_some_and(|board| board.name != first));
     // what nobody sees does not go on running
     bench.wait("the first to end", |app| app.link.count() == 1);
-    // what was under the last click belongs to the other board, so this is no second one
-    assert!(pad(bench.app()).distance(at) < 2.0);
-    bench.click(at);
-    assert!(matches!(bench.app().chosen, Some(Thing::Net(_))), "{:?}", bench.app().chosen);
     let _ = std::fs::remove_dir_all(more);
+}
+
+/// What was under the last click belongs to the board that has gone, and the next one may have fewer parts.
+#[test]
+fn a_click_at_the_same_place_is_a_first_one_on_another_board() {
+    let mut bench = Bench::new();
+    let board = bench.app().board.clone().unwrap();
+    let part = board.picture.find("D1").unwrap();
+    let at = bench.app().stage.on_screen(board.picture.parts[part].pads[0].at).unwrap();
+    bench.harness.event(Event::PointerMoved(at));
+    bench.harness.step();
+    bench.click(at);
+    assert!(bench.app().chosen.is_some());
+    let lamp = bench.folder.join("lamp.net");
+    std::fs::write(&lamp, LAMP).unwrap();
+    bench.app_mut().look(&lamp.to_string_lossy());
+    let count = |app: &App| app.board.as_ref().map(|board| board.picture.parts.len());
+    bench.wait("one with fewer parts", |app| count(app).is_some_and(|parts| parts <= part));
+    bench.click(at);
+    assert_ne!(bench.app().chosen, Some(Thing::part("D1")));
 }
 
 /// On a busy computer a picture can take so long that the new board and the answer to `load` are both there at the next one.
