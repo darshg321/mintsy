@@ -150,8 +150,7 @@ impl Mesh {
             let corner = cell / window.columns * wide + cell % window.columns;
             [corner, corner + 1, corner + wide, corner + wide + 1]
         };
-        let claimed: Vec<(usize, u32)> =
-            window.owners.iter().copied().enumerate().filter(|(_, owner)| *owner < FREE).collect();
+        let claimed: Vec<(usize, u32)> = window.owners.iter().copied().enumerate().filter(|(_, owner)| *owner < FREE).collect();
         for corner in claimed.iter().flat_map(|(cell, _)| corners_of(*cell)) {
             let copper = around(corner).count();
             let owner = around(corner)

@@ -232,20 +232,48 @@ impl Factor {
                 *cell += amps;
             }
         }
-        for column in 0..size {
-            let entries = &self.below[self.starts[column]..self.starts[column + 1]];
-            let value = x[column] / entries[0].1;
-            x[column] = value;
-            if value != 0.0 {
-                entries[1..].iter().for_each(|(row, factor)| x[*row as usize] -= factor * value);
-            }
-        }
+        self.forward(&mut x);
         for column in (0..size).rev() {
             let entries = &self.below[self.starts[column]..self.starts[column + 1]];
             let sum: f64 = entries[1..].iter().map(|(row, factor)| factor * x[*row as usize]).sum();
             x[column] = (x[column] - sum) / entries[0].1;
         }
         self.rows.iter().map(|row| x.get(*row as usize).copied().unwrap_or(0.0)).collect()
+    }
+
+    /// The first half of `solve`, for the rows in their order.
+    fn forward(&self, x: &mut [f64]) {
+        for column in 0..x.len() {
+            if x[column] != 0.0 {
+                let entries = &self.below[self.starts[column]..self.starts[column + 1]];
+                let value = x[column] / entries[0].1;
+                x[column] = value;
+                entries[1..].iter().for_each(|(row, factor)| x[*row as usize] -= factor * value);
+            }
+        }
+    }
+
+    /// Voltages at some nodes for an ampere into each of them in turn: entry (i, j) is that at the first one for a current into the other.
+    ///
+    /// The inverse is the product of two triangles, so an entry is that of two columns of one of them. Those are almost empty, and
+    /// the second half of `solve`, which goes through everything, is not needed.
+    pub fn between(&self, nodes: &[usize]) -> Vec<Vec<f64>> {
+        let mut x = vec![0.0; self.starts.len() - 1];
+        let mut volts = vec![vec![0.0; nodes.len()]; nodes.len()];
+        let mut columns: Vec<Vec<(usize, f64)>> = Vec::with_capacity(nodes.len());
+        for (at, node) in nodes.iter().enumerate() {
+            x.fill(0.0);
+            if let Some(cell) = x.get_mut(self.rows[*node] as usize) {
+                *cell = 1.0;
+            }
+            self.forward(&mut x);
+            columns.push(x.iter().copied().enumerate().filter(|(_, value)| *value != 0.0).collect());
+            for (other, column) in columns.iter().enumerate() {
+                let product = column.iter().map(|(row, value)| value * x[*row]).sum();
+                (volts[at][other], volts[other][at]) = (product, product);
+            }
+        }
+        volts
     }
 }
 
@@ -278,6 +306,13 @@ mod tests {
         let middle = 80 * 161 + 80;
         let factor = links.factor(middle);
         let volts = |node: usize| factor.solve(&[(node, 1.0)])[node];
+        // the same for some nodes at once, one of them that at zero
+        let nodes = [middle + 1, middle, middle + 162, 0];
+        let between = factor.between(&nodes);
+        for (column, into) in nodes.iter().enumerate() {
+            let all = factor.solve(&[(*into, 1.0)]);
+            assert!(nodes.iter().zip(&between).all(|(at, row)| (row[column] - all[*at]).abs() < 1e-12));
+        }
         assert!((volts(middle + 1) - 0.5).abs() < 2e-4, "{}", volts(middle + 1));
         assert!((volts(middle + 162) - 2.0 / std::f64::consts::PI).abs() < 5e-4);
     }

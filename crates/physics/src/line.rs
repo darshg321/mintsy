@@ -3,12 +3,12 @@ use crate::copper::{Beside, Company, Copper, Neighbour, Stretch};
 use crate::field::{self, Conductor, Dielectric, Section, Solved, Wave};
 use crate::matter::{COPPER, MM};
 use crate::method::Method;
+use crate::share::shared;
 use crate::stack::Stack;
 use crate::value::{Unit, Value};
 use kicad::layout::NetId;
 use serde::Serialize;
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 /// A cross-section of traces on one layer, not bound to a place: also for widths that are only considered. Millimetres.
@@ -437,25 +437,6 @@ impl<'a> Lines<'a> {
         let there = copper.beside(track, middle, left.is_some()).filter(is_other)?;
         Some((neighbour, left.is_some(), there.track?))
     }
-}
-
-/// Does the pieces of a work on several processors if there are any.
-fn shared(count: usize, work: &(dyn Fn(usize) + Sync)) {
-    const MOST_THREADS: usize = 8;
-    let threads = std::thread::available_parallelism().map_or(1, usize::from).min(MOST_THREADS).min(count);
-    let next = AtomicUsize::new(0);
-    let run = || {
-        while let Some(index) = Some(next.fetch_add(1, Ordering::Relaxed)).filter(|index| *index < count) {
-            work(index);
-        }
-    };
-    std::thread::scope(|scope| {
-        for _ in 1..threads {
-            // where there are no threads, as in a browser, everything is done here
-            let _ = std::thread::Builder::new().spawn_scoped(scope, run);
-        }
-        run();
-    });
 }
 
 /// Of sections with two traces only the coupling is wanted when a whole board is prepared.

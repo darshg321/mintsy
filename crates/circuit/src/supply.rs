@@ -25,7 +25,8 @@ const MOST_MEMBERS: usize = 80;
 pub fn rails(circuit: &Circuit, layout: &Layout, places: &Places, lines: &Lines) -> Vec<RailData> {
     let Some(ground) = circuit.ground.as_deref().and_then(|name| lines.copper.net(name)) else { return Vec::new() };
     let Some(supplies) = Supplies::new(lines, ground) else { return Vec::new() };
-    circuit.holders.iter().filter_map(|holder| rail(circuit, layout, places, &supplies, holder, ground)).collect()
+    let found = physics::share::each(&circuit.holders, |holder| rail(circuit, layout, places, &supplies, holder, ground));
+    found.into_iter().flatten().collect()
 }
 
 /// What holds a supply net, as the running board knows it.

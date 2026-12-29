@@ -21,6 +21,7 @@ mod modes;
 pub mod radiate;
 pub mod radio;
 pub mod rail;
+pub mod share;
 mod sparse;
 mod spread;
 mod stack;
