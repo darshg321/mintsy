@@ -10,7 +10,7 @@ model = "Ldo"
 
 [[datasheet]]
 title = "ME6211"
-url = "https://datasheet.lcsc.com/lcsc/1811131510_MICRONE-Nanjing-Micro-One-Elec-ME6211C33M5G-N_C82942.pdf"
+url = "https://datasheet.lcsc.com/datasheet/pdf/d15331d096a848ac81a26b001a32d4e3.pdf?productCode=C82942"
 sha256 = "7e33d6651f019782b16169a5b26b7cad43e9d462b5e25dc54815b458f88fd59b"
 
 [functions]

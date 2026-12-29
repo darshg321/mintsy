@@ -1,0 +1,52 @@
+# The pads are in the names of these symbols; the names of their pins do not say which transistor they belong to.
+name = "Two P-channel MOSFETs in one case"
+description = "Pairs of P-channel MOSFETs without an entry of their own, by symbol"
+status = "assumed"
+generic = true
+rank = 58
+leaves_out = "what the entry for single transistors without an entry leaves out, whose figures count here"
+model = "Module"
+functions = { S1 = ["S1"], G1 = ["G1"], D1 = ["D1"], S2 = ["S2"], G2 = ["G2"], D2 = ["D2"] }
+
+[[inside]]
+ref = "1"
+value = ""
+symbol = "Transistor_FET:Q_PMOS"
+wires = { S = "S1", G = "G1", D = "D1" }
+
+[[inside]]
+ref = "2"
+value = ""
+symbol = "Transistor_FET:Q_PMOS"
+wires = { S = "S2", G = "G2", D = "D2" }
+
+[[match]]
+when = [{ symbol = ["Transistor_FET:*"], description = ["*Dual P-Channel*"], named = ["S1", "G1", "D1", "S2", "G2", "D2"] }]
+
+[[match]]
+when = [{ symbol = ["*:Q_Dual_PMOS_G1S2G2D2S1D1"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "G1", 2 = "S2", 3 = "G2", 4 = "D2", 5 = "S1", 6 = "D1" }
+
+[[match]]
+when = [{ symbol = ["*:Q_Dual_PMOS_S1G1D2S2G2D1"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "S1", 2 = "G1", 3 = "D2", 4 = "S2", 5 = "G2", 6 = "D1" }
+
+[[match]]
+when = [{ symbol = ["*:Q_Dual_PMOS_S1G1S2G2D2D2D1D1"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "S1", 2 = "G1", 3 = "S2", 4 = "G2", 5 = "D2", 6 = "D2", 7 = "D1", 8 = "D1" }
+
+[[match]]
+when = [{ symbol = ["*:Q_Dual_PMOS_S1G1S2G2D2D1"] }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "S1", 2 = "G1", 3 = "S2", 4 = "G2", 5 = "D2", 6 = "D1" }

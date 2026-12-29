@@ -5,6 +5,7 @@ mod analog;
 mod battery;
 mod coupling;
 mod discrete;
+mod encoder;
 mod fet;
 mod inputs;
 mod logic;
@@ -51,6 +52,7 @@ pub fn model(spec: &PartSpec) -> Option<Box<dyn Part>> {
         "Thermistor" => Box::new(inputs::Thermistor::new(spec)),
         "Potentiometer" => Box::new(inputs::Potentiometer::new(spec)),
         "Selector" => Box::new(switch::Selector::new(spec)),
+        "Encoder" => Box::new(encoder::Encoder::new(spec)),
         "Oscillator" => Box::new(oscillator::Oscillator::new(spec)),
         "Relay" => Box::new(inputs::Relay::new(spec)),
         // plug-in modules

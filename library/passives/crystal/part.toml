@@ -27,6 +27,19 @@ when = [
 pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2", 4 = "GND" }
 functions = { OSC1 = ["XIN", "X1", "XTAL1", "XI"], OSC2 = ["XOUT", "X2", "XTAL2", "XO"], GND = ["NC*", "CASE", "GND*"] }
 
+[[match]]
+when = [{ symbol = ["*:Crystal_GND23*"], pins = 4 }]
+pads = { 1 = "OSC1", 2 = "GND", 3 = "GND", 4 = "OSC2" }
+functions = { OSC1 = ["1"], OSC2 = ["4"], GND = ["G"] }
+
+[[match]]
+when = [{ symbol = ["*:Crystal_GND2", "*:Crystal_GND2_*"], pins = 3 }]
+pads = { 1 = "OSC1", 2 = "GND", 3 = "OSC2" }
+
+[[match]]
+when = [{ symbol = ["*:Crystal_GND3", "*:Crystal_GND3_*"], pins = 3 }]
+pads = { 1 = "OSC1", 2 = "OSC2", 3 = "GND" }
+
 # ceramic resonators with their capacitors inside: ground is the pad in the middle
 [[match]]
 when = [

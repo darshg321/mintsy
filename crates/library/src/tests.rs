@@ -442,3 +442,23 @@ fn a_document_is_taken_only_if_it_is_the_right_one() {
     assert_eq!(sheet(hash.clone()).state(&to), State::Right);
     assert_eq!(sheet(String::new()).accept(&from, &to), Ok(hash));
 }
+
+#[test]
+fn a_dead_link_is_said_and_leads_to_the_archive() {
+    let sheet = |gone: &str| Datasheet {
+        title: "DS1".into(),
+        url: "https://maker.example/ds1.pdf".into(),
+        gone: gone.into(),
+        ..Datasheet::default()
+    };
+    assert_eq!((sheet("").link(), sheet("").remark()), ("https://maker.example/ds1.pdf".into(), None));
+    let dead = sheet("2026-12-28");
+    assert_eq!(dead.link(), "https://web.archive.org/web/2024/https://maker.example/ds1.pdf");
+    let remark = dead.remark().unwrap();
+    assert!(remark.contains("dead on 2026-12-28 (https://maker.example/ds1.pdf)") && remark.contains("saved"), "{remark}");
+
+    let marked = |day: &str| format!("title = \"DS1\"\ngone = \"{day}\"");
+    assert!(read_text(&GOOD.replace("title = \"DS1\"", &marked("2026-12-28"))).is_ok());
+    let text = complaint("title = \"DS1\"", &marked("last week"));
+    assert!(text.contains("datasheet[0].gone: is not a day"), "{text}");
+}

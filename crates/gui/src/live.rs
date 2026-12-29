@@ -78,6 +78,8 @@ pub enum Grip {
     /// Its positions, as the command `switch` takes them.
     Switch(Vec<Value>),
     Knob,
+    /// A knob without ends that clicks.
+    Dial,
 }
 
 /// Something that is or can be plugged in, and the parts it goes into.
@@ -238,6 +240,7 @@ fn read_control(value: &Value) -> Option<Control> {
     let is = match value["is"].as_str()? {
         "button" => Grip::Button,
         "knob" => Grip::Knob,
+        "dial" => Grip::Dial,
         _ => Grip::Switch(value["positions"].as_array()?.clone()),
     };
     Some(Control { part: text(&value["part"]), is })

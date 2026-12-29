@@ -93,6 +93,7 @@ export function drawHands(board, open) {
     if (!middle) continue;
     const others = middles.filter((other) => other !== middle).map((other) => Math.hypot(other.x - middle.x, other.y - middle.y));
     const place = { ...middle, near: Math.min(...others, 1000) / 2, back: board.parts.get(control.part).part.back, away: awayFrom(middle, middles) };
+    if (control.is === "dial") continue; // a knob without ends is turned in the panel of its part
     const draw = { button: drawButton, knob: drawKnob }[control.is] ?? drawSwitch;
     draw(board, control, place);
   }

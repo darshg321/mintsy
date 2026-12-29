@@ -9,7 +9,7 @@ model = "Ldo"
 
 [[datasheet]]
 title = "SPX3819"
-url = "https://assets.maxlinear.com/web/documents/spx3819.pdf"
+url = "https://www.maxlinear.com/ds/spx3819.pdf"
 sha256 = "43b63129331150a20339623920ea9f7be758d93e700a3459beb190d483ad35a2"
 
 [functions]

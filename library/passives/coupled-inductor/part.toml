@@ -1,0 +1,57 @@
+# Which pads belong to one winding is in the names of KiCad's symbols: "1423" is 1 to 4 and 2 to 3, and without a number it is 1 to 2 and 3 to 4.
+name = "Common mode chokes and coupled inductors"
+description = "Two windings on one core, each as a small resistance"
+status = "assumed"
+generic = true
+rank = 50
+leaves_out = "inductance, and with it all that the coupling does: filtering, a voltage in the other winding"
+model = "Module"
+kind = "passive"
+assumed = "each winding is taken as a coil of its own"
+
+[[inside]]
+ref = "1"
+value = ""
+symbol = "Device:L"
+wires = { 1 = "A1", 2 = "A2" }
+
+[[inside]]
+ref = "2"
+value = ""
+symbol = "Device:L"
+wires = { 1 = "B1", 2 = "B2" }
+
+[[match]]
+when = [{ symbol = ["*:L_Coupled_1243", "*:L_Coupled_Small_1243", "*:L_Ferrite_Coupled_1243", "*:L_Ferrite_Coupled_Small_1243", "*:L_Iron_Coupled_1243", "*:L_Iron_Coupled_Small_1243"], pins = 4 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "B2", 4 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:L_Coupled_1324", "*:L_Coupled_Small_1324", "*:L_Ferrite_Coupled_1324", "*:L_Ferrite_Coupled_Small_1324", "*:L_Iron_Coupled_1324", "*:L_Iron_Coupled_Small_1324"], pins = 4 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "B1", 3 = "A2", 4 = "B2" }
+
+[[match]]
+when = [{ symbol = ["*:L_Coupled_1342", "*:L_Coupled_Small_1342", "*:L_Ferrite_Coupled_1342", "*:L_Ferrite_Coupled_Small_1342", "*:L_Iron_Coupled_1342", "*:L_Iron_Coupled_Small_1342"], pins = 4 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "B2", 3 = "A2", 4 = "B1" }
+
+[[match]]
+when = [{ symbol = ["*:L_Coupled_1423", "*:L_Coupled_Small_1423", "*:L_Ferrite_Coupled_1423", "*:L_Ferrite_Coupled_Small_1423", "*:L_Iron_Coupled_1423", "*:L_Iron_Coupled_Small_1423", "*:Filter_EMI_LL_1423"], pins = 4 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "B1", 3 = "B2", 4 = "A2" }
+
+[[match]]
+when = [{ symbol = ["*:L_Coupled", "*:L_Coupled_Small", "*:L_Ferrite_Coupled", "*:L_Ferrite_Coupled_Small", "*:L_Iron_Coupled", "*:L_Iron_Coupled_Small", "*:Filter_EMI_CommonMode", "*:Filter_EMI_LL"], pins = 4 }]
+
+[[match.package]]
+footprint = ["*"]
+pads = { 1 = "A1", 2 = "A2", 3 = "B1", 4 = "B2" }
