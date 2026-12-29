@@ -1,5 +1,6 @@
 //! QMC5883L magnetometer on a breakout board, as found next to the GPS on a mast.
 use board::{Ctx, I2cTarget, Model, Ns, Part, PartSpec, PinId, Setting};
+use kit::bus::{Field, unknown};
 use kit::uart::supply_range;
 use serde_json::{Value, json};
 
@@ -24,9 +25,7 @@ pub(crate) struct Qmc5883l {
     pointer: usize,
     /// The next byte written is the register address.
     addressing: bool,
-    /// Field in the sensor's own axes, microtesla.
-    field: [f64; 3],
-    heading: Option<f64>,
+    field: Field,
     started: Ns,
     /// Number of the last sample put into the data registers.
     sample: u64,
@@ -34,22 +33,12 @@ pub(crate) struct Qmc5883l {
     reads: u64,
 }
 
-/// Mid-latitude field: 20 uT along the ground, 45 uT into it.
-const HORIZONTAL: f64 = 20.0;
-const VERTICAL: f64 = 45.0;
-
-/// Level sensor with X forward, Y left and Z up, pointing `degrees` clockwise from north.
-fn field_at(degrees: f64) -> [f64; 3] {
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    [HORIZONTAL * cos, HORIZONTAL * sin, -VERTICAL]
-}
-
 impl Qmc5883l {
     pub fn new(spec: &PartSpec) -> Self {
-        let heading = spec.param_f64("heading", 0.0);
         // the breakout has its own 3.3 V regulator and level shifters
         let supply_range = supply_range(spec, 3.0, 5.5);
-        Self { supply_range, heading: Some(heading), field: field_at(heading), noise: 0x2A5F_1E37, ..Self::default() }
+        let field = Field::pointing(spec.param_f64("heading", 0.0));
+        Self { supply_range, field, noise: 0x2A5F_1E37, ..Self::default() }
     }
     fn reset(&mut self) {
         self.registers = [0; 14];
@@ -77,7 +66,7 @@ impl Qmc5883l {
             self.noise ^= self.noise << 13;
             self.noise ^= self.noise >> 17;
             self.noise ^= self.noise << 5;
-            let counts = self.field[axis] * scale + f64::from(self.noise % 7) - 3.0;
+            let counts = self.field.ut[axis] * scale + f64::from(self.noise % 7) - 3.0;
             overflow |= counts.abs() > 32767.0;
             let bytes = (counts.round().clamp(-32768.0, 32767.0) as i16).to_le_bytes();
             self.registers[axis * 2..axis * 2 + 2].copy_from_slice(&bytes);
@@ -100,29 +89,16 @@ impl Part for Qmc5883l {
         self.bus.is_some().then_some(self as &mut dyn I2cTarget)
     }
     fn describe(&self) -> Value {
-        json!({
-            "heading": self.heading, "field_ut": self.field, "measuring": self.registers[CONTROL_1] & 3 == 1, "reads": self.reads,
-        })
+        let mut state = json!({ "measuring": self.registers[CONTROL_1] & 3 == 1, "reads": self.reads });
+        self.field.describe(&mut state);
+        state
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![Setting::number("heading", "Heading", [0.0, 360.0], 1.0, "°")]
+        Field::SETTINGS.to_vec()
     }
-    /// `heading`: degrees clockwise from north, level. `field`: three microtesla values in the sensor's axes.
+    /// `heading` or `field_ut`, like all magnetometers, and the older name `field`.
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
-        let list = || value.as_array()?.iter().map(Value::as_f64).collect::<Option<Vec<f64>>>();
-        match key {
-            "heading" => {
-                let heading = value.as_f64().ok_or("heading is a number of degrees")?;
-                (self.heading, self.field) = (Some(heading), field_at(heading));
-            }
-            "field" => {
-                let field =
-                    list().and_then(|l| <[f64; 3]>::try_from(l).ok()).ok_or("field is a list of three microtesla values")?;
-                (self.heading, self.field) = (None, field);
-            }
-            _ => return Err(format!("no setting named {key}")),
-        }
-        Ok(())
+        if self.field.set(if key == "field" { "field_ut" } else { key }, value)? { Ok(()) } else { unknown(key) }
     }
 }
 

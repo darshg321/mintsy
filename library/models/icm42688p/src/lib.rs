@@ -7,6 +7,8 @@ mod registers;
 
 use board::{Ctx, Figures, I2cTarget, Kind, Lanes, Level, Model, Ns, Part, PartSpec, PinId, Setting, Severity, SpiTarget};
 use interrupts::IntLine;
+use kit::bus::motion::Motion;
+use kit::bus::unknown;
 use kit::electrical::Appetite;
 use kit::fifo::{Fifo, Layout, Packet, Stored};
 use kit::noise::{Noise, noise_factor};
@@ -142,9 +144,7 @@ pub struct Icm42688p {
     live: [u8; LIVE_BYTES],
     fresh: bool,
 
-    gyro_dps: [f64; 3],
-    accel_g: [f64; 3],
-    temperature_c: f64,
+    motion: Motion,
     noise: Noise,
     noise_factor: f64,
 
@@ -186,9 +186,7 @@ pub fn new(spec: &PartSpec) -> Box<dyn Part> {
         sdo_drives: true,
         live: [0; LIVE_BYTES],
         fresh: false,
-        gyro_dps: [0.0; 3],
-        accel_g: [0.0, 0.0, 1.0], // 4.7: lying flat reads +1 g on Z
-        temperature_c: 25.0,
+        motion: Motion::default(), // 4.7: lying flat reads +1 g on Z
         noise: Noise::new(&spec.reference),
         noise_factor: noise_factor(spec.params.get("noise")),
         gyro: STOPPED,
@@ -273,7 +271,7 @@ impl Icm42688p {
         self.sdo_drives = self.banks[1][INTF_CONFIG4] & 2 != 0; // 15.17
         if let Some(problem) = unsupported_rate(power, self.register(GYRO_CONFIG0), self.register(ACCEL_CONFIG0)) {
             let name = &self.reference;
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its rate"], || {
                 format!("{name}: {problem}, which the datasheet does not support")
             });
         }
@@ -304,7 +302,7 @@ impl Icm42688p {
                 && now < sensor.valid_from - self.sheet.gyro_start + self.sheet.gyro_min_on
             {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+                ctx.report(Severity::Warning, Kind::Signal, &[name, "its gyro"], || {
                     format!("{name}: the gyro was switched off within 45 ms of switching it on; the datasheet forbids it")
                 });
             }
@@ -335,8 +333,7 @@ impl Icm42688p {
         let now = ctx.now();
         let gyro_due = self.gyro.on && self.gyro.next <= now;
         let accel_due = self.accel.on && self.accel.next <= now;
-        let mut gyro = self.gyro_dps;
-        let mut accel = self.accel_g;
+        let Motion { gyro_dps: mut gyro, accel_g: mut accel, temperature_c } = self.motion;
         for axis in 0..3 {
             gyro[axis] += self.gyro_offset[axis];
             accel[axis] += self.accel_offset[axis];
@@ -349,7 +346,7 @@ impl Icm42688p {
         let lowest = if self.register(INTF_CONFIG0) & 0x80 == 0 { -32766.0 } else { -32768.0 };
         let word = |value: f64| value.round().clamp(lowest, 32767.0) as i16;
         if self.register(PWR_MGMT0) & 0x20 == 0 {
-            self.raw[0] = word((self.temperature_c - 25.0) * self.sheet.temperature_lsb);
+            self.raw[0] = word((temperature_c - 25.0) * self.sheet.temperature_lsb);
         }
         for axis in 0..3 {
             if accel_due {
@@ -414,7 +411,7 @@ impl Icm42688p {
             _ => i32::from(self.raw[1 + n]),
         });
         let lsb = if layout.fine { self.sheet.temperature_lsb } else { FIFO_TEMPERATURE_LSB };
-        let temperature = ((self.temperature_c - 25.0) * lsb).round() as i32;
+        let temperature = ((self.motion.temperature_c - 25.0) * lsb).round() as i32;
         let packet = Packet { axes, temperature, timestamp: self.timestamp(now) as u16 };
 
         let before = self.fifo.len();
@@ -488,7 +485,7 @@ impl Icm42688p {
         }
         if ctx.now() < self.writes_allowed_from {
             let name = &self.reference;
-            ctx.report(Severity::Warning, Kind::Signal, &[name], || {
+            ctx.report(Severity::Warning, Kind::Signal, &[name, "its pause"], || {
                 format!("{name}: a register was written within 200 us of switching a sensor on; the datasheet forbids it")
             });
         }
@@ -625,11 +622,8 @@ impl Part for Icm42688p {
 
     fn describe(&self) -> Value {
         let rate = |sensor: &Clocked| if sensor.on { 1e9 / sensor.period as f64 } else { 0.0 };
-        json!({
+        let mut state = json!({
             "ready": self.ready,
-            "gyro_dps": self.gyro_dps,
-            "accel_g": self.accel_g,
-            "temperature_c": self.temperature_c,
             "noise": self.noise_factor,
             "gyro_odr_hz": rate(&self.gyro),
             "accel_odr_hz": rate(&self.accel),
@@ -638,27 +632,19 @@ impl Part for Icm42688p {
             "raw": { "temperature": self.raw[0], "accel": self.raw[1..4], "gyro": self.raw[4..7] },
             "samples": self.samples,
             "fifo_bytes": self.fifo.len(),
-        })
+        });
+        self.motion.describe(&mut state);
+        state
     }
 
     fn settings(&self) -> Vec<Setting> {
-        vec![
-            Setting::vector("gyro_dps", "Rotation", 2000.0, 1.0, "°/s"),
-            Setting::vector("accel_g", "Acceleration", 4.0, 0.01, "g"),
-            Setting::number("temperature_c", "Temperature", [-40.0, 85.0], 0.1, "°C"),
-        ]
+        Motion::SETTINGS.to_vec()
     }
     fn set(&mut self, _ctx: &mut Ctx, key: &str, value: &Value) -> Result<(), String> {
-        let vector = || -> Result<[f64; 3], String> {
-            let numbers: Vec<f64> = value.as_array().into_iter().flatten().filter_map(Value::as_f64).collect();
-            numbers.try_into().map_err(|_| format!("{key} needs three numbers [x, y, z]"))
-        };
-        match key {
-            "gyro_dps" => self.gyro_dps = vector()?,
-            "accel_g" => self.accel_g = vector()?,
-            "temperature_c" => self.temperature_c = value.as_f64().ok_or("temperature_c needs a number")?,
-            "noise" => self.noise_factor = noise_factor(Some(value)),
-            _ => return Err(format!("no setting named {key}")),
+        if key == "noise" {
+            self.noise_factor = noise_factor(Some(value));
+        } else if !self.motion.set(key, value)? {
+            return unknown(key);
         }
         Ok(())
     }

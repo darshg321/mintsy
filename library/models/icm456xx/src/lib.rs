@@ -5,8 +5,10 @@
 //! can be written and read, and switching a function on is reported.
 use board::{Figures, Kind, Model, Ns, Part, PartSpec, Setting, Severity};
 use kit::bus::I2C;
+use kit::bus::motion::Motion;
 use kit::bus::shell::{self, Device, Framing, Io, REGISTERS};
-use kit::bus::{Line, number_in, unknown, vector};
+use kit::bus::warn::warn_about;
+use kit::bus::{Line, unknown};
 use kit::fifo::{Fifo, Layout, Packet, Stored};
 use kit::noise::{Noise, noise_factor};
 use serde_json::{Value, json};
@@ -105,9 +107,7 @@ struct Icm456xx {
     ireg_busy_until: Ns,
     address_written: bool,
 
-    gyro_dps: [f64; 3],
-    accel_g: [f64; 3],
-    temperature_c: f64,
+    motion: Motion,
     noise: Noise,
     noise_factor: f64,
 
@@ -142,9 +142,7 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         fetched: 0,
         ireg_busy_until: 0,
         address_written: false,
-        gyro_dps: [0.0; 3],
-        accel_g: [0.0, 0.0, 1.0], // 4.8: lying flat reads +1 g on Z
-        temperature_c: 25.0,
+        motion: Motion::default(), // 4.8: lying flat reads +1 g on Z
         noise: Noise::new(&spec.reference),
         noise_factor: noise_factor(spec.params.get("noise")),
         sensors: [Sensor::default(); 2],
@@ -183,7 +181,7 @@ impl Icm456xx {
     fn access_indirect(&mut self, io: &mut Io) -> bool {
         let busy = io.now() < self.ireg_busy_until;
         if busy {
-            io.warn(Kind::Signal, |name| {
+            warn_about(io, Kind::Signal, "its indirect registers", |name| {
                 format!("{name}: two accesses to indirect registers need 4 us between them; this one got lost")
             });
         } else {
@@ -241,7 +239,7 @@ impl Icm456xx {
             // 17.26: 6.4 kHz to 800 Hz need the low-noise mode, 6.25 Hz and less the low-power mode
             let fits = if low_power { rate >= 7 } else { (3..=12).contains(&rate) };
             if on && !fits {
-                io.warn(Kind::Signal, |name| {
+                warn_about(io, Kind::Signal, "its rate", |name| {
                     format!("{name}: the output rate with code {rate} does not exist in the power mode that is set")
                 });
             }
@@ -290,9 +288,9 @@ impl Icm456xx {
         std::array::from_fn(|n| {
             let axis = n % 3;
             let (value, offset, sigma) = if n < 3 {
-                (self.accel_g[axis], self.offset(ACCEL_OFFSETS[axis], 1.0), accel_noise)
+                (self.motion.accel_g[axis], self.offset(ACCEL_OFFSETS[axis], 1.0), accel_noise)
             } else {
-                (self.gyro_dps[axis], self.offset(GYRO_OFFSETS[axis], 62.5), gyro_noise)
+                (self.motion.gyro_dps[axis], self.offset(GYRO_OFFSETS[axis], 62.5), gyro_noise)
             };
             let noise = if self.noise_factor > 0.0 { self.noise.gauss() * sigma * self.noise_factor } else { 0.0 };
             value + offset + noise
@@ -315,7 +313,7 @@ impl Icm456xx {
             };
         }
         if self.indirect(SMC_CONTROL_0) & 0x08 == 0 {
-            self.raw[6] = word((self.temperature_c - 25.0) * 128.0);
+            self.raw[6] = word((self.motion.temperature_c - 25.0) * 128.0);
         }
         let big = self.big_endian();
         for (bytes, value) in self.live.as_chunks_mut::<2>().0.iter_mut().zip(self.raw) {
@@ -342,13 +340,14 @@ impl Icm456xx {
             self.motion_reference = None;
             return 0;
         }
-        let reference = *self.motion_reference.get_or_insert(self.accel_g);
+        let accel_g = self.motion.accel_g;
+        let reference = *self.motion_reference.get_or_insert(accel_g);
         if config & 0x08 != 0 {
-            self.motion_reference = Some(self.accel_g);
+            self.motion_reference = Some(accel_g);
         }
         let over = |axis: usize| {
             let threshold = f64::from(self.indirect(WOM_THRESHOLD + axis as u16)) / 256.0;
-            (self.accel_g[axis] - reference[axis]).abs() > threshold
+            (accel_g[axis] - reference[axis]).abs() > threshold
         };
         let events = (0..3).filter(|axis| over(*axis)).fold(0, |events, axis| events | WAKE_ON_MOTION[axis]);
         if config & 0x04 != 0 { events } else { 0 }
@@ -379,7 +378,7 @@ impl Icm456xx {
             (true, false) => i32::from(self.raw[n]),
         });
         let lsb = if layout.fine { 128.0 } else { 2.0 };
-        let temperature = ((self.temperature_c - 25.0) * lsb).round() as i32;
+        let temperature = ((self.motion.temperature_c - 25.0) * lsb).round() as i32;
         let stamped = self.bank[FIFO_CONFIG4] & 2 != 0 && self.indirect(SMC_CONTROL_0) & 1 != 0;
         let config = self.bank[TMST_WOM_CONFIG];
         let time =
@@ -622,10 +621,7 @@ impl Device for Icm456xx {
     fn describe(&self) -> Value {
         let rate = |sensor: &Sensor| if sensor.on { 1e9 / sensor.period as f64 } else { 0.0 };
         let [accel_lsb, gyro_lsb] = self.scales();
-        json!({
-            "gyro_dps": self.gyro_dps,
-            "accel_g": self.accel_g,
-            "temperature_c": self.temperature_c,
+        let mut state = json!({
             "noise": self.noise_factor,
             "accel_odr_hz": rate(&self.sensors[0]),
             "gyro_odr_hz": rate(&self.sensors[1]),
@@ -634,22 +630,18 @@ impl Device for Icm456xx {
             "raw": { "accel": self.raw[..3], "gyro": self.raw[3..6], "temperature": self.raw[6] },
             "samples": self.samples,
             "fifo_bytes": self.fifo.len(),
-        })
+        });
+        self.motion.describe(&mut state);
+        state
     }
     fn settings(&self) -> Vec<Setting> {
-        vec![
-            Setting::vector("gyro_dps", "Rotation", 2000.0, 1.0, "°/s"),
-            Setting::vector("accel_g", "Acceleration", 4.0, 0.01, "g"),
-            Setting::number("temperature_c", "Temperature", [-40.0, 85.0], 0.1, "°C"),
-        ]
+        Motion::SETTINGS.to_vec()
     }
     fn set(&mut self, _io: &mut Io, key: &str, value: &Value) -> Result<(), String> {
-        match key {
-            "gyro_dps" => self.gyro_dps = vector(key, value)?,
-            "accel_g" => self.accel_g = vector(key, value)?,
-            "temperature_c" => self.temperature_c = number_in(key, value, -100.0, 200.0)?,
-            "noise" => self.noise_factor = noise_factor(Some(value)),
-            _ => return unknown(key),
+        if key == "noise" {
+            self.noise_factor = noise_factor(Some(value));
+        } else if !self.motion.set(key, value)? {
+            return unknown(key);
         }
         Ok(())
     }
@@ -666,7 +658,7 @@ impl Icm456xx {
                 let gyro = power >> 2 & 3 >= 2 && reserved(self.bank[GYRO_CONFIG0] >> 4, 8);
                 if register == PWR_MGMT0 && (accel || gyro) {
                     let which = if accel { "accelerometer" } else { "gyro" };
-                    io.warn(Kind::Signal, |name| {
+                    warn_about(io, Kind::Signal, "its range", |name| {
                         format!("{name}: the {which} is switched on with a range code that does not exist")
                     });
                 }
