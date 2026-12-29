@@ -287,10 +287,10 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
-        if A::V6M {
-            if let Some(held) = Self::held(bus, now) {
-                return Err(held);
-            }
+        if A::V6M
+            && let Some(held) = Self::held(bus, now)
+        {
+            return Err(held);
         }
         self.idle.spoil(); // only single accesses are looked at
         for (index, word) in (0..).zip(words) {
@@ -317,10 +317,10 @@ impl<A: Arch> Cpu<A> {
         if address % 4 != 0 {
             return Err(Fault::Unaligned(address));
         }
-        if A::V6M {
-            if let Some(held) = Self::held(bus, now) {
-                return Err(held);
-            }
+        if A::V6M
+            && let Some(held) = Self::held(bus, now)
+        {
+            return Err(held);
         }
         self.idle.spoil(); // only single accesses are looked at
         for (index, &word) in (0..).zip(words) {

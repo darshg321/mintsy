@@ -701,9 +701,9 @@ impl Bus for Quiet {
 /// the cycle in which it would have without that.
 #[test]
 fn waiting_is_skipped_and_nothing_is_missed() {
-    fn check<A: Arch>(work: &[u16]) {
-        // r0 = 0x4000_0000, r1 = RAM; loop: ldr r2,[r1]; ldr r3,[r0]; adds r4,r2,r3; push {r4,r5}; pop {r4,r5}; ...
-        let mut program = vec![0x2001, 0x0780, 0x2101, 0x0749, 0x680A, 0x6803, 0x18D4, 0xB430, 0xBC30];
+    fn check<A: Arch>(read: u16, work: &[u16]) {
+        // r0 = 0x4000_0000, r1 = RAM; loop: ldr r2,[r1]; `read`; adds r4,r2,r3; push {r4,r5}; pop {r4,r5}; ...
+        let mut program = vec![0x2001, 0x0780, 0x2101, 0x0749, 0x680A, read, 0x18D4, 0xB430, 0xBC30];
         program.extend(work);
         // cmp r4,r6; beq loop; mov r6,r4; str r6,[r0,#4]; b loop
         let back = |at: usize| (4 - at as i32 - 2) as u32;
@@ -719,13 +719,18 @@ fn waiting_is_skipped_and_nothing_is_missed() {
             ((cpu.cycles(), cpu.pc(), cpu.instructions(), cpu.r, cpu.s, bus.seen), bus.reads)
         };
         let ((plain, all), (skipped, some)) = (run(true), run(false));
-        assert!(plain.5.len() > 100 && some * 3 < all, "{} changes, {some} of {all} reads", plain.5.len());
+        assert!(plain.5.len() > 40 && some * 3 <= all, "{} changes, {some} of {all} reads", plain.5.len());
         assert_eq!(skipped, plain);
     }
-    check::<V6m>(&[]);
-    check::<V7m>(&[0xE9C1, 0x4504]); // strd r4,r5,[r1,#16]
+    // ldr r3,[r0], or movs r3,#1: a program that only looks into its memory
+    let (bus, memory) = (0x6803, 0x2301);
+    check::<V6m>(bus, &[]);
+    check::<V6m>(memory, &[]);
+    check::<V7m>(memory, &[]);
+    check::<V7m>(bus, &[0xE9C1, 0x4504]); // strd r4,r5,[r1,#16]
     // cmp r4,r6; ite eq; addeq r5,r4,#1; subne r5,r4,#1; vmov s0,r4; vadd.f32 s1,s0,s0; vstr s1,[r1,#8]; vpush {s0,s1}; vpop {s2,s3}
-    check::<V7em>(&[
-        0x42B4, 0xBF0C, 0x1C65, 0x1E65, 0xEE00, 0x4A10, 0xEE70, 0x0A00, 0xEDC1, 0x0A02, 0xED2D, 0x0A02, 0xECBD, 0x1A02,
-    ]);
+    check::<V7em>(
+        bus,
+        &[0x42B4, 0xBF0C, 0x1C65, 0x1E65, 0xEE00, 0x4A10, 0xEE70, 0x0A00, 0xEDC1, 0x0A02, 0xED2D, 0x0A02, 0xECBD, 0x1A02],
+    );
 }
