@@ -477,7 +477,7 @@ fn a_rail_that_the_program_has_switched_off() {
 /// The way from the USB port is there and a diode stands in it: which one is no riddle for the reader.
 #[test]
 fn a_diode_that_keeps_the_supply_away_is_named() {
-    let chip = "U6 Logic 1A=GND 1B=GND 1Y=/Y VCC=+5V GND=GND family:LVC function:\"00\"";
+    let chip = "U6 Logic 1A=GND 1B=GND 1Y=/Y VCC=+5V GND=GND family:HC function:\"00\"";
     let found = |diode: &str| {
         let mut fabric = modified(&["U5 REMOVED", "Q1 REMOVED", diode], &[USB, chip]);
         for _ in 0..8 {
