@@ -95,7 +95,6 @@ impl Cpu {
         Ok(())
     }
 
-    #[cold]
     #[inline(never)]
     pub(crate) fn load_slow<B: Bus>(
         &mut self,
@@ -134,7 +133,6 @@ impl Cpu {
         mem.load(address, width).map_err(failed)
     }
 
-    #[cold]
     #[inline(never)]
     pub(crate) fn store_slow<B: Bus>(
         &mut self,
