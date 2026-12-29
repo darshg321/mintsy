@@ -178,8 +178,13 @@ mod tests {
         // headers for sensors and a display: 5 V is what 3.3 V is made from, and the display keeps its own
         let header = |reference: &str, supply: &str| part(reference, "Connector", &[supply, "GND", "/SCL", "/SDA"]);
         let parts = vec![header("J1", "+3.3V"), header("J2", "+5V"), header("J3", "+5V")];
-        let display =
-            crate::live::Plug { name: "DISPLAY-J2".into(), is: "".into(), model: "SSD1306".into(), at: vec!["J2".into()] };
+        let display = crate::live::Plug {
+            name: "DISPLAY-J2".into(),
+            is: "".into(),
+            model: "SSD1306".into(),
+            at: vec!["J2".into()],
+            is_removable: false,
+        };
         let spec = Arc::new(board::BoardSpec { parts, ..board::BoardSpec::default() });
         let board = Board { spec, plugs: vec![display], ..Board::default() };
         let (plus, ground) = guess(&board, &super::contacts(&board)).unwrap();

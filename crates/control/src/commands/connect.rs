@@ -190,7 +190,8 @@ fn fitness(contacts: &[String], met: &[Option<&Pin>], pins: &[Pin]) -> Option<Fi
 }
 
 /// The pins of a connector and what there is to plug in; with a model, which of its contacts would meet which pin.
-pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, String> {
+/// `full`: every sensor too, whether or not this connector is made for one.
+pub fn at(world: &World, part: &str, model: Option<&str>, full: bool) -> Result<Value, String> {
     let (part, pins) = pins_of(world, part)?;
     // what most connectors are for comes first
     let library = &world.loaded.library;
@@ -222,8 +223,8 @@ pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, Strin
         match fitness {
             // of the many sensors only those that this connector is made for
             Some(fitness) if !is_sensor(model) || fitness.met.0 > 1 => fits.push((fitness, rank, is, model)),
-            _ if is_sensor(model) => {}
-            _ => others.push(model),
+            _ if is_sensor(model) && !full => {}
+            _ => others.push(json!({ "model": model, "is": is })),
         }
     }
     fits.sort_unstable();

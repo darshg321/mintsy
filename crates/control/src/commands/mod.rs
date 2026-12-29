@@ -274,6 +274,7 @@ static COMMANDS: &[Command] = &[
     ], Does::Board(hands::unplug)),
     command("plugs", "What is plugged in or fits, and what else there is to plug in", &[
         may("at", Kind::Text, "a connector: its pins, and what could go in there"), may("model", Kind::Text, "with `at`: which of its contacts would meet which pin"),
+        may("full", Kind::Flag, "with `at`: every sensor of the library too, also where its contacts are not on this connector"),
     ], Does::Board(hands::plugs)),
     command("fault", "Break something, and switch the board on again with it", &[need("fault", Kind::Text, "like \"cut U2.1\" or \"short /SCL GND\"")], Does::Board(act::fault)),
     command("faults", "What has been broken", &[], Does::Board(act::faults)),

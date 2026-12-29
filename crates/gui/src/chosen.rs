@@ -485,6 +485,12 @@ fn handles(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str) {
             if ui.add(Button::new(format!("{}{what}", if is_in { "Pull out" } else { "Plug in" }))).clicked() {
                 app.hands.plug(&app.link, &plug.name, !is_in);
             }
+            if plug.is_removable {
+                let remove = Button::new(dim(ui, format!("Remove{what}")));
+                if ui.add(remove).on_hover_text("Takes it off the board for good. The board starts again without it").clicked() {
+                    app.carry_out(crate::menus::remove(&plug.name));
+                }
+            }
         }
         if is_free && connect != crate::connect::ELSE && ui.add(Button::new(connect)).on_hover_text(modules).clicked() {
             app.detail.connect = Some(crate::connect::Connect::new(&app.link, name));

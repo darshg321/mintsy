@@ -175,6 +175,33 @@ fn something_new_goes_into_any_connector() {
     bench.click_on("Plug it in");
     bench.wait("the supply", |app| app.board.as_ref().is_some_and(|board| board.part("SUPPLY-J2").is_some()));
     bench.wait("3.3 V", |app| volts(app, "+3V3").is_some_and(|volts| (volts - 3.3).abs() < 0.05));
+
+    // what somebody has put there he can take away again, and then the connector is free
+    bench.app_mut().choose(Some(Thing::part("J2")));
+    bench.wait_for("Remove Supply");
+    bench.click_on("Remove Supply");
+    bench.wait("the connector to be free", |app| app.board.as_ref().is_some_and(|board| board.part("SUPPLY-J2").is_none()));
+    bench.wait_for("Plug something in");
+}
+
+/// Every sensor of the library can go anywhere, but what this connector is not made for comes last and says so.
+#[test]
+fn a_sensor_is_found_by_its_name() {
+    let mut bench = bench();
+    bench.app_mut().choose(Some(Thing::part("J2")));
+    bench.harness.step();
+    bench.click_on("Plug something in");
+    bench.wait_for("What goes in: Supply");
+    bench.click_on("What goes in: Supply");
+    bench.wait_for("Not made for this connector");
+    let place = |bench: &Bench, label: &str| bench.harness.get_by_label(label).rect().top();
+    assert!(place(&bench, "Supply") < place(&bench, "Not made for this connector"));
+    bench.write("sht4");
+    bench.pass(20);
+    assert!(!bench.is_there("Nothing here is called that"));
+    bench.write("xyz");
+    bench.pass(20);
+    assert!(bench.is_there("Nothing here is called that"));
 }
 
 /// The same project again, after a change in `KiCad`: the board is switched on as it is drawn now.

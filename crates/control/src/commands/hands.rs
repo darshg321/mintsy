@@ -8,7 +8,7 @@ use board::{Ns, Setting, SettingKind};
 use kicad::Plug;
 use library::models;
 use serde_json::{Map, Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 type Result<T = Answer> = std::result::Result<T, String>;
 
@@ -69,12 +69,33 @@ pub fn controls(world: &mut World, _args: &Args) -> Result {
             }
         });
     }
-    let plugs: Vec<Value> = plugs_of(world).iter().map(|plug| shown(world, plug)).collect();
+    let own = own_plugs(world);
+    let plugs = plugs_of(world).into_iter().map(|plug| {
+        let mut entry = shown(world, &plug);
+        if own.contains(&plug) {
+            entry["removable"] = json!(true);
+        }
+        entry
+    });
+    let plugs: Vec<Value> = plugs.collect();
     Ok(Answer::Now(json!({ "controls": controls, "plugs": plugs })))
 }
 
 fn plugs_of(world: &World) -> Vec<String> {
     world.loaded.spec.parts.iter().filter(|part| part.external).map(|part| part.reference.clone()).collect()
+}
+/// Those that somebody has put on the board. The others belong to a connector, and can only be pulled out.
+fn own_plugs(world: &World) -> BTreeSet<String> {
+    let mut own: BTreeSet<String> =
+        kicad::Harness::load(&world.plan.path).map_or_default(|harness| harness.plugs.into_keys().collect());
+    for (plug, change) in &world.plan.changes.plugs {
+        if change.is_some() {
+            own.insert(plug.clone())
+        } else {
+            own.remove(plug)
+        };
+    }
+    own
 }
 fn shown(world: &mut World, plug: &str) -> Value {
     let at = world.loaded.sits_at.get(plug).cloned().unwrap_or_default();
@@ -275,9 +296,7 @@ fn remove(world: &mut World, given: &str) -> Result {
     let [plug] = &plugs[..] else {
         return Err(format!("which one? `unplug` with `remove` takes the name of one plug: {}", list(&plugs_of(world))));
     };
-    let of_file = kicad::Harness::load(&world.plan.path).is_ok_and(|harness| harness.plugs.contains_key(plug));
-    let is_own = world.plan.changes.plugs.get(plug).map_or(of_file, Option::is_some);
-    if !is_own {
+    if !own_plugs(world).contains(plug) {
         return Err(format!(
             "{plug} comes with its connector and has nothing to be removed from: `unplug {plug}` pulls it out, and it stays out"
         ));
@@ -332,7 +351,7 @@ fn plug_new(world: &mut World, args: &Args) -> Result {
 
 pub fn plugs(world: &mut World, args: &Args) -> Result {
     if let Some(at) = args.text("at") {
-        return super::connect::at(world, at, args.text("model")).map(Answer::Now);
+        return super::connect::at(world, at, args.text("model"), args.flag("full")).map(Answer::Now);
     }
     if args.text("model").is_some() {
         return Err("`model` goes with `at`, the connector".into());

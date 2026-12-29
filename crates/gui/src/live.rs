@@ -89,6 +89,8 @@ pub struct Plug {
     pub is: String,
     pub model: String,
     pub at: Vec<String>,
+    /// Somebody has put it on the board, so it can be taken off again. Others belong to their connector.
+    pub is_removable: bool,
 }
 
 /// Parts that the library does not have, or only roughly.
@@ -248,7 +250,7 @@ fn read_control(value: &Value) -> Option<Control> {
 fn read_plug(value: &Value) -> Plug {
     let name = text(&value["plug"]);
     let is = Some(text(&value["is"])).filter(|is| !is.is_empty()).unwrap_or_else(|| name.clone());
-    Plug { is, model: text(&value["model"]), at: texts(&value["at"]), name }
+    Plug { is, model: text(&value["model"]), at: texts(&value["at"]), is_removable: value["removable"] == true, name }
 }
 
 // ---- now ----------------------------------------------------------------------------------------------------------------

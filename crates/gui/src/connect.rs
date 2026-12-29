@@ -46,7 +46,7 @@ pub const ELSE: &str = "Plug something else in";
 impl Connect {
     pub fn new(link: &Link, at: &str) -> Self {
         // what most connectors without a plug of their own are for
-        let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Supply" })));
+        let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Supply", "full": true })));
         Self {
             at: at.to_owned(),
             asked,
@@ -80,8 +80,9 @@ impl Connect {
     }
 }
 
-/// The things that can be plugged in, as many as fit what is typed: the library knows more than anybody wants to read. Returns the chosen one.
-fn choose(ui: &mut Ui, search: &mut String, all: &[Value], now: &str) -> Option<String> {
+/// The things that can be plugged in, those first that this connector is made for. As many as fit what is typed: the library knows more
+/// than anybody wants to read. Returns the chosen one.
+fn choose(ui: &mut Ui, search: &mut String, [fits, others]: [&[Value]; 2], now: &str) -> Option<String> {
     let field = ui.add(TextEdit::singleline(search).hint_text("Search").desired_width(f32::INFINITY));
     field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search what goes in"));
     if ui.memory(|memory| memory.focused().is_none()) {
@@ -89,26 +90,29 @@ fn choose(ui: &mut Ui, search: &mut String, all: &[Value], now: &str) -> Option<
     }
     let text = |thing: &Value, key: &str| thing[key].as_str().unwrap_or_default().to_owned();
     let is_found = |thing: &&Value| {
-        let words = ["is", "model", "about"].map(|key| text(thing, key)).join(" ").to_lowercase();
+        let words = ["is", "model"].map(|key| text(thing, key)).join(" ").to_lowercase();
         search.to_lowercase().split_whitespace().all(|word| words.contains(word))
     };
-    let mut found = all.iter().filter(is_found).peekable();
-    if found.peek().is_none() {
+    let [fits, others] = [fits, others].map(|things| things.iter().filter(is_found).collect::<Vec<_>>());
+    if fits.is_empty() && others.is_empty() {
         let says = dim(ui, "Nothing here is called that");
         ui.label(says);
     }
-    let first = found.peek().filter(|_| field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
-    let mut wanted = first.map(|thing| text(thing, "model"));
-    for thing in found {
-        let model = text(thing, "model");
-        let line = ui.selectable_label(model == now, text(thing, "is"));
-        if line.clicked() {
-            wanted = Some(model);
+    let goes = field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter));
+    let mut wanted = fits.iter().chain(&others).next().filter(|_| goes).map(|thing| text(thing, "model"));
+    let mut list = |ui: &mut Ui, things: &[&Value]| {
+        for thing in things {
+            let model = text(thing, "model");
+            if ui.selectable_label(model == now, text(thing, "is")).clicked() {
+                wanted = Some(model);
+            }
         }
-        let about = text(thing, "about");
-        if !about.is_empty() {
-            line.on_hover_text(about);
-        }
+    };
+    list(ui, &fits);
+    if !others.is_empty() {
+        let says = dim(ui, "Not made for this connector");
+        ui.label(says).on_hover_text("Its contacts have no pin here that is called alike: you say which wire goes where");
+        list(ui, &others);
     }
     wanted
 }
@@ -127,8 +131,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         })
         .collect();
     let model = own.reads["model"].as_str().unwrap_or_default();
-    let all = own.reads["things"].as_array().map_or(&[][..], Vec::as_slice);
-    let things = || all.iter().filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)));
+    let [fits, others] = ["things", "others"].map(|key| own.reads[key].as_array().map_or(&[][..], Vec::as_slice));
+    let things = || fits.iter().chain(others).filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)));
     let name = things().find(|(_, other)| *other == model).map_or("", |(is, _)| is);
     let gives_power = own.reads["gives_power"] == true;
     let mut wanted = None;
@@ -143,7 +147,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
             .height(360.0)
             .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
-                wanted = choose(ui, &mut own.search, all, model);
+                wanted = choose(ui, &mut own.search, [fits, others], model);
                 if wanted.is_some() {
                     ui.close();
                 }
@@ -224,7 +228,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         return;
     }
     if let Some(model) = wanted {
-        own.asked = Some(app.link.ask("plugs", json!({ "at": own.at, "model": model })));
+        own.asked = Some(app.link.ask("plugs", json!({ "at": own.at, "model": model, "full": true })));
         own.failed = None;
     }
     app.detail.connect = Some(own);
