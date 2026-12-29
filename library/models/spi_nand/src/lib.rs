@@ -8,6 +8,7 @@ use board::{Figures, Kind, Model, Ns, Part, PartSpec, Setting};
 use kit::bus::shell::{self, Device, Io};
 use kit::bus::unknown;
 use kit::bus::warn::warn_about;
+use kit::random::hash;
 use serde_json::{Value, json};
 use std::path::Path;
 
@@ -78,11 +79,6 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let text = |key: &str| spec.params.get(key).and_then(Value::as_str);
     let trouble = text("image").and_then(|image| array.open(Path::new(image)).err());
     let name = text("order_code").unwrap_or(&spec.value).to_owned();
-    // FNV-1a of the reference: every chip has another number
-    let unique = spec
-        .reference
-        .bytes()
-        .fold(0xCBF2_9CE4_8422_2325, |sum: u64, byte| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3));
     let device = SpiNand {
         data_bytes,
         spare_bytes,
@@ -106,7 +102,7 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
         pages_read: 0,
         pages_written: 0,
         blocks_erased: 0,
-        unique,
+        unique: hash(&spec.reference),
         trouble,
     };
     shell::part(spec, &SPI_NAND, device)

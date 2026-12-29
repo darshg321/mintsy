@@ -3,6 +3,7 @@
 use board::{Branch, Ctx, Ns, Part, PartSpec, Setting};
 use kit::contact;
 use kit::passive::join_pads;
+use kit::random::hash;
 use kit::values::whole;
 use serde_json::{Value, json};
 
@@ -22,12 +23,8 @@ impl Bounce {
     const REST: u32 = 0;
 
     pub fn new(spec: &PartSpec) -> Self {
-        let seed = spec
-            .reference
-            .bytes()
-            .fold(0xCBF2_9CE4_8422_2325, |hash: u64, byte| (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3));
         let on = spec.params.get("bounce").and_then(Value::as_bool).unwrap_or(true);
-        Self { on, left: 0, random: seed | 1 }
+        Self { on, left: 0, random: hash(&spec.reference) | 1 }
     }
     fn next(&mut self, below: u64) -> u64 {
         self.random ^= self.random << 13;

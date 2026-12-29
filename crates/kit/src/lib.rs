@@ -10,5 +10,6 @@ pub mod noise;
 pub mod output;
 pub mod params;
 pub mod passive;
+pub mod random;
 pub mod uart;
 pub mod values;

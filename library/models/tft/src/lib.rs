@@ -6,6 +6,7 @@
 use board::{Branch, Figures, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen};
 use kit::bus::shell::{self, Device, Io, MS};
 use kit::bus::unknown;
+use kit::random::contents;
 use serde_json::{Value, json};
 
 const FRAME: u32 = 0;
@@ -90,15 +91,9 @@ pub fn new(spec: &PartSpec) -> Option<Box<dyn Part>> {
     let offset = pair(figures, "offset");
     let glass = if figures.value("glass").is_some() { pair(figures, "glass") } else { memory };
     let glass = [0, 1].map(|axis| glass[axis].clamp(1, memory[axis].saturating_sub(offset[axis]).max(1)));
-    // The memory comes up with random contents, which is what a display shows that is switched on before it is written.
-    let mut state = spec.reference.bytes().fold(0x9E37_79B9_u32, |state, byte| state.rotate_left(5) ^ u32::from(byte)) | 1;
-    let mut random = || {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        state.to_le_bytes()
-    };
-    let pixels = (0..memory[0] * memory[1]).map(|_| random()).map(|[red, green, blue, _]| [red, green, blue]).collect();
+    let mut random = contents(&spec.reference);
+    let pixels =
+        (0..memory[0] * memory[1]).map(|_| random().to_le_bytes()).map(|[red, green, blue, _]| [red, green, blue]).collect();
     let device = Tft {
         memory,
         glass,
