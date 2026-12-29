@@ -511,3 +511,33 @@ fn a_dead_link_is_said_and_leads_to_the_archive() {
     let text = complaint("title = \"DS1\"", &marked("last week"));
     assert!(text.contains("datasheet[0].gone: is not a day"), "{text}");
 }
+
+/// Where the documents are on this computer, no entry quotes what does not stand there. An entry whose document is missing is left out.
+#[test]
+fn every_quote_stands_in_its_datasheet() {
+    linked::register();
+    let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
+    if !root.join("datasheets").is_dir() || std::process::Command::new("pdftotext").arg("-v").output().is_err() {
+        println!("skipped: no datasheets here, or nothing to read them with");
+        return;
+    }
+    let ids: Vec<String> = library.heads().filter(|head| !head.user).map(|head| head.id.clone()).collect();
+    let wrong = |ids: &[String]| -> Vec<String> {
+        let mut verifier = verify::Verifier::default();
+        let mut found = Vec::new();
+        for id in ids {
+            let verified = verifier.verify(library.entry(id).unwrap(), std::slice::from_ref(&root));
+            let bad = verified.facts.iter().filter(|fact| fact.verdict == verify::Verdict::Wrong);
+            found.extend(bad.map(|fact| format!("{id} {}: {}", fact.what, fact.why)));
+        }
+        found
+    };
+    // most of the time goes to a program that reads the pages, so several do it at once
+    let parts: Vec<&[String]> = ids.chunks(ids.len().div_ceil(8)).collect();
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let threads: Vec<_> = parts.into_iter().map(|part| scope.spawn(move || wrong(part))).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
