@@ -30,6 +30,7 @@ use dense::Dense;
 pub use layout::compile;
 pub(crate) use layout::{compile_part, groups};
 use loops::Loop;
+pub(crate) use wave::bits;
 use wave::{Gaps, POSITIONS, Wave};
 
 /// Steps of the longest block.
@@ -280,17 +281,6 @@ pub struct Waves<M> {
     follower_moves: Wave,
     pub oscillates: bool,
     pub evaluations: u64,
-}
-
-/// The numbers of the bits that are set.
-fn bits(mut word: u64) -> impl Iterator<Item = usize> {
-    std::iter::from_fn(move || {
-        let at = word.trailing_zeros() as usize;
-        (word != 0).then(|| {
-            word &= word - 1;
-            at
-        })
-    })
 }
 
 /// All positions of a gate at once. The table is split into four functions of the first two inputs, each written as

@@ -110,3 +110,14 @@ impl Port {
         self.inputs.iter().copied().chain(self.clock.map(|clock| clock.0))
     }
 }
+
+/// Hands out numbers for wires in the order in which they are asked for.
+#[derive(Default)]
+pub struct Numbers(pub Vec<Signal>);
+
+impl Numbers {
+    pub fn of(&mut self, signal: Signal) -> usize {
+        self.0.push(signal);
+        self.0.len() - 1
+    }
+}

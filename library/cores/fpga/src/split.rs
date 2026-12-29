@@ -5,7 +5,7 @@
 //! another goes into its registers, which look at it only when their own clock ticks. Clocks for which that is not so stay together.
 use crate::circuit::{Block, Circuit, Ff, HIGH, LOW, Port, Role, Signal};
 use crate::model::Model;
-use crate::waves::groups;
+use crate::waves::{bits, groups};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// More clocks than this are not looked into.
@@ -57,9 +57,6 @@ impl Union {
             self.0[a.max(b)] = a.min(b);
         }
     }
-}
-fn bits(set: u64) -> impl Iterator<Item = usize> {
-    (0..64).filter(move |bit| set >> bit & 1 == 1)
 }
 
 /// The parts, each after those that it takes something from. `None` when there is only one.
