@@ -25,10 +25,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         );
     }
     for mut supply in board::Copper::supplies(&signals) {
-        for chip in 0..supply.chips().len() {
+        let chips = supply.chips().len();
+        for chip in 0..chips {
             let name = fabric.pin_label(supply.chips()[chip][0]);
             supply.load(chip, 0.1);
-            let worst = supply.deepest(chip, 0.0);
+            let only: Vec<f64> = (0..chips).map(|other| if other == chip { 0.0 } else { f64::INFINITY }).collect();
+            let worst = supply.deepest(&only)[chip];
             supply.load(chip, 0.0);
             supply.advance(1.0);
             println!("  {name}: 100 mA more: {:.0?} mV after {:.0?} ns", worst.map(|w| w.0 * 1e3), worst.map(|w| w.1 * 1e9));
@@ -45,7 +47,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 continue;
             }
             let start = Instant::now();
-            let Some(reply) = signals.answer(&Source { pin, ohms: 30.0, rise: None, held: &[] }) else { continue };
+            let Some(reply) = signals.answer(&Source { pin, ohms: 30.0, rise: None, held: &[], loose: &[] }) else { continue };
             spent += start.elapsed();
             count += 1;
             let most = |volts: &[f32]| volts.iter().copied().fold(0.0_f32, |most, v| most.max(v.abs()));

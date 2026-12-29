@@ -117,6 +117,21 @@ fn neighbours_get_their_share() {
 }
 
 #[test]
+fn both_ways_of_holding_a_neighbour_at_once_are_those_one_by_one() {
+    let layout = board(&two(0.2));
+    let copper = Copper::new(&layout);
+    let lines = Lines::new(&copper);
+    let pads = ["A1", "A2", "B1", "B2"].map(|name| copper.pad(name, "1").unwrap());
+    let pins = pads.map(|pad| Pin { pad, farad: 5e-12, ohms: None });
+    let wiring = Wiring::new(&lines, &[copper.net("A").unwrap(), copper.net("B").unwrap()], &pins, &[]);
+    let (held, loose) = ([(pads[2], 30.0)], [(pads[3], 10e3)]);
+    let (firm, free) = wiring.answer_with(pads[0], 30.0, 1e-9, &held, &loose).unwrap();
+    let [one, other] = [&held, &loose].map(|held| wiring.answer(pads[0], 30.0, 1e-9, held).unwrap());
+    assert!(firm.pads == one.pads && firm.victims == one.victims && free == other.victims);
+    assert!(!free.is_empty() && free != firm.victims);
+}
+
+#[test]
 fn crosstalk_as_in_ngspice() {
     // 100 mm of 300 nH/m, 120 pF/m, coupled by 45 nH/m and 12 pF/m, 50 Ω at all ends, an edge of 200 ps; ngspice 42 with 200 cells gives a flat
     // 31.4 mV at the near end and 41 mV downwards at the far end, which the cells of the ladder make some percent sharper than a line would

@@ -65,6 +65,7 @@ impl Copper for Drawn {
             rise: 0.0,
             pins: self.on.iter().map(|pin| Arrival { pin: *pin, volts: draw(self.course) }).collect(),
             neighbours: self.beside.iter().map(|pin| Arrival { pin: *pin, volts: draw(self.beside_course) }).collect(),
+            loose: self.beside.iter().map(|pin| Arrival { pin: *pin, volts: draw(self.beside_course) }).collect(),
         })
     }
 }

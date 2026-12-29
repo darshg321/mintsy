@@ -12,6 +12,8 @@ pub struct Source<'a> {
     pub rise: Option<f64>,
     /// Pins that hold their nets at the same time, and the resistance they do it with. Resistors to a supply are among them.
     pub held: &'a [(PinId, f64)],
+    /// Those that are left when every output on the other nets has let go.
+    pub loose: &'a [(PinId, f64)],
 }
 
 /// Volts at a pin after an edge of one volt, a value for each time step from its start.
@@ -32,6 +34,8 @@ pub struct Reply {
     pub pins: Vec<Arrival>,
     /// Pins on other nets that get something by coupling.
     pub neighbours: Vec<Arrival>,
+    /// The same while only the pins of `Source::loose` hold those nets.
+    pub loose: Vec<Arrival>,
 }
 
 /// The copper of a board, for a circuit that runs.

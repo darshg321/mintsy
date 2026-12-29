@@ -2,7 +2,7 @@
 //! for every edge, so it is worked out once from the copper and kept. A net where nothing of it can be seen costs one comparison for
 //! each edge.
 use crate::bounce::WeakGround;
-use crate::copper::{Copper, Curve, Input, Reply, Source};
+use crate::copper::{Arrival, Copper, Curve, Input, Reply, Source};
 use crate::finding::Story;
 use crate::rails::Rails;
 use crate::solver::{Mover, NONE};
@@ -280,12 +280,7 @@ impl Core {
             held.extend(holds);
         }
         let rise = Some(self.pin_info[pin.0 as usize].rise).filter(|rise| mover.siemens > 0.0 && *rise > 0.0);
-        let mut reply = copper.answer(&Source { pin, ohms, rise, held: &held })?;
-        let loose = if reply.neighbours.is_empty() {
-            Reply::default()
-        } else {
-            copper.answer(&Source { pin, ohms, rise, held: &free }).unwrap_or_default()
-        };
+        let mut reply = copper.answer(&Source { pin, ohms, rise, held: &held, loose: &free })?;
         let volts =
             if mover.siemens > 0.0 { self.solver.drives[mover.pin as usize].volts } else { self.volts(pin).unwrap_or(0.0) };
         let high = if volts > 0.5 { volts } else { self.info(PinId(mover.pin)).io_volts };
@@ -299,7 +294,7 @@ impl Core {
                 .filter(|arrival| arrival.pin.0 != mover.pin)
                 .filter_map(|arrival| self.bend(&reply, arrival.pin, &arrival.volts, (0.0, high), up))
                 .collect(),
-            hits: self.hits(&reply, &loose, if up { high } else { -high }),
+            hits: self.hits(&reply, if up { high } else { -high }),
         };
         Some(Way { mover, up: course(true), down: course(false), high, reply: Rc::new(reply) })
     }
@@ -317,11 +312,11 @@ impl Core {
         changes.remove(0);
         (delay > 0 || !changes.is_empty()).then_some(Bent { pin: pin.0, delay, echoes: changes, told: false })
     }
-    fn hits(&self, held: &Reply, free: &Reply, swing: f64) -> Vec<Hit> {
-        let sees = |reply: &Reply, pin: PinId| {
+    fn hits(&self, reply: &Reply, swing: f64) -> Vec<Hit> {
+        let sees = |neighbours: &[Arrival], pin: PinId| {
             let entry = &self.pins[pin.0 as usize];
             let rail = entry.vil_max + entry.vih_min; // the middle between them is half of the supply
-            let volts = reply.neighbours.iter().find(|arrival| arrival.pin == pin).map_or(&[][..], |arrival| &arrival.volts);
+            let volts = neighbours.iter().find(|arrival| arrival.pin == pin).map_or(&[][..], |arrival| &arrival.volts);
             [0.0, rail].map(|rest| {
                 let course = volts.iter().map(|volts| rest + swing * f64::from(*volts));
                 let mut changes = after(&self.input(pin).changes(reply.step, course), reply.rise);
@@ -331,10 +326,10 @@ impl Core {
                 changes
             })
         };
-        let hits = held.neighbours.iter().map(|arrival| Hit {
+        let hits = reply.neighbours.iter().map(|arrival| Hit {
             pin: arrival.pin.0,
-            held: sees(held, arrival.pin),
-            free: sees(free, arrival.pin),
+            held: sees(&reply.neighbours, arrival.pin),
+            free: sees(&reply.loose, arrival.pin),
             told: false,
         });
         hits.filter(|hit| hit.held.iter().chain(&hit.free).any(|changes| !changes.is_empty())).collect()

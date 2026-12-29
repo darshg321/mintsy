@@ -73,7 +73,7 @@ impl Fabric {
         let kilovolts = kilovolts.abs();
         let volts = if protected { CLAMPED.min(kilovolts * 1e3) } else { kilovolts * 1e3 };
         let held = self.core.holds_beside(signal);
-        let source = Source { pin, ohms: GENERATOR_OHMS, rise: Some(GENERATOR_RISE), held: &held };
+        let source = Source { pin, ohms: GENERATOR_OHMS, rise: Some(GENERATOR_RISE), held: &held, loose: &[] };
         let reply = self.core.wires.ask(&source).unwrap_or_default();
         let mut struck = Vec::new();
         for id in self.core.paths.signal_pins.of(signal).to_vec() {
