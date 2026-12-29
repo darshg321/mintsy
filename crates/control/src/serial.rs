@@ -331,7 +331,7 @@ impl Terminals {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -350,7 +350,7 @@ mod tests {
     }
 
     /// A holder of ports that answers what it is told, and says at once whom it holds.
-    fn holder(name: &str, script: &str) -> PathBuf {
+    pub fn holder(name: &str, script: &str) -> PathBuf {
         let path = std::env::temp_dir().join(format!("boardsim-{name}-{}.sh", std::process::id()));
         // Written by another process. If this one did it, a program that another thread starts at that moment would have the file open
         // too, for a moment longer, and what somebody writes to cannot be started: "Text file busy".

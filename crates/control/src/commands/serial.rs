@@ -197,3 +197,45 @@ pub fn close(world: &mut World, args: &Args) -> Result {
     world.terminals.open(port, None);
     Ok(Answer::Now(shown(&world.ports()[port])))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::world::Plan;
+    use std::path::PathBuf;
+
+    /// A world without parts, whose only port is a file of this computer that a script holds.
+    #[test]
+    fn a_closed_port_is_open_only_while_somebody_reads() {
+        let place = |name: &str| std::env::temp_dir().join(format!("boardsim-glance-{}{name}", std::process::id()));
+        let board = place(".net");
+        std::fs::write(&board, "(export (version \"E\") (components) (nets))").unwrap();
+        let mut world = World::new(Plan { path: board.clone(), ..Plan::default() }).unwrap();
+        let program = crate::serial::tests::holder("glance", "printf +ready; exec cat");
+        world.terminals = crate::serial::Terminals::with(program.clone());
+        world.files = vec![("U1".into(), PathBuf::from("/dev/ttyUSB7"))];
+        world.collect();
+        assert!(!world.terminals.is_open(0));
+
+        let given = json!({ "until": "ready" }).as_object().cloned().unwrap();
+        let args = Args::new("serial read", super::super::find("serial read").unwrap().args, given).unwrap();
+        let Ok(Answer::Later(mut wait)) = read(&mut world, &args) else { panic!("it has to wait for the text") };
+        let start = std::time::Instant::now();
+        while !(wait.early.as_mut().unwrap())(&mut world) {
+            assert!(start.elapsed().as_secs() < 60, "nothing came");
+            world.collect();
+        }
+        assert!(world.terminals.is_ready(0));
+        let Ok(Answer::Now(result)) = (wait.then)(&mut world) else { panic!("no answer") };
+        assert_eq!((&result["text"], &result["found"], &result["note"]), (&json!("ready"), &json!(true), &json!(CLOSED_AGAIN)));
+        world.collect();
+        assert!(!world.terminals.is_ready(0) && !world.terminals.is_open(0), "others may have it now");
+
+        // somebody who keeps it open has it afterwards too
+        world.terminals.open(0, Some(USUAL_BAUD));
+        assert!(matches!(read(&mut world, &Args::default()), Ok(Answer::Now(_))));
+        assert!(world.terminals.is_open(0));
+        std::fs::remove_file(board).unwrap();
+        std::fs::remove_file(program).unwrap();
+    }
+}
