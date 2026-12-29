@@ -70,6 +70,9 @@ const FOR_EVERYBODY: &[&str] = &[
 const WRITES: [&str; 2] = ["file", "project"];
 /// The setting with which a card writes its contents to a file.
 const SAVES: &str = "save";
+/// The figures of cards, sticks and memories that name what they begin with. A bare name counts too: it is looked for where boardsim was
+/// started, which may be the home folder.
+const READS: [&str; 3] = ["image", "folder", "file"];
 
 /// Whether the caller sits at this computer: he comes from it, by whatever address, and not through a proxy on it.
 pub fn is_here(stream: &TcpStream, request: &Request) -> bool {
@@ -100,7 +103,8 @@ pub fn check(name: &str, given: &Map<String, Value>) -> Result<(), String> {
     }
     // a card that is plugged in could start with any file, and be read out then
     let params = given.get("params").map(Value::to_string).unwrap_or_default();
-    if params.contains('/') || params.contains("..") {
+    let names_file = || params.split(|c: char| !c.is_alphanumeric() && c != '_').any(|word| READS.contains(&word));
+    if params.contains('/') || params.contains("..") || names_file() {
         return Err("`params` names a file, which only the computer that runs boardsim may do".into());
     }
     Ok(())
@@ -110,6 +114,25 @@ pub fn check(name: &str, given: &Map<String, Value>) -> Result<(), String> {
 mod tests {
     use super::*;
     use control::commands::{all, find};
+
+    #[test]
+    fn from_elsewhere_no_file_of_this_computer_is_read_or_written() {
+        let asks = |name: &str, given: Value| check(name, given.as_object().unwrap());
+        let plug =
+            |params: Value| asks("plug", serde_json::json!({ "part": "X1", "at": "J1", "model": "SdCard", "params": params }));
+        assert!(plug(serde_json::json!({ "volts": 5, "called": "profile" })).is_ok());
+        for params in [
+            serde_json::json!({ "image": "/etc/passwd" }),
+            serde_json::json!({ "image": ".netrc" }),
+            serde_json::json!({ "folder": "Documents" }),
+            serde_json::json!("image=.netrc"),
+            serde_json::json!(["file=notes"]),
+        ] {
+            assert!(plug(params.clone()).is_err(), "{params}");
+        }
+        assert!(asks("set", serde_json::json!({ "part": "CARD1", "key": "save", "value": "x" })).is_err());
+        assert!(asks("set", serde_json::json!({ "part": "SW1", "key": "closed", "value": true })).is_ok());
+    }
 
     #[test]
     fn the_list_names_commands_and_no_dangerous_one() {
