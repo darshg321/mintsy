@@ -86,22 +86,24 @@ pub fn list(world: &mut World, _args: &Args) -> Result {
     Ok(Answer::Now(json!({ "serial_ports": world.ports().iter().map(shown).collect::<Vec<_>>() })))
 }
 
-fn take(world: &mut World, wanted: Option<&str>, until: Option<&str>) -> Result<Value> {
-    let port = world.terminals.find(wanted)?;
-    let was_closed = !world.terminals.is_open(port);
-    if was_closed {
-        world.terminals.open(port, Some(USUAL_BAUD));
-    }
+/// A closed port is open for as long as the command takes: this long when nobody says it.
+const GLANCE: board::Ns = 1_000_000_000;
+const CLOSED_AGAIN: &str = "the port was closed, and it is again: `serial open` keeps it open";
+
+fn take(world: &mut World, port: usize, until: Option<&str>, was_closed: bool) -> Result<Value> {
     let text = String::from_utf8_lossy(&world.terminals.read(port)).into_owned();
-    let mut result = json!({ "port": world.ports()[port].name, "time": seconds(world.now()), "text": text });
+    let shown = &world.ports()[port];
+    let mut result = json!({ "port": shown.name, "time": seconds(world.now()), "text": text });
     if let Some(until) = until {
         result["found"] = json!(text.contains(until));
     }
-    if let Some(trouble) = &world.ports()[port].trouble {
+    if let Some(trouble) = &shown.trouble {
         return Err(format!("the port cannot be opened: {trouble}"));
     }
-    if was_closed {
+    if was_closed && shown.baud.is_some() {
         result["note"] = json!("the port was closed and is open now; what came before is lost, as with a real one");
+    } else if was_closed {
+        result["note"] = json!(CLOSED_AGAIN);
     }
     Ok(result)
 }
@@ -111,26 +113,46 @@ pub fn read(world: &mut World, args: &Args) -> Result {
     let until = args.text("until").filter(|text| !text.is_empty()).map(str::to_owned);
     // waiting for a text without a limit would never end if it does not come
     let patience = args.nanoseconds("seconds")?.or(until.as_ref().map(|_| PATIENCE));
-    let Some(patience) = patience else { return take(world, wanted.as_deref(), None).map(Answer::Now) };
-    let (port, text) = (wanted.clone(), until.clone());
+    let known = world.terminals.find(wanted.as_deref());
+    let patience = match (&known, patience) {
+        (Ok(port), None) if world.terminals.is_open(*port) => return take(world, *port, None, false).map(Answer::Now),
+        (Err(why), None) => return Err(why.clone()),
+        (_, patience) => patience.unwrap_or(GLANCE),
+    };
+    // the port may come only while somebody waits for it
+    let borrowed = std::rc::Rc::new(std::cell::Cell::new(None));
+    let (text, own) = (until.clone(), std::rc::Rc::clone(&borrowed));
     let early = move |world: &mut World| {
-        let Ok(port) = world.terminals.find(port.as_deref()) else { return false };
-        if !world.terminals.is_open(port) {
-            world.terminals.open(port, Some(USUAL_BAUD));
-        }
+        let Some((port, _)) = own.get().or_else(|| {
+            let port = world.terminals.find(wanted.as_deref()).ok()?;
+            let was_closed = !world.terminals.is_open(port);
+            if was_closed {
+                world.terminals.borrow(port);
+            }
+            own.set(Some((port, was_closed)));
+            own.get()
+        }) else {
+            return false;
+        };
         let unread = world.terminals.unread(port);
         text.as_ref().is_some_and(|text| unread.windows(text.len()).any(|part| part == text.as_bytes()))
     };
-    let then = move |world: &mut World| take(world, wanted.as_deref(), until.as_deref()).map(Answer::Now);
+    let then = move |world: &mut World| {
+        let Some((port, was_closed)) = borrowed.get() else { return Err(world.terminals.find(None).err().unwrap_or_default()) };
+        let result = take(world, port, until.as_deref(), was_closed);
+        if was_closed {
+            world.terminals.give_back(port);
+        }
+        result.map(Answer::Now)
+    };
     Ok(Answer::Later(Wait { until: world.now() + patience, early: Some(Box::new(early)), then: Box::new(then) }))
 }
 
+/// A port of this computer is open after so long, unless it cannot be opened.
+const OPENS: board::Ns = 3_000_000_000;
+
 pub fn write(world: &mut World, args: &Args) -> Result {
     let port = world.terminals.find(args.text("port"))?;
-    if !world.terminals.is_open(port) {
-        world.terminals.open(port, Some(USUAL_BAUD));
-        world.collect();
-    }
     let mut text = args.must("text").to_owned();
     if !args.flag("raw") {
         text.push_str(match args.text("end") {
@@ -139,8 +161,29 @@ pub fn write(world: &mut World, args: &Args) -> Result {
             _ => "\n",
         });
     }
-    world.terminals.send(&mut world.computer, port, text.as_bytes())?;
-    Ok(Answer::Now(json!({ "port": world.ports()[port].name, "sent_bytes": text.len() })))
+    let was_closed = !world.terminals.is_open(port);
+    let send = move |world: &mut World| {
+        world.terminals.send(&mut world.computer, port, text.as_bytes()).map(|()| {
+            let mut result = json!({ "port": world.ports()[port].name, "sent_bytes": text.len() });
+            if was_closed && world.ports()[port].baud.is_none() {
+                result["note"] = json!(format!("{CLOSED_AGAIN}, to hear an answer too"));
+            }
+            Answer::Now(result)
+        })
+    };
+    if !was_closed || !world.ports()[port].ready {
+        return send(world);
+    }
+    world.terminals.borrow(port);
+    world.collect();
+    let early = move |world: &mut World| world.terminals.is_ready(port) || world.ports()[port].trouble.is_some();
+    let then = move |world: &mut World| {
+        let trouble = world.ports()[port].trouble.clone();
+        let result = trouble.map_or_else(|| send(world), |why| Err(format!("the port cannot be opened: {why}")));
+        world.terminals.give_back(port);
+        result
+    };
+    Ok(Answer::Later(Wait { until: world.now() + OPENS, early: Some(Box::new(early)), then: Box::new(then) }))
 }
 
 pub fn open(world: &mut World, args: &Args) -> Result {

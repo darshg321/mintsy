@@ -1,6 +1,6 @@
 //! What came out of the serial ports, for everybody who wants to read it. A port is either simulated all the way up to its driver
 //! (`usb::Computer`), or a real file of this computer, while the USB devices of the board are plugged into it.
-use crate::line::RealLine;
+use crate::line::{OTHERS, RealLine};
 use board::{Line, SerialPort};
 use host::time::{Duration, Instant};
 use std::collections::VecDeque;
@@ -57,6 +57,8 @@ enum Source {
 
 /// Between two tries to open a port of this computer.
 const PAUSE: Duration = Duration::from_millis(500);
+/// When another program had it: some open a port several times, one time after the other.
+const AFTER_OTHERS: Duration = Duration::from_secs(2);
 
 struct Port {
     shown: Terminal,
@@ -65,16 +67,18 @@ struct Port {
     program: Option<(u64, Sender<Vec<u8>>)>,
     /// How far `serial read` has read.
     read: u64,
+    /// So many commands have it open for as long as they take.
+    borrowed: u32,
 }
 
 impl Port {
     fn new(source: Source, name: String, path: Option<String>, own: bool) -> Self {
         let shown = Terminal { name, path, own, ..Terminal::default() };
-        Self { shown, source, text: VecDeque::new(), program: None, read: 0 }
+        Self { shown, source, text: VecDeque::new(), program: None, read: 0, borrowed: 0 }
     }
     /// At this speed somebody wants the port open.
     fn wanted(&self) -> Option<u32> {
-        self.shown.baud.or(self.program.is_some().then_some(USUAL_BAUD))
+        self.shown.baud.or((self.program.is_some() || self.borrowed > 0).then_some(USUAL_BAUD))
     }
 
     fn take(&mut self, computer: &mut Computer, program: &Path) -> Vec<u8> {
@@ -96,7 +100,7 @@ impl Port {
                 }
                 let heard = if let Some(port) = port {
                     port.take()
-                } else if failed.is_none_or(|at| at.elapsed() > PAUSE) {
+                } else if failed.is_none_or(|at| at.elapsed() > if self.shown.taken { AFTER_OTHERS } else { PAUSE }) {
                     let opened = RealLine::open(program, self.shown.path.as_deref().unwrap_or_default(), line(own, baud));
                     opened.map_err(|error| error.to_string()).map(|new| {
                         *port = Some(new);
@@ -114,7 +118,7 @@ impl Port {
                     }
                     Err(why) => {
                         (*port, *failed) = (None, Some(Instant::now()));
-                        self.shown.taken = why.contains("busy");
+                        self.shown.taken = why.contains("busy") || why.contains(OTHERS);
                         self.shown.trouble = Some(why);
                         Vec::new()
                     }
@@ -253,6 +257,27 @@ impl Terminals {
             Source::Real { .. } => return Err(absent()),
         }
         Ok(())
+    }
+    /// For one command: a port of this computer is let go of afterwards, because other programs want it too. A simulated one is nobody
+    /// else's, and stays open.
+    pub fn borrow(&mut self, port: usize) {
+        match self.ports.get_mut(port) {
+            Some(own) if matches!(own.source, Source::Real { .. }) => own.borrowed += 1,
+            Some(own) if own.shown.baud.is_none() => self.open(port, Some(USUAL_BAUD)),
+            _ => {}
+        }
+    }
+    pub fn give_back(&mut self, port: usize) {
+        if let Some(own) = self.ports.get_mut(port) {
+            own.borrowed = own.borrowed.saturating_sub(1);
+        }
+    }
+    /// It is open, and what is sent arrives.
+    pub fn is_ready(&self, port: usize) -> bool {
+        self.ports.get(port).is_some_and(|own| match &own.source {
+            Source::Simulated(_) => own.shown.ready,
+            Source::Real { line, .. } => line.as_ref().is_some_and(|line| line.is_open),
+        })
     }
     pub fn is_open(&self, port: usize) -> bool {
         self.ports.get(port).is_some_and(|port| port.shown.baud.is_some())
