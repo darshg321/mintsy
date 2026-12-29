@@ -1,8 +1,6 @@
-//! When each part of the chip next needs attention. One slot per unit, so nothing is allocated and the common question ("is
-//! anything due?") is a single comparison.
-use avr::Cycles;
-
-pub(crate) const NEVER: Cycles = Cycles::MAX;
+//! When each part of the chip next needs attention.
+use corekit::Cycles;
+pub(crate) use corekit::NEVER;
 
 /// Slot numbers. Units that there are several of use `TIMER + n` and so on.
 pub(crate) mod slot {
@@ -21,46 +19,34 @@ pub(crate) mod slot {
     pub const COUNT: usize = 20;
 }
 
+/// The calendar, and what stood in it before the clock of the I/O units stopped.
 #[derive(Debug)]
 pub(crate) struct Events {
-    at: [Cycles; slot::COUNT],
-    next: Cycles,
+    all: corekit::Events<{ slot::COUNT }>,
     paused: [Cycles; slot::COUNT],
 }
 
 impl Events {
     pub fn new() -> Self {
-        Self { at: [NEVER; slot::COUNT], next: NEVER, paused: [NEVER; slot::COUNT] }
+        Self { all: corekit::Events::new(), paused: [NEVER; slot::COUNT] }
     }
     #[inline]
     pub fn next(&self) -> Cycles {
-        self.next
+        self.all.next()
     }
     #[inline]
     pub fn set(&mut self, slot: usize, at: Cycles) {
-        let before = std::mem::replace(&mut self.at[slot], at);
-        if at <= self.next {
-            self.next = at;
-        } else if before == self.next {
-            self.next = self.at.iter().copied().fold(NEVER, Cycles::min);
-        }
+        self.all.set(slot, at);
     }
-    /// Takes the earliest event at or before `now`. Its slot is cleared.
     pub fn take_due(&mut self, now: Cycles) -> Option<(usize, Cycles)> {
-        let at = self.next;
-        if at > now || at == NEVER {
-            return None;
-        }
-        let slot = self.at.iter().position(|a| *a == at)?;
-        self.set(slot, NEVER);
-        Some((slot, at))
+        self.all.take_due(now)
     }
     /// The clock of these units stops.
     pub fn pause(&mut self, slots: std::ops::Range<usize>) {
         for slot in slots {
-            self.paused[slot] = std::mem::replace(&mut self.at[slot], NEVER);
+            self.paused[slot] = self.all.at(slot);
+            self.all.set(slot, NEVER);
         }
-        self.next = self.at.iter().copied().fold(NEVER, Cycles::min);
     }
     /// It goes on, after so many cycles.
     pub fn resume(&mut self, slots: std::ops::Range<usize>, by: Cycles) {
@@ -78,14 +64,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn earliest_first_and_rescheduling_moves_the_deadline() {
+    fn units_without_a_clock_go_on_where_they_stopped() {
         let mut events = Events::new();
         events.set(slot::TIMER, 50);
-        events.set(slot::SPI, 20);
-        assert_eq!(events.next(), 20);
         events.set(slot::SPI, 80);
-        assert_eq!(events.next(), 50);
-        assert_eq!(events.take_due(49), None);
         assert_eq!(events.take_due(100), Some((slot::TIMER, 50)));
         events.pause(slot::SPI..slot::TIMER);
         assert_eq!(events.next(), NEVER);

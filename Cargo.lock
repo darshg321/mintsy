@@ -439,6 +439,7 @@ version = "0.2.1"
 dependencies = [
  "avr",
  "board",
+ "corekit",
  "otg",
  "serde_json",
  "testbench",
@@ -2075,6 +2076,7 @@ name = "kit"
 version = "0.2.1"
 dependencies = [
  "board",
+ "corekit",
  "serde_json",
 ]
 
@@ -3362,6 +3364,7 @@ name = "rp2040"
 version = "0.2.1"
 dependencies = [
  "board",
+ "corekit",
  "cortexm",
  "kit",
  "otg",
@@ -3800,6 +3803,7 @@ name = "stm32"
 version = "0.2.1"
 dependencies = [
  "board",
+ "corekit",
  "cortexm",
  "kicad",
  "library",

@@ -1,10 +1,9 @@
 //! Time in the chip is counted in cycles of clk_sys, which the cores, the DMA, the PIOs and the bus run on. Everything that
 //! runs on another clock works out its events in these cycles.
 use board::Ns;
+pub(crate) use corekit::NEVER;
 use cortexm::Cycles;
 
-/// Later than anything.
-pub(crate) const NEVER: Cycles = Cycles::MAX;
 const SECOND: u64 = 1_000_000_000;
 
 /// The relation between cycles of clk_sys and the time of the board. It changes when the firmware changes the clock.

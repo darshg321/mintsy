@@ -21,6 +21,7 @@ use crate::uart::Uart;
 use crate::usb::Usb;
 use crate::xip::Xip;
 use board::{Fabric, Kind, PartId, PinEvent, PinId, Severity};
+use corekit::Events;
 use cortexm::{Bus, BusError, Cpu, Cycles, Memory, Stop, V6m, Width};
 
 /// Who has events. The order decides among those of the same cycle.
@@ -72,8 +73,7 @@ pub(crate) struct Soc {
     pub now: Cycles,
     /// Which core runs, and until when its next SysTick may wait.
     pub core: usize,
-    due: [Cycles; slot::COUNT],
-    earliest: Cycles,
+    calendar: Events<{ slot::COUNT }>,
     /// The earliest event that may change an interrupt line.
     loud: Cycles,
     /// PIO blocks whose events cannot raise an interrupt.
@@ -147,8 +147,7 @@ impl Soc {
             line,
             now: 0,
             core: 0,
-            due: [NEVER; slot::COUNT],
-            earliest: NEVER,
+            calendar: Events::new(),
             loud: NEVER,
             lines: [0; 2],
             lines_old: false,
@@ -210,31 +209,24 @@ impl Soc {
 
     #[inline]
     pub fn due(&self, slot: usize) -> Cycles {
-        self.due[slot]
+        self.calendar.at(slot)
     }
     /// When something may call an interrupt next.
     pub fn loud(&self) -> Cycles {
         self.loud
     }
     pub fn due_without(&self, slot: usize) -> Cycles {
-        self.due.iter().enumerate().filter(|(index, _)| *index != slot).map(|(_, at)| *at).fold(NEVER, Cycles::min)
+        self.calendar.earliest(|other| other != slot)
     }
     /// When something happens next.
     #[inline]
     pub fn earliest(&self) -> Cycles {
-        self.earliest
+        self.calendar.next()
     }
     pub fn set_due(&mut self, slot: usize, at: Cycles) {
-        let old = std::mem::replace(&mut self.due[slot], at);
-        if old == at {
-            return;
-        }
-        if at <= self.earliest {
-            self.earliest = at;
-        } else if old == self.earliest {
-            self.earliest = self.due.iter().copied().fold(NEVER, Cycles::min);
-        }
-        if self.is_quiet(slot) {
+        let old = self.calendar.at(slot);
+        self.calendar.set(slot, at);
+        if old == at || self.is_quiet(slot) {
         } else if at <= self.loud {
             self.loud = at;
         } else if old == self.loud {
@@ -251,8 +243,7 @@ impl Soc {
         }
     }
     fn find_loud(&mut self) {
-        let loud = self.due.iter().enumerate().filter(|(slot, _)| !self.is_quiet(*slot)).map(|(_, at)| *at);
-        self.loud = loud.fold(NEVER, Cycles::min);
+        self.loud = self.calendar.earliest(|slot| !self.is_quiet(slot));
     }
 
     /// Everything that is due up to `now`, in order.
@@ -261,7 +252,7 @@ impl Soc {
         if self.clear < now {
             self.catch_up(mem, now);
         }
-        if self.earliest <= now {
+        if self.calendar.next() <= now {
             self.run_events(mem, now);
         }
         self.now = self.now.max(now);
@@ -297,11 +288,11 @@ impl Soc {
     }
     #[inline(never)]
     fn run_events(&mut self, mem: &mut Memory, now: Cycles) {
-        while self.earliest <= now {
-            let at = self.earliest;
-            let slot = self.due.iter().position(|due| *due == at).unwrap_or(0);
+        while let Some((slot, at)) = self.calendar.take_due(now) {
             self.now = self.now.max(at);
-            self.set_due(slot, NEVER);
+            if at == self.loud {
+                self.find_loud();
+            }
             match slot {
                 slot::BOARD => {
                     self.board_event = None;
@@ -448,11 +439,11 @@ impl Soc {
         for slot in 0..slot::COUNT {
             let counts_cycles =
                 matches!(slot, slot::PIO..=slot::DMA_BOUND | slot::PWM..slot::ADC | slot::I2C | 22 | slot::SSI | slot::STREAM);
-            if self.due[slot] != NEVER && !counts_cycles {
-                self.due[slot] = self.line.cycle(old.ns(self.due[slot]));
+            let at = self.due(slot);
+            if at != NEVER && !counts_cycles {
+                self.calendar.set(slot, self.line.cycle(old.ns(at)));
             }
         }
-        self.earliest = self.due.iter().copied().fold(NEVER, Cycles::min);
         self.pwm_rates();
         self.find_loud();
     }
@@ -516,8 +507,7 @@ impl Soc {
     /// Everything as after power-up. The time goes on.
     pub fn power_up(&mut self, mem: &mut Memory) {
         let crystal = self.clocks.crystal;
-        self.due = [NEVER; slot::COUNT];
-        (self.earliest, self.board_event) = (NEVER, None);
+        (self.calendar, self.board_event) = (Events::new(), None);
         self.clocks = Clocks::new();
         self.clocks.crystal = crystal;
         let (scratch, reason) = (self.watchdog.scratch, self.watchdog.reason);
