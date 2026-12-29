@@ -1,7 +1,7 @@
 //! Pictures of the app without a window: `picture BOARD FILE.png [WxH] [light] [2x] [schematic|both] STEP...`
 //!
 //! A step is `key:Ctrl+P`, `text:u5`, `click:600,300`, `on:Record` (a click on whatever says that), `until:Listen again` (waits for the words), `move:600,300`, `zoom:600,300,4`, `menu:600,300` (a right click), `drag:100,100,300,200`,
-//! `clip:FOLDER,60,30` (60 pictures at 30 in a second), `wait:0.5` (seconds), `save:other.png`
+//! `drop:FILE,FILE` (files dropped on the window), `clip:FOLDER,60,30` (60 pictures at 30 in a second), `wait:0.5` (seconds), `save:other.png`
 //! or `time:20` (how long a picture takes, as the middle of so many). `projects=A,B` makes projects of other boards first, in a folder
 //! that is gone afterwards, `other=A` has another program switch a board on, `ideal` leaves the copper of the layout out, and `ask` opens the board as somebody who has no project of it yet. BOARD can be `-`.
 use eframe::egui;
@@ -14,6 +14,17 @@ use gui::shelf::Shelf;
 use std::time::{Duration, Instant};
 
 type State = Option<App>;
+
+#[derive(Debug)]
+struct Dropped(std::path::PathBuf);
+impl egui::DroppedFile for Dropped {
+    fn path(&self) -> &std::path::Path {
+        &self.0
+    }
+    fn bytes(&self) -> Result<Vec<u8>, String> {
+        std::fs::read(&self.0).map_err(|error| error.to_string())
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     linked::register();
@@ -107,6 +118,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                     pass(&mut harness, 0.016);
                 }
                 harness.event(button(to, false));
+                harness.step();
+            }
+            ("drop", _) => {
+                let files = step.1.split(',').map(|file| std::sync::Arc::new(Dropped(file.into())) as egui::DroppedFileHandle);
+                harness.input_mut().dropped_files = files.collect();
                 harness.step();
             }
             // so many pictures, at so many in a second, as folder/0001.png and so on

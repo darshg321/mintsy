@@ -161,6 +161,11 @@ fn something_new_goes_into_any_connector() {
     assert!(bench.is_there("NEG 2  GND") && bench.is_there("What goes in: Supply"));
     // a module is wired by the names of its contacts, and what has no pin of its name waits for somebody to choose one
     bench.click_on("What goes in: Supply");
+    // the list is long, so one types what one looks for
+    bench.wait_for("OLED module with SSD1306");
+    bench.write("ssd1306 oled");
+    bench.pass(20);
+    assert!(!bench.is_there("Battery"), "only what is called that");
     bench.click_on("OLED module with SSD1306");
     bench.wait_for("VDD 3  +3V3");
     assert!(bench.is_there("GND 2  GND") && bench.is_there("SDA not connected") && !bench.is_there("Voltage"));

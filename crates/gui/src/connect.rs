@@ -7,7 +7,7 @@ use crate::theme;
 use crate::tools::feed;
 use crate::widgets::{caption, dim};
 use eframe::egui;
-use egui::{Button, ComboBox, DragValue, Label, RichText, Ui};
+use egui::{Button, ComboBox, DragValue, Label, PopupCloseBehavior, RichText, TextEdit, Ui};
 use serde_json::{Map, Value, json};
 
 const NAMES: f32 = 84.0;
@@ -23,6 +23,8 @@ pub struct Connect {
     volts: f64,
     amps: Option<f64>,
     failed: Option<String>,
+    /// What is looked for in the list of things.
+    search: String,
 }
 
 /// Whether something can be plugged in there by hand.
@@ -45,7 +47,16 @@ impl Connect {
     pub fn new(link: &Link, at: &str) -> Self {
         // what most connectors without a plug of their own are for
         let asked = Some(link.ask("plugs", json!({ "at": at, "model": "Supply" })));
-        Self { at: at.to_owned(), asked, reads: Value::Null, wires: Vec::new(), volts: 5.0, amps: None, failed: None }
+        Self {
+            at: at.to_owned(),
+            asked,
+            reads: Value::Null,
+            wires: Vec::new(),
+            volts: 5.0,
+            amps: None,
+            failed: None,
+            search: String::new(),
+        }
     }
     fn catch_up(&mut self, board: &Board) {
         let Some(answer) = self.asked.as_ref().and_then(Asked::take) else { return };
@@ -69,6 +80,39 @@ impl Connect {
     }
 }
 
+/// The things that can be plugged in, as many as fit what is typed: the library knows more than anybody wants to read. Returns the chosen one.
+fn choose(ui: &mut Ui, search: &mut String, all: &[Value], now: &str) -> Option<String> {
+    let field = ui.add(TextEdit::singleline(search).hint_text("Search").desired_width(f32::INFINITY));
+    field.widget_info(|| egui::WidgetInfo::labeled(egui::Role::SearchInput, true, "Search what goes in"));
+    if ui.memory(|memory| memory.focused().is_none()) {
+        field.request_focus();
+    }
+    let text = |thing: &Value, key: &str| thing[key].as_str().unwrap_or_default().to_owned();
+    let is_found = |thing: &&Value| {
+        let words = ["is", "model", "about"].map(|key| text(thing, key)).join(" ").to_lowercase();
+        search.to_lowercase().split_whitespace().all(|word| words.contains(word))
+    };
+    let mut found = all.iter().filter(is_found).peekable();
+    if found.peek().is_none() {
+        let says = dim(ui, "Nothing here is called that");
+        ui.label(says);
+    }
+    let first = found.peek().filter(|_| field.lost_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)));
+    let mut wanted = first.map(|thing| text(thing, "model"));
+    for thing in found {
+        let model = text(thing, "model");
+        let line = ui.selectable_label(model == now, text(thing, "is"));
+        if line.clicked() {
+            wanted = Some(model);
+        }
+        let about = text(thing, "about");
+        if !about.is_empty() {
+            line.on_hover_text(about);
+        }
+    }
+    wanted
+}
+
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
     let Some(mut own) = app.detail.connect.take() else { return };
     own.catch_up(board);
@@ -83,13 +127,8 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         })
         .collect();
     let model = own.reads["model"].as_str().unwrap_or_default();
-    let things = || {
-        own.reads["things"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)))
-    };
+    let all = own.reads["things"].as_array().map_or(&[][..], Vec::as_slice);
+    let things = || all.iter().filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)));
     let name = things().find(|(_, other)| *other == model).map_or("", |(is, _)| is);
     let gives_power = own.reads["gives_power"] == true;
     let mut wanted = None;
@@ -102,13 +141,16 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
             .selected_text(name)
             .width(ui.available_width() - 8.0)
             .height(360.0)
+            .close_behavior(PopupCloseBehavior::CloseOnClickOutside)
             .show_ui(ui, |ui| {
-                for (is, other) in things() {
-                    if ui.selectable_label(other == model, is).clicked() {
-                        wanted = Some(other.to_owned());
-                    }
+                wanted = choose(ui, &mut own.search, all, model);
+                if wanted.is_some() {
+                    ui.close();
                 }
             });
+        if list.inner.is_none() {
+            own.search.clear();
+        }
         list.response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::ComboBox, true, format!("What goes in: {name}")));
     });
     for (contact, pin) in &mut own.wires {
