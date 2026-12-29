@@ -105,6 +105,7 @@ function usbSection() {
   const show = (usb) => {
     connected = usb.connected_to_this_computer;
     button.textContent = connected ? "Take them away from this computer" : "Let every program use them";
+    button.hidden = !page.hasCommand(connected ? "usb disconnect" : "usb connect"); // from another computer
     const row = (device) => h("li", {}, device.name ?? device.part, h("span", { class: "dim" }, ` ${[device.id, ...(device.files ?? device.serial_ports ?? []), device.trouble].filter(Boolean).join(", ")}`));
     list.replaceChildren(...(usb.devices.length ? usb.devices.map(row) : [h("li", { class: "dim" }, "Nothing answers so far.")]));
   };

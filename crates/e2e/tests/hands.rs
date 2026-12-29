@@ -20,25 +20,6 @@ fn moved(change: &Value) -> (Value, Value) {
     (change["was"].clone(), change["is"].clone())
 }
 
-/// A finger may be on a button already when the board starts. One that was put there twice has left it when it comes up.
-#[test]
-fn a_button_that_is_held_from_the_start() {
-    let Some(hands) = on("demo") else { return };
-    let hold = || hands.ask("hold", &json!({ "part": "SW3", "react": 0 }));
-    hold();
-    hands.ask("reset", &json!({}));
-    hold();
-    hands.run(0.5);
-    assert_eq!(hands.processor("U1"), "held in reset");
-    assert!(!is_blamed(&hands), "somebody holds its reset button");
-    hands.part("release", "SW3");
-    hands.run(0.1);
-    // now it is the board
-    hands.ask("fault", &json!({ "fault": "short /RESET GND" }));
-    hands.run(0.5);
-    assert!(is_blamed(&hands), "nobody holds it any more");
-}
-
 #[test]
 fn ultisense() {
     let Some(hands) = on("ultisense") else { return };

@@ -561,10 +561,20 @@ fn another_board_takes_the_place_of_the_first() {
     let mut bench = Bench::new();
     let (first, more) = (bench.app().board.as_ref().unwrap().name.clone(), folder());
     let board = demo(&more);
+    let pad = |app: &App| {
+        let picture = &app.board.as_ref().unwrap().picture;
+        app.stage.on_screen(picture.parts[picture.find("D1").unwrap()].pads[0].at).unwrap()
+    };
+    let at = pad(bench.app());
+    bench.click(at);
     bench.app_mut().look(&board);
     bench.wait("the other one", |app| app.board.as_ref().is_some_and(|board| board.name != first));
     // what nobody sees does not go on running
     bench.wait("the first to end", |app| app.link.count() == 1);
+    // what was under the last click belongs to the other board, so this is no second one
+    assert!(pad(bench.app()).distance(at) < 2.0);
+    bench.click(at);
+    assert!(matches!(bench.app().chosen, Some(Thing::Net(_))), "{:?}", bench.app().chosen);
     let _ = std::fs::remove_dir_all(more);
 }
 

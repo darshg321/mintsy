@@ -1032,7 +1032,7 @@ a folder for any web server, also below another address. Everything is computed 
   it can be given commands before (`first`), so that it arrives in that state, and it brings its copper with it. `boards/demo` and `boards/pico` are ours, drawn for this: one with its own firmware, one with MicroPython on a
   Raspberry Pi Pico. A board or program of somebody else needs his licence, and `notice` goes along with it.
 
-Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `page.mjs` (the page in a browser without a window).
+Tests: `crates/online/tests/far.rs` (the worker's side, natively), `trial.mjs` with `examples/trial.rs` (a board gives the same to the bit in node and natively), `worker.mjs` (how the worker shares its time, with a stand-in for the program), `page.mjs` (the page in a browser without a window).
 
 ## Review: what the layout does
 

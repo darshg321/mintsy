@@ -340,7 +340,8 @@ impl Terminals {
     pub fn restart(&mut self) {
         for port in &mut self.ports {
             port.text.clear();
-            (port.read, port.is_old) = (0, false);
+            // commands that waited for something from it are over without an answer
+            (port.read, port.is_old, port.borrowed) = (0, false, 0);
             let shown = &port.shown;
             port.shown = Terminal {
                 name: shown.name.clone(),
@@ -384,6 +385,17 @@ pub mod tests {
         writer.args(["-c", "printf '%s\\n' '#!/bin/sh' \"$1\" > \"$0\" && chmod 700 \"$0\""]).arg(&path).arg(script);
         assert!(writer.status().unwrap().success());
         path
+    }
+
+    #[test]
+    fn a_command_that_ends_with_the_board_leaves_no_port_open() {
+        let mut terminals = Terminals::default();
+        let files = [("U1".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
+        terminals.collect(&mut Computer::new(&mut board::Fabric::default(), []), &files);
+        terminals.borrow(0);
+        assert_eq!(terminals.ports[0].wanted(), Some(USUAL_BAUD));
+        terminals.restart();
+        assert_eq!(terminals.ports[0].wanted(), None);
     }
 
     #[test]
@@ -456,7 +468,7 @@ pub mod tests {
         terminals.open(0, Some(9600));
         wait(&mut terminals, &files, |terminals| terminals.about(0).received == 800_004);
         let shown = terminals.all().remove(0);
-        assert_eq!((shown.tail.len(), shown.tail.ends_with(b"789\nend\n")), (KEPT, true));
+        assert_eq!((shown.tail.len(), shown.tail.ends_with(b"789\n012end\n")), (KEPT, true));
         assert_eq!(*terminals.read(0), *shown.tail);
         assert!(terminals.read(0).is_empty() && terminals.unread(0).is_empty());
         std::fs::remove_file(program).unwrap();
