@@ -116,6 +116,9 @@ pub struct Finding {
     /// References of the parts it is about.
     pub parts: Vec<String>,
     pub nets: Vec<String>,
+    /// Single pins, like "U2 pin 5 (SDI)", when it is about these and not about the whole part.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<String>,
     /// One plain sentence for someone holding the board.
     pub message: String,
     pub evidence: Vec<Evidence>,
@@ -140,6 +143,7 @@ impl Finding {
             severity,
             parts: list(parts),
             nets: list(nets),
+            pins: Vec::new(),
             message: sentence,
             evidence,
             first_ns: 0,
@@ -162,6 +166,10 @@ impl Finding {
     /// It is so now, as far as anybody knows.
     pub fn is_open(&self) -> bool {
         self.over_ns.is_none()
+    }
+    /// The firmware has met something that boardsim cannot do. That says nothing about the board.
+    pub fn is_limit(&self) -> bool {
+        self.kind == Kind::Library && self.severity == Severity::Info && self.first_ns > 0
     }
     pub fn is_about(&self, name: &str) -> bool {
         self.parts.iter().chain(&self.nets).any(|own| own == name)
@@ -186,6 +194,8 @@ impl Core {
             }
         }
         let mut finding = Finding::new(severity, kind, &parts, &nets, story);
+        let is_pin = |name: &&&str| name.split_once(" pin ").is_some_and(|(part, _)| is_part(part));
+        finding.pins = refs.iter().filter(is_pin).map(|name| (*name).to_owned()).collect();
         (finding.first_ns, finding.last_ns) = (self.now, self.now);
         finding
     }

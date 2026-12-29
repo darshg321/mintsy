@@ -759,6 +759,10 @@ impl Fabric {
     pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
         self.core.report(severity, kind, refs, story);
     }
+    /// Something that a model has reported with these `refs` is not so any more.
+    pub fn settled(&mut self, kind: Kind, refs: &[&str]) {
+        self.core.settled(kind, refs);
+    }
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings
     }

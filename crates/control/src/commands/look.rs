@@ -114,7 +114,7 @@ pub fn over(findings: &[Finding], all: bool) -> Vec<Value> {
 fn chosen(findings: &[Finding], all: bool, open: bool) -> Vec<Value> {
     let follows = |at: usize| findings.iter().filter(|f| f.cause == Some(at)).count();
     let shown = findings.iter().enumerate().filter(|(_, f)| f.is_open() == open);
-    let shown = shown.filter(|(_, f)| all || f.severity > Severity::Info && f.cause.is_none());
+    let shown = shown.filter(|(_, f)| all || f.is_limit() || f.severity > Severity::Info && f.cause.is_none());
     let entry = |(at, f): (usize, &Finding)| {
         let evidence: Map<String, Value> = f.evidence.iter().map(|e| (e.what.clone(), json!(e.shows))).collect();
         let mut entry = json!({

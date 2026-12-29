@@ -273,7 +273,7 @@ impl<A: Arch> Stm32<A> {
         } else if self.cpu.pc() == soc.chip.system.at + BOOTLOADER {
             self.hold(
                 Held::Bootloader,
-                Severity::Error,
+                Severity::Info,
                 Kind::Library,
                 "the firmware started ST's USB bootloader, which is not simulated",
             );

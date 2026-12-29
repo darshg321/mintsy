@@ -594,7 +594,13 @@ impl World {
             }
         }
         blame_the_library(&mut all);
-        sorted(&all)
+        let net_of = |pin: &str| {
+            let (part, rest) = pin.split_once(" pin ")?;
+            let number = rest.split(' ').next()?;
+            let part = self.loaded.spec.parts.iter().find(|own| own.reference == part)?;
+            part.pins.iter().find(|own| own.number == number)?.net.clone()
+        };
+        sorted(&crate::alike::together(all, net_of))
     }
     pub fn has_supply(&mut self) -> bool {
         self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
