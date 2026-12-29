@@ -1,14 +1,16 @@
 //! What the running board showed beats what was computed for it.
-use crate::{Area, Basis, Board, Open, Place, Remark, Seen, Sure, Verdict};
+use crate::numbers::Numbers;
+use crate::{Area, Basis, Board, Open, Place, Remark, Seen, Sure, Verdict, few};
 use physics::Unit;
 use std::fmt::Write;
 
 /// Corrects the remarks that a run with the copper in the circuit has answered, and adds what only it knows.
-pub fn apply(board: &Board, open: &[Open], remarks: &mut Vec<Remark>) {
+pub fn apply(numbers: &Numbers, open: &[Open], remarks: &mut Vec<Remark>) {
+    let board = numbers.board;
     let Some(run) = &board.run else { return };
     let Some(seen) = run.seen.as_ref().filter(|_| run.with_programs) else { return };
     disturbed(board, seen, run.seconds, remarks);
-    sags(board, seen, open.iter().any(|own| !own.is_plug), remarks);
+    sags(numbers, seen, open.iter().any(|own| !own.is_plug), remarks);
     field(seen, remarks);
 }
 
@@ -85,24 +87,38 @@ fn disturbed(board: &Board, seen: &Seen, seconds: f64, remarks: &mut Vec<Remark>
     }
 }
 
-fn sags(board: &Board, seen: &Seen, is_open: bool, remarks: &mut Vec<Remark>) {
+fn sags(numbers: &Numbers, seen: &Seen, is_open: bool, remarks: &mut Vec<Remark>) {
     const ALLOWED: f64 = 0.05;
+    let board = numbers.board;
     let volts = |net: &str| board.layout.nets.iter().position(|own| own == net).and_then(|net| board.circuit.nets[net].volts);
     let mut found: Vec<(f64, f64, Place)> = Vec::new();
+    let mut left_out = false;
     for own in &seen.sags {
         if let Some(rest) = volts(&own.net).filter(|rest| rest.abs() > 0.5) {
             let share = own.volts / rest.abs();
+            // the simulated regulator holds its voltage also without the capacitors that the real one needs, so nothing good is said then
+            let net = board.layout.nets.iter().position(|net| *net == own.net);
+            if share <= ALLOWED && net.is_none_or(|net| !numbers.is_held(net)) {
+                left_out = true;
+                continue;
+            }
             let place =
                 Place { nets: vec![own.net.clone()], value: Some((share * 1e3).round() / 10.0), ..pad_place(board, &own.pin) };
             found.push((share, own.volts, place));
         }
     }
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if left_out && found.is_empty() {
+        remarks.retain(|old| old.rule != "supply-dip" || old.verdict < Verdict::NotHere);
+    }
     let Some((share, volts, _)) = found.first() else { return };
     let deep = found.iter().filter(|(share, ..)| *share > ALLOWED).count();
     let volts = physics::readable(*volts, Unit::Volt);
     let (verdict, title) = if deep > 0 {
         (Verdict::Worth, format!("Chips whose supply dips while the board runs: {deep}"))
+    } else if left_out {
+        let nets = found.iter().flat_map(|(.., place)| &place.nets).map(|net| crate::circuit::plain(net).to_owned()).collect();
+        (Verdict::Fine, format!("The chips at {} keep their supply while the board runs", few(nets)))
     } else if is_open {
         (Verdict::Fine, "The simulated chips keep their supply while the board runs".to_owned())
     } else {

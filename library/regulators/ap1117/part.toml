@@ -28,6 +28,7 @@ amps_max = { value = 1.1, page = 4, source = "electrical characteristics, curren
 [[capacitor]]
 at = "OUT"
 uf = 4.7
+close = 6
 without = "oscillates"
 page = 2
 source = "pin description, VOUT"
@@ -37,6 +38,7 @@ derived = "the ESR is that of a tantalum; page 6 allows ceramic ones too"
 [[capacitor]]
 at = "IN"
 uf = 4.7
+close = 6
 without = "oscillates"
 page = 2
 source = "pin description, VIN"

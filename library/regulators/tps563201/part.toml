@@ -47,6 +47,7 @@ quiescent_ua = { value = 120, page = 6, source = "section 5.5, not switching, ty
 [[capacitor]]
 at = "coil"
 uf = 20
+close = 19
 without = "fails"
 page = 15
 source = "7.2.2.3 output capacitor selection"
@@ -55,6 +56,7 @@ quote = "Recommended values range from 20 µF to 68 µF"
 [[capacitor]]
 at = "VIN"
 uf = 10
+close = 19
 without = "fails"
 page = 15
 source = "7.2.2.4 input capacitor selection"

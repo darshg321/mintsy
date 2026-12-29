@@ -51,6 +51,7 @@ quote = ["ceramic output capacitor in the range of 4-μF to 1000-μF effective c
 at = "VIN"
 uf = 1
 left_uf = 1
+close = 15
 without = "fails"
 page = 4
 source = "6.3, effective input capacitance"

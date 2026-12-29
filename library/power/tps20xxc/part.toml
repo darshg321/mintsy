@@ -30,6 +30,7 @@ discharge = { value = 470.0, page = 7, source = "section 6.6, output pulldown re
 [[capacitor]]
 at = "IN"
 uf = 0.1
+close = 18
 without = "fails"
 page = 18
 source = "input and output capacitance"
@@ -38,6 +39,7 @@ quote = "0.1-µF or greater ceramic bypass capacitor between IN and GND"
 [[capacitor]]
 at = "OUT"
 uf = 10
+close = 22
 page = 22
 source = "layout guidelines"
 quote = "Place at least 10-µF low ESR ceramic capacitor near the OUT and GND pins"

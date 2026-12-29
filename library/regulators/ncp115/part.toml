@@ -41,6 +41,7 @@ derived = "the file writes µ as m; page 12: stable with an effective 0.47 µF"
 [[capacitor]]
 at = "IN"
 uf = 1
+close = 12
 page = 12
 source = "input capacitor selection"
 quote = "It is recommended to connect at least a 1 mF Ceramic X5R or X7R capacitor as close as possible to the IN pin"

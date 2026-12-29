@@ -25,6 +25,7 @@ quiescent_ua = { value = 3200, page = 3, source = "electrical characteristics, t
 [[capacitor]]
 at = "IN"
 uf = 0.33
+close = 19
 page = 19
 source = "applications information, design considerations"
 quote = "A 0.33 mF or larger tantalum, mylar, or other capacitor having low internal impedance at high frequencies should be chosen"

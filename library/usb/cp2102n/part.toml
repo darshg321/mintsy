@@ -60,6 +60,7 @@ pin_pf = { value = 7, page = 13, source = "GPIO, typical", quote = "Pin Capacita
 [[capacitor]]
 at = "VREGIN"
 uf = 4.7
+close = 5
 without = "fails"
 page = 5
 source = "figure 2.1"
@@ -68,6 +69,7 @@ quote = "4.7 µF and 0.1 µF bypass capacitors required for each power pin place
 [[capacitor]]
 at = "VREGOUT"
 uf = 4.7
+close = 5
 without = "fails"
 page = 5
 source = "figure 2.1, VDD"

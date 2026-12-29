@@ -30,6 +30,24 @@ amps_max = { value = 0.2, page = 5, source = "characteristics chart, 3.0 V to 3.
 quiescent_ua = { value = 1.0, page = 4, source = "electrical characteristics, typical", quote = "Supply Current IDD - 1.0 3.0 μA" }
 source_nh = { value = 160000, page = 11, source = "load transient response of the XC6206P302, read from the plot", quote = "Load Transient Response", derived = "0.5 V for 39 mA with 1 uF: (0.5 V / 39 mA)^2 * 1 uF" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+close = 6
+without = "oscillates"
+page = 4
+source = "electrical characteristics, note 7"
+quote = "The low ESR capacitors use that is more than 1.0μF as CL is possible"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+close = 6
+smaller = true
+page = 6
+source = "test circuits"
+quote = "1μF (ceramic)"
+
 [[package]]
 footprint = ["*SOT-23", "*SOT-23-3*", "*SOT-23_L*", "*SOT23", "*SOT23-3*", ""]
 page = 3

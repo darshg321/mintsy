@@ -38,6 +38,7 @@ source_nh = { value = 80, page = 8, source = "figure 5-9, read from the plot", q
 at = "OUT"
 uf = 1
 left_uf = 0.47
+close = 21
 without = "oscillates"
 page = 3
 source = "table 4-1, OUT"
@@ -46,6 +47,7 @@ quote = ["A capacitor with a value of 1µF or larger is required from this pin t
 [[capacitor]]
 at = "IN"
 uf = 1
+close = 21
 without = "fails"
 page = 3
 source = "table 4-1, IN"

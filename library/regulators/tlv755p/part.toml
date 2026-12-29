@@ -32,6 +32,7 @@ enable_volts = { value = 1.0, page = 6, source = "section 5.5, VHI", quote = "VH
 at = "OUT"
 uf = 1
 left_uf = 0.47
+close = 21
 without = "oscillates"
 page = 3
 source = "table 4-1, OUT"
@@ -40,6 +41,7 @@ quote = ["A capacitor with a value of 1µF or larger is required from this pin t
 [[capacitor]]
 at = "IN"
 uf = 1
+close = 21
 without = "fails"
 page = 3
 source = "table 4-1, IN"

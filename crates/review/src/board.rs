@@ -17,6 +17,8 @@ pub struct Board {
     pub(crate) pieces: Pieces,
     pub(crate) circuit: Circuit,
     ties: Vec<Tie>,
+    /// Capacitors that the data sheets of its parts ask for, with those that are there.
+    pub(crate) asked: Vec<board::needs::Asked>,
     /// What happened while it ran, if it did.
     pub run: Option<Run>,
     /// Nets that the copper leaves in pieces, with the words of the comparison with the schematic.
@@ -88,12 +90,28 @@ impl Board {
         }
         let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
         let ties = ties::find(&layout, &circuit);
+        let mut asked = loaded.map_or_else(Vec::new, |loaded| board::needs::asked(&loaded.spec));
+        let is_there = |name: &str| layout.parts.iter().find(|part| part.reference == name).is_none_or(|part| part.is_fitted);
+        for own in &mut asked {
+            own.there.retain(|(name, _)| is_there(name));
+        }
         let compared = loaded.into_iter().flat_map(|loaded| &loaded.copper.findings);
         let in_pieces = compared
             .filter(|own| own.nets.len() == 1 && own.message.contains(" is one net in the schematic"))
             .map(|own| (own.nets[0].clone(), own.message.clone()))
             .collect();
-        Self { name: name.to_owned(), pieces, circuit, ties, in_pieces, layout, run: None, stated: BTreeMap::new(), assumed }
+        Self {
+            name: name.to_owned(),
+            pieces,
+            circuit,
+            ties,
+            in_pieces,
+            asked,
+            layout,
+            run: None,
+            stated: BTreeMap::new(),
+            assumed,
+        }
     }
 
     pub fn layers(&self) -> usize {

@@ -8,6 +8,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+board.workspace = true
 host.workspace = true
 kicad.workspace = true
 physics.workspace = true

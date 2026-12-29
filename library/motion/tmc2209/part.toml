@@ -64,6 +64,7 @@ quote = "Tie to VS using 100nF ca"
 [[capacitor]]
 at = "5VOUT"
 uf = 2.2
+close = 9
 without = "fails"
 page = 9
 source = "2.2 signal descriptions, 5VOUT"

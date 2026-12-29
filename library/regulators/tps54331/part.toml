@@ -41,6 +41,7 @@ quiescent_ua = { value = 110, page = 5, source = "section 6.5, not switching, ty
 [[capacitor]]
 at = "VIN"
 uf = 10
+close = 25
 smaller = true
 without = "fails"
 page = 15

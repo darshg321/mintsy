@@ -35,6 +35,7 @@ steps_down = true
 [[capacitor]]
 at = "VOUT"
 uf = 10
+close = 10
 without = "oscillates"
 page = 10
 source = "output capacitor selection"
@@ -43,6 +44,7 @@ quote = "To ensure stability and excellent transient response, it is recommended
 [[capacitor]]
 at = "VIN"
 uf = 10
+close = 10
 page = 10
 source = "input capacitor selection"
 quote = "At least a 10μF input capacitor is recommended"

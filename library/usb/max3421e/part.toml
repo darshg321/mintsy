@@ -39,6 +39,7 @@ supply_vl_ua = { value = 2350, page = 11, source = "electrical characteristics, 
 [[capacitor]]
 at = "VCC"
 uf = 1
+close = 6
 without = "fails"
 page = 6
 source = "pin description, VCC"
@@ -47,6 +48,7 @@ quote = "Bypass VCC to ground with a 1.0µF ceramic capacitor as close to the VC
 [[capacitor]]
 at = "VL"
 uf = 0.1
+close = 5
 without = "fails"
 page = 5
 source = "pin description, VL"

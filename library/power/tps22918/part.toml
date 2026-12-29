@@ -30,6 +30,7 @@ enable_volts = { value = 0.75, page = 4, source = "section 6.3", quote = ["High-
 [[capacitor]]
 at = "IN"
 uf = 1
+close = 20
 smaller = true
 page = 20
 source = "power supply recommendations"

@@ -34,6 +34,7 @@ amps_max = { value = 4.8, page = 5, source = "section 6.5, overcurrent threshold
 [[capacitor]]
 at = "VIN"
 uf = 10
+close = 3
 without = "fails"
 page = 6
 source = "7.3, input capacitance"

@@ -56,6 +56,9 @@ pub struct Need {
     /// How near it has to be, in millimetres.
     #[serde(default)]
     pub mm: Option<f64>,
+    /// The page on which the data sheet asks for it to be close to the pin, if it gives no distance.
+    #[serde(default)]
+    pub close: Option<u32>,
     /// Smaller ones may do, says the data sheet, or it names this one only as its example.
     #[serde(default)]
     pub smaller: bool,

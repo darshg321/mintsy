@@ -41,6 +41,7 @@ quiescent_ua = { value = 400, page = 5, source = "section 6.5, FCCM version", qu
 at = "coil"
 uf = 22
 uf_max = 100
+close = 20
 without = "oscillates"
 page = 16
 source = "table 8-3, minimum COUT"
@@ -49,6 +50,7 @@ quote = ["Minimum COUT (μF) Typical COUT (μF)(1) Maximum COUT (μF)", "0.33 0.
 [[capacitor]]
 at = "VIN"
 uf = 10
+close = 20
 without = "fails"
 page = 16
 source = "8.2.2.4 input capacitor selection"

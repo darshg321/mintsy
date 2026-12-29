@@ -19,6 +19,7 @@ mod heat;
 pub mod maker;
 mod making;
 mod mechanics;
+mod needs;
 mod numbers;
 mod pieces;
 mod protection;
@@ -442,8 +443,9 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(&[Area], Look); 12] = [
+    let rules: [(&[Area], Look); 13] = [
         (&[Area::Heat], heat::look),
+        (&[Area::Supplies], needs::look),
         (&[Area::Supplies], decoupling::look),
         (&[Area::Supplies], advice::supplies),
         (&[Area::Supplies], converters::look),
@@ -460,7 +462,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         look(&numbers, &mut remarks);
     }
     let open = if any(&[Area::Heat, Area::Supplies]) { numbers.open() } else { Vec::new() };
-    evidence::apply(board, &open, &mut remarks);
+    evidence::apply(&numbers, &open, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {

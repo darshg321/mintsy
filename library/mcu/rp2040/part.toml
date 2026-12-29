@@ -61,6 +61,7 @@ dormant_ma = { value = 0.18, page = 601, source = "table 658, DVDD, typical", qu
 [[capacitor]]
 at = "VREG_VIN"
 uf = 1
+close = 155
 without = "fails"
 page = 155
 source = "2.10.1 application circuit"
@@ -69,6 +70,7 @@ quote = "The regulator must have 1 μF capacitors placed close to its input (VRE
 [[capacitor]]
 at = "VREG_VOUT"
 uf = 1
+close = 155
 without = "fails"
 page = 155
 source = "2.10.1 application circuit"

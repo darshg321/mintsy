@@ -41,6 +41,7 @@ source_nh = { value = 280, page = 12, source = "figure 18, read from the plot", 
 [[capacitor]]
 at = "coil"
 uf = 10
+close = 13
 without = "fails"
 page = 10
 source = "8.2.2.5 input and output capacitor selection"
@@ -49,6 +50,7 @@ quote = "The TLV62569 is designed to operate with an output capacitor of 10 µF 
 [[capacitor]]
 at = "VIN"
 uf = 4.7
+close = 13
 without = "fails"
 page = 10
 source = "8.2.2.5 input and output capacitor selection"

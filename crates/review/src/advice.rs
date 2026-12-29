@@ -77,7 +77,7 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
                     value: Some((nearest * 10.0).round() / 10.0),
                     ..Place::at(own.at)
                 };
-                far.push((nearest, !demand.is_open(), place));
+                far.push((nearest, !demand.is_open() && numbers.is_held(id), place));
             }
         }
     }

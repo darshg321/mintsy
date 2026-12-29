@@ -126,6 +126,16 @@ impl Verifier {
                     says => says,
                 };
                 facts.push(self.fact(entry, roots, format!("{at}capacitor[{number}]"), &one.cite(), &judge));
+                if let Some(page) = one.close {
+                    let mut says = |word: &str| {
+                        let quote = [word.to_owned()];
+                        let cite = Cite { page: Some(page), quote: &quote, ..one.cite() };
+                        let cite = Cite { derived: "", ..cite };
+                        self.fact(entry, roots, format!("{at}capacitor[{number}].close"), &cite, &|_| Says::TheSame)
+                    };
+                    let found = ["close", "near", "short"].map(&mut says);
+                    facts.extend(found.into_iter().min_by_key(|fact| fact.verdict));
+                }
             }
         }
         let own = |(number, own): (usize, &'_ crate::entry::Match)| (format!("match[{number}]."), own.cell.clone());

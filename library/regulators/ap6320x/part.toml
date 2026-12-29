@@ -40,6 +40,7 @@ source_nh = { value = 2750, page = 8, source = "figure 17, read from the plot", 
 [[capacitor]]
 at = "coil"
 uf = 22
+close = 15
 without = "oscillates"
 page = 14
 source = "12 output capacitor"
@@ -48,6 +49,7 @@ quote = ["ensures feedback loop stability", "a 22µF to 68µF ceramic capacitor 
 [[capacitor]]
 at = "VIN"
 uf = 10
+close = 15
 smaller = true
 without = "fails"
 page = 13

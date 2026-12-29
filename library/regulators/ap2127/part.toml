@@ -41,6 +41,7 @@ quote = ["The output capacitor is required to stabilize", "low ESR 1µF or highe
 [[capacitor]]
 at = "IN"
 uf = 1
+close = 12
 page = 12
 source = "application notes, input capacitor"
 quote = "A 1µF ceramic capacitor is recommended to connect between VIN and GND pins"

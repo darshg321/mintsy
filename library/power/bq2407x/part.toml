@@ -65,6 +65,7 @@ quote = "Bypass BAT to VSS with a 4.7-μF to 47-μF ceramic capacitor"
 [[capacitor]]
 at = "OUT"
 uf = 4.7
+close = 40
 without = "fails"
 page = 8
 source = "pin functions, OUT"

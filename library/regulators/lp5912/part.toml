@@ -42,10 +42,11 @@ quote = ["0.7 1 0.7 1 5", "10 µF 500 mΩ", "The minimum capacitance must be gre
 [[capacitor]]
 at = "IN"
 uf = 1
+mm = 10
 without = "oscillates"
 page = 21
 source = "9.2.2.2 input capacitor"
-quote = ["An input capacitor is required for stability", "A capacitor of at least 1 µF must be connected between the LP5912 IN pin and ground"]
+quote = ["An input capacitor is required for stability", "A capacitor of at least 1 µF must be connected between the LP5912 IN pin and ground", "must be located a distance of not more than 1 cm from the input pin"]
 
 [[package]]
 footprint = ["*WSON-6*"]

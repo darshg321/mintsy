@@ -23,13 +23,24 @@ pub struct Numbers<'a> {
     pub silent: RefCell<Vec<String>>,
     /// What the parts on each supply take, worked out once.
     pub(crate) demands: RefCell<BTreeMap<NetId, Rc<Demand>>>,
+    /// Regulators that lack a capacitor, or of which nobody knows what they need.
+    pub(crate) held: OnceCell<crate::needs::Held>,
 }
 
 impl<'a> Numbers<'a> {
     pub fn new(board: &'a Board, lines: &'a Lines<'a>, copper: &'a Copper<'a>) -> Self {
         let grounds = board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Ground);
         let ground = grounds.max_by_key(|(_, net)| net.pads.len()).map(|(id, _)| id);
-        Self { board, copper, lines, ground, supplies: OnceCell::new(), silent: RefCell::default(), demands: RefCell::default() }
+        Self {
+            board,
+            copper,
+            lines,
+            ground,
+            supplies: OnceCell::new(),
+            silent: RefCell::default(),
+            demands: RefCell::default(),
+            held: OnceCell::new(),
+        }
     }
 
     pub fn supplies(&self) -> Option<&Supplies<'a>> {
