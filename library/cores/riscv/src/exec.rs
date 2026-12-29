@@ -11,7 +11,7 @@ use crate::trap::{Fault, cause};
 use crate::trigger::Access;
 use crate::{Bus, Cycles, Memory, Width};
 use corekit::Arrival;
-use corekit::runs::{Careful, Detail, End, Flow, Run};
+use corekit::runs::{Careful, Detail, Flow, Run};
 
 impl Cpu {
     /// Run until `limit`, or until something needs the outer loop.
@@ -32,16 +32,10 @@ impl Cpu {
                     None => break Flow::Fetch,
                 }
             }
-            let start = run.start as usize;
-            let Some(ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
-            let mut ops = ops.iter();
-            let mut end = End { next: pc.wrapping_add(run.length.into()), cycles: run.cycles.into(), count: run.count.into() };
-            if end.cycles > left || self.stepping {
+            if i64::from(run.cycles) > left || self.stepping {
                 match self.careful(runs, run, pc, left) {
-                    Careful::Cut(at) => {
-                        let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
-                        ops = cut.iter();
-                        end = runs.end(run, pc, at);
+                    Careful::Cut(cut) => {
+                        run = cut;
                     }
                     Careful::Jump(target) => {
                         pc = target;
@@ -55,8 +49,10 @@ impl Cpu {
                 }
             }
 
+            let start = run.start as usize;
+            let Some(ops) = runs.ops.get(start..start + usize::from(run.count)) else { break Flow::Fetch };
+            let mut ops = ops.iter();
             // `op` stays a reference: only the fields that an instruction uses are loaded then
-            let mut total = ops.len();
             while let Some(op) = ops.next() {
                 macro_rules! d {
                     () => {
@@ -76,7 +72,7 @@ impl Cpu {
                 // Number of instructions up to and including this one.
                 macro_rules! index {
                     () => {
-                        total - ops.len()
+                        usize::from(run.count) - ops.len()
                     };
                 }
                 // Position and time of this instruction.
@@ -95,8 +91,8 @@ impl Cpu {
                 macro_rules! jump {
                     ($target:expr) => {{
                         pc = $target;
-                        left -= end.cycles;
-                        count += end.count;
+                        left -= i64::from(run.cycles);
+                        count += u64::from(run.count);
                         continue 'runs;
                     }};
                 }
@@ -130,12 +126,10 @@ impl Cpu {
                         if self.bus_used {
                             self.after_bus(mem, bus, runs);
                             left = self.aim(self.target.wrapping_sub(left as u64));
-                            if end.cycles > left {
+                            if i64::from(run.cycles) > left {
                                 let index = index!();
-                                let at = runs.last_before(run, index, total, left);
-                                ops = ops.as_slice().get(..at - index).unwrap_or_default().iter();
-                                total = at;
-                                end = runs.end(run, pc, at);
+                                run = runs.cut(run, runs.last_before(run, index, left));
+                                ops = ops.as_slice().get(..usize::from(run.count) - index).unwrap_or_default().iter();
                             }
                         }
                     };
@@ -152,7 +146,8 @@ impl Cpu {
                                         let at = (pc, index!());
                                         if self.poll.hit(at) {
                                             let arrival = Arrival { at, value, time: now!(), count: count + index!() as u64 };
-                                            if let Some((cycles, instructions)) = self.poll(mem, bus, arrival, left - end.cycles)
+                                            if let Some((cycles, instructions)) =
+                                                self.poll(mem, bus, arrival, left - i64::from(run.cycles))
                                             {
                                                 left -= cycles;
                                                 count += instructions;
@@ -235,13 +230,13 @@ impl Cpu {
 
                     Kind::J => jump!(pc.wrapping_add(op.i)),
                     Kind::Jal => {
-                        d!() = end.next;
+                        d!() = run.next();
                         jump!(pc.wrapping_add(op.i))
                     }
                     Kind::Jr => jump!(s!().wrapping_add(op.i) & !1),
                     Kind::Jalr => {
                         let target = s!().wrapping_add(op.i) & !1;
-                        d!() = end.next;
+                        d!() = run.next();
                         jump!(target)
                     }
 
@@ -327,9 +322,9 @@ impl Cpu {
                     Kind::Unzip => d!() = unzip(s!()),
                 }
             }
-            pc = end.next;
-            left -= end.cycles;
-            count += end.count;
+            pc = run.next();
+            left -= i64::from(run.cycles);
+            count += u64::from(run.count);
         };
         self.pc = pc;
         self.cycles = self.target.wrapping_sub(left as u64);
@@ -351,9 +346,9 @@ impl Cpu {
                 let now = self.target.wrapping_sub(left as u64);
                 return Careful::Jump(self.raise(Fault { cause: cause::BREAKPOINT, value: pc }, pc, now));
             }
-            return Careful::Cut(1);
+            return Careful::Cut(runs.cut(run, 1));
         }
-        Careful::Cut(runs.last_before(run, 1, run.count.into(), left))
+        Careful::Cut(runs.cut(run, runs.last_before(run, 1, left)))
     }
 
     /// The loop being watched has come round, see `corekit::Poll::arrive`.

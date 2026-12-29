@@ -29,6 +29,14 @@ pub struct Run {
     pub needs: u8,
 }
 
+impl Run {
+    /// Address of what follows the run.
+    #[inline(always)]
+    pub fn next(self) -> u32 {
+        self.pc.wrapping_add(self.length.into())
+    }
+}
+
 /// What came before an operation in its run, and what it needs.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Detail {
@@ -37,19 +45,11 @@ pub struct Detail {
     pub needs: u8,
 }
 
-/// Where a run ends if no branch leaves it.
-#[derive(Debug, Clone, Copy)]
-pub struct End {
-    pub next: u32,
-    pub cycles: i64,
-    pub count: u64,
-}
-
 /// What to do with a run that cannot simply be executed to its end.
 #[derive(Debug, Clone, Copy)]
 pub enum Careful {
-    /// Execute this many operations.
-    Cut(usize),
+    /// Execute only this part of it.
+    Cut(Run),
     /// An exception instead: go here.
     Jump(u32),
     Breakpoint,
@@ -187,14 +187,15 @@ impl<Op, const ALIGN: u32> Runs<Op, ALIGN> {
         self.details.get(run.start as usize + index).copied().unwrap_or_default()
     }
 
-    /// Where the run at `pc` ends if only so many operations are executed.
-    pub fn end(&self, run: Run, pc: u32, count: usize) -> End {
+    /// The first `count` operations of a run.
+    pub fn cut(&self, run: Run, count: usize) -> Run {
         let before = self.before(run, count);
-        End { next: pc.wrapping_add(before.offset.into()), cycles: before.cycles.into(), count: count as u64 }
+        Run { count: count as u8, length: before.offset, cycles: before.cycles, ..run }
     }
 
-    /// How many operations of the run may be executed: the first `at_least`, and then up to `count` as long as cycles are `left`.
-    pub fn last_before(&self, run: Run, at_least: usize, count: usize, left: i64) -> usize {
+    /// How many operations of a run may be executed: the first `at_least`, and then as many as begin while cycles are `left`.
+    pub fn last_before(&self, run: Run, at_least: usize, left: i64) -> usize {
+        let count = usize::from(run.count);
         (at_least..count).find(|&index| i64::from(self.before(run, index).cycles) >= left).unwrap_or(count)
     }
 }
