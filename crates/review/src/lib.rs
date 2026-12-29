@@ -416,8 +416,8 @@ pub struct Facts {
     pub vias: usize,
 }
 
-/// A set of rules that asks the physics.
-type Look = fn(&numbers::Numbers, &mut Vec<Remark>);
+/// A set of rules with the areas that it is about.
+type Rules<'r> = (&'r [Area], &'r (dyn Fn(&numbers::Numbers, &mut Vec<Remark>) + Sync));
 
 /// What to look at.
 #[derive(Debug, Clone, Default)]
@@ -429,38 +429,47 @@ pub struct Wish {
 /// Looks at everything and judges the board as a whole.
 pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let wants = |area: Area| wish.areas.is_empty() || wish.areas.contains(&area);
-    let mut remarks = Vec::new();
     let any = |areas: &[Area]| areas.iter().any(|area| wants(*area));
-    if any(&[Area::Making, Area::Assembly]) {
-        making::look(board, maker, &mut remarks);
-    }
-    folklore::look(board, &mut remarks);
-    mechanics::look(board, &mut remarks);
-    protection::look(board, &mut remarks);
-    supplies::look(board, &mut remarks);
-    radio::look(board, &mut remarks);
     let copper = physics::Copper::new(&board.layout);
     let lines = physics::line::Lines::new(&copper);
-    let numbers = numbers::Numbers::new(board, &lines, &copper);
-    // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(&[Area], Look); 13] = [
-        (&[Area::Heat], heat::look),
-        (&[Area::Supplies], needs::look),
-        (&[Area::Supplies], decoupling::look),
-        (&[Area::Supplies], advice::supplies),
-        (&[Area::Supplies], converters::look),
-        (&[Area::Signals], signals::look),
-        (&[Area::Signals], buses::look),
-        (&[Area::Signals], advice::signals),
-        (&[Area::Signals, Area::Analog], coupling::look),
-        (&[Area::Radiation], returns::look),
-        (&[Area::Radiation, Area::Crystals], advice::radiation),
-        (&[Area::Crystals], crystals::look),
-        (&[Area::Radio], coils::look),
+    let shared = numbers::Shared::default();
+    let numbers = || numbers::Numbers::new(board, &lines, &copper, &shared);
+    let made = |_: &numbers::Numbers, out: &mut Vec<Remark>| making::look(board, maker, out);
+    let drawn = |_: &numbers::Numbers, out: &mut Vec<Remark>| {
+        folklore::look(board, out);
+        mechanics::look(board, out);
+        protection::look(board, out);
+        supplies::look(board, out);
+        radio::look(board, out);
+    };
+    // Most of these solve the copper for their question, which takes a while on large boards, so they do it at the same time. Within a group one
+    // may ask what those before it have said.
+    let groups: [&[Rules]; 9] = [
+        &[(&[Area::Making, Area::Assembly], &made)],
+        &[(&Area::ALL, &drawn)],
+        &[(&[Area::Heat], &heat::look)],
+        &[
+            (&[Area::Supplies], &needs::look),
+            (&[Area::Supplies], &decoupling::look),
+            (&[Area::Supplies], &advice::supplies),
+            (&[Area::Supplies], &converters::look),
+        ],
+        &[(&[Area::Signals], &signals::look), (&[Area::Signals], &buses::look), (&[Area::Signals], &advice::signals)],
+        &[(&[Area::Signals, Area::Analog], &coupling::look)],
+        &[(&[Area::Radiation], &returns::look), (&[Area::Radiation, Area::Crystals], &advice::radiation)],
+        &[(&[Area::Crystals], &crystals::look)],
+        &[(&[Area::Radio], &coils::look)],
     ];
-    for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
-        look(&numbers, &mut remarks);
-    }
+    let found = kicad::each(&groups, |rules| {
+        let (numbers, mut remarks) = (numbers(), Vec::new());
+        for (_, look) in rules.iter().filter(|(areas, _)| any(areas)) {
+            look(&numbers, &mut remarks);
+        }
+        (remarks, numbers.left_open())
+    });
+    let (remarks, silent): (Vec<_>, Vec<_>) = found.into_iter().unzip();
+    let mut remarks: Vec<Remark> = remarks.into_iter().flatten().collect();
+    let numbers = numbers();
     let open = if any(&[Area::Heat, Area::Supplies]) { numbers.open() } else { Vec::new() };
     evidence::apply(&numbers, &open, &mut remarks);
     evidence::faults(board, &mut remarks);
@@ -479,7 +488,7 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
             .cloned()
             .chain(copper.assumed().iter().map(|own| format!("{}: {} ({})", own.what, own.taken, own.why)))
             .collect(),
-        not_judged: open_currents(&open).into_iter().chain(numbers.silent.take()).chain(not_judged(board, wish)).collect(),
+        not_judged: open_currents(&open).into_iter().chain(silent.into_iter().flatten()).chain(not_judged(board, wish)).collect(),
         open,
         counted: if any(&[Area::Heat, Area::Supplies]) { numbers.counted() } else { Vec::new() },
         stated: board.stated.clone(),
@@ -554,9 +563,7 @@ fn headline(board: &Board, remarks: &[Remark], open: &[Open], wish: &Wish) -> St
 
 /// Whether the board has been switched on. One without a chip need not be.
 fn was_tried(board: &Board) -> bool {
-    let has_chips = || {
-        board.fitted().any(|(index, _)| matches!(board.circuit.classes[index], circuit::Class::Chip | circuit::Class::Processor))
-    };
+    let has_chips = || board.fitted().any(|(index, _)| board.circuit.classes[index].is_chip());
     board.run.as_ref().is_some_and(|run| run.has_supply) || !has_chips()
 }
 

@@ -41,7 +41,7 @@ fn distance_of_capacitors(numbers: &Numbers, out: &mut Vec<Remark>) {
         let demand = numbers.demand(id);
         let source = numbers.source(id).map(|source| board.layout.pads[source].part);
         let chips = demand.unknown.iter().chain(&demand.through).filter(|part| Some(**part) != source);
-        let chips = chips.filter(|part| matches!(board.circuit.classes[**part], Class::Chip | Class::Processor));
+        let chips = chips.filter(|part| board.circuit.classes[**part].is_chip());
         let unknown = chips.flat_map(|part| numbers.supply_pads(*part, id).into_iter().take(1));
         let pads: Vec<usize> = demand.loads.iter().map(|(pad, _)| *pad).chain(unknown).collect();
         // a module has its own
@@ -207,7 +207,7 @@ fn buses(numbers: &Numbers, out: &mut Vec<Remark>) {
         let is_bus =
             stem.len() < short.len() && !stem.is_empty() && !short.starts_with("Net-") && !short.starts_with("unconnected");
         // only lines from chip to chip have to arrive together
-        let is_chip = |pad: &&usize| matches!(numbers.class(**pad), Class::Chip | Class::Processor);
+        let is_chip = |pad: &&usize| numbers.class(**pad).is_chip();
         if !is_bus || board.circuit.nets[id].pads.iter().filter(is_chip).count() < 2 {
             continue;
         }

@@ -1,50 +1,58 @@
 //! What the rules that need physics share: the copper ready to be asked, the ground, and how fast edges are.
 use crate::circuit::{Class, Role};
-use crate::currents::Demand;
+use crate::currents::{Along, Demand, Fed};
 use crate::folklore::FAST_EDGE;
+use crate::needs::Held;
 use crate::{Basis, Board, Sure};
 use kicad::layout::NetId;
 use physics::Copper;
 use physics::line::Lines;
 use physics::supply::Supplies;
-use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
-pub struct Numbers<'a> {
+/// What is worked out once for all rules, whichever of them asks first.
+#[derive(Default)]
+pub struct Shared<'a> {
+    /// The ground solved for all who ask about supplies.
+    supplies: OnceLock<Option<Supplies<'a>>>,
+    /// What the parts on each supply take.
+    pub(crate) demands: Mutex<BTreeMap<NetId, Arc<Demand>>>,
+    /// By net, where it gets its current from.
+    pub(crate) feeds: OnceLock<Vec<Option<Fed>>>,
+    /// Regulators that lack a capacitor, or of which nobody knows what they need.
+    pub(crate) held: OnceLock<Held>,
+    pub(crate) along: OnceLock<Vec<Along>>,
+}
+
+pub struct Numbers<'a, 's> {
     pub board: &'a Board,
     pub copper: &'a Copper<'a>,
     pub lines: &'a Lines<'a>,
     /// The ground with the most pads.
     pub ground: Option<NetId>,
-    /// The ground solved once for all who ask about supplies.
-    supplies: OnceCell<Option<Supplies<'a>>>,
-    /// Questions that found no answer, for the end of the report.
-    pub silent: RefCell<Vec<String>>,
-    /// What the parts on each supply take, worked out once.
-    pub(crate) demands: RefCell<BTreeMap<NetId, Rc<Demand>>>,
-    /// Regulators that lack a capacitor, or of which nobody knows what they need.
-    pub(crate) held: OnceCell<crate::needs::Held>,
+    pub(crate) shared: &'s Shared<'a>,
+    silent: Mutex<Vec<String>>,
 }
 
-impl<'a> Numbers<'a> {
-    pub fn new(board: &'a Board, lines: &'a Lines<'a>, copper: &'a Copper<'a>) -> Self {
+impl<'a, 's> Numbers<'a, 's> {
+    pub fn new(board: &'a Board, lines: &'a Lines<'a>, copper: &'a Copper<'a>, shared: &'s Shared<'a>) -> Self {
         let grounds = board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Ground);
         let ground = grounds.max_by_key(|(_, net)| net.pads.len()).map(|(id, _)| id);
-        Self {
-            board,
-            copper,
-            lines,
-            ground,
-            supplies: OnceCell::new(),
-            silent: RefCell::default(),
-            demands: RefCell::default(),
-            held: OnceCell::new(),
-        }
+        Self { board, copper, lines, ground, shared, silent: Mutex::default() }
+    }
+
+    /// Notes a question that found no answer, for the end of the report.
+    pub fn leave_open(&self, question: String) {
+        self.silent.lock().unwrap_or_else(PoisonError::into_inner).push(question);
+    }
+
+    pub fn left_open(self) -> Vec<String> {
+        self.silent.into_inner().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn supplies(&self) -> Option<&Supplies<'a>> {
-        self.supplies.get_or_init(|| Supplies::new(self.lines, self.ground?)).as_ref()
+        self.shared.supplies.get_or_init(|| Supplies::new(self.lines, self.ground?)).as_ref()
     }
 
     /// Current out of the copper into a pad, in amperes.
