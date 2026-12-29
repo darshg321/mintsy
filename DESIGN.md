@@ -467,6 +467,9 @@ ctx.report(Severity::Warning, Kind::Limits, &[&name, &net], || {
 
 - `refs` are parts, nets or pin labels. One finding is kept per kind and refs; repeats are counted, and a worse one replaces the
   sentence. So use the same refs for the same trouble, and do not put numbers into them.
+- Two troubles of the same kind at the same place hide each other, unless each has a word of its own: a further ref that is no part, net or
+  pin, like `&[&name, &net, "voltage"]`. It goes into the key and into `Finding::about`, and is not part of the sentence. Whoever compares
+  findings asks `Finding::is_same`, never the parts and nets alone.
 - One plain sentence for someone holding the board: that something is wrong and with what. What was measured goes into the
   evidence, not the exact mistake or its repair. A plain `String` is a story without evidence.
 - A supply that leaves parts without power is reported by the board itself (`inspect.rs`), once per net, and every finding about
@@ -527,6 +530,7 @@ fabric.part("U2") -> Option<PartId>;  fabric.pin_of(part, "PA5") -> Option<PinId
 fabric.limit_volts(pin, min, max)              // ratings, for every pin, before the chip first runs
 fabric.advance_to(now)                         // the chip's time, before it does anything to the board
 fabric.drive(pin, volts, ohms); release(pin); send_serial(pin, byte); send_wave(pin, wave); spi_transfer(..); i2c_start(..)
+fabric.together(|fabric| ..)                   // several pins at the same moment, like the bits of a colour: solved once, no voltages in between
 fabric.next_event()                            // run no further without calling advance_to
 fabric.swap_events(part, &mut buffer)          // PinEvent::{Level, Serial, Clock}, each with the time `at` it happened
 ```
