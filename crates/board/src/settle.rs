@@ -208,6 +208,9 @@ impl Fabric {
         self.core.part_info[index].powered = on;
         self.core.part_info[index].lost |= !on;
         self.core.part_info[index].ran |= on;
+        if on {
+            self.core.lives(index);
+        }
         self.reset_bits(index);
         if !on {
             for at in 0..self.core.part_info[index].pins.len() {

@@ -2,7 +2,8 @@
 //!
 //! State and memories are looked at every now and then while the board runs, after every command, and at the end. The disk has a
 //! thread of its own, so the board never waits for it. Whoever kills the program loses the last seconds and nothing else.
-use crate::commands::{is_good, listed};
+use crate::commands::{is_good, listed, over};
+use crate::contents::sum;
 use crate::pieces::{self, Piece};
 use crate::session::seconds;
 use crate::world::World;
@@ -63,13 +64,6 @@ fn own_parts(loaded: &Loaded) -> Vec<(PathBuf, PathBuf)> {
         used.extend(place(&folder).filter(|place| !used.contains(place)));
     }
     used
-}
-
-/// FNV-1a over words of eight bytes: 8 GB per second.
-fn sum(bytes: &[u8]) -> u64 {
-    let (words, rest) = bytes.as_chunks::<8>();
-    let words = words.iter().map(|word| u64::from_le_bytes(*word)).chain(rest.iter().map(|byte| u64::from(*byte)));
-    words.fold(0xCBF2_9CE4_8422_2325, |sum, word| (sum ^ word).wrapping_mul(0x0100_0000_01B3))
 }
 
 impl Keeper {
@@ -250,7 +244,7 @@ impl Memories {
 
 impl World {
     /// What the user has set, in the form of the project's file.
-    fn state(&self) -> State {
+    pub(crate) fn state(&self) -> State {
         let mut settings: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
         for ((part, key), value) in &self.settings {
             settings.entry(part.clone()).or_default().insert(key.clone(), value.clone());
@@ -263,6 +257,7 @@ impl World {
             faults: self.plan.changes.faults.clone(),
             settings,
             plugged,
+            written: self.written.clone(),
         }
     }
 
@@ -338,14 +333,17 @@ impl World {
             return; // it has not run yet
         }
         let findings = self.findings();
-        let count = |wanted: Severity| findings.iter().filter(|f| f.severity == wanted && f.cause.is_none()).count();
+        let open = || findings.iter().filter(|f| f.is_open() && f.cause.is_none());
+        let count = |wanted: Severity| open().filter(|f| f.severity == wanted).count();
         let shown = listed(&findings, false);
         let sentence =
             |f: &Value| format!("{}: {}", f["severity"].as_str().unwrap_or_default(), f["message"].as_str().unwrap_or_default());
+        let was = |f: &Value| format!("until {} s: {}", f["until"], f["message"].as_str().unwrap_or_default());
         let supplies = self.supplies();
         let meter = self.machine.board().meter();
         let watts: f64 = supplies.iter().filter_map(|part| Some(meter.read(part)?.watts.min(0.0).abs())).sum();
-        let programs = self.ways.iter().map(|way| format!("{}: {}", way.processor, way.file.display())).collect();
+        let of = |way: &board::Program| self.written_by_another(&way.processor).unwrap_or_else(|| way.file.display().to_string());
+        let programs = self.ways.iter().map(|way| format!("{}: {}", way.processor, of(way))).collect();
         let run = Run {
             when: keeper.run.when.clone(),
             seconds: time,
@@ -354,7 +352,7 @@ impl World {
             warnings: count(Severity::Warning),
             watts: (watts * 1e3).round() / 1e3,
             programs,
-            findings: shown.iter().map(sentence).collect(),
+            findings: shown.iter().map(sentence).chain(over(&findings, false).iter().map(was)).collect(),
         };
         if run != keeper.written_run
             && let Ok(text) = toml::to_string(&run)

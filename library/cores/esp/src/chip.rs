@@ -366,7 +366,12 @@ impl<K: Core> Esp<K> {
 
     /// The watchdogs guard the start from flash only (TRM 13.2.2.4): a chip that waits for a download may take its time.
     fn set_download(&mut self, download: bool) {
+        if self.download && !download {
+            self.soc.console.forget(); // what the program before printed
+        }
         self.download = download;
+        let part = self.soc.part;
+        self.soc.fabric.loads(part, download);
         self.soc.flash_boot = !download;
     }
 
@@ -463,6 +468,7 @@ impl<K: Core> Esp<K> {
         }
         let Some(vdd) = powered else {
             if self.held != Held::NoPower {
+                self.soc.console.forget();
                 self.held = Held::NoPower;
                 self.resets.clear();
                 self.restarts = [None; RESTARTS];

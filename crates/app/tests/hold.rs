@@ -77,3 +77,33 @@ fn it_ends_when_nobody_listens_and_says_why_it_cannot_open() {
     assert!(!output.status.success() && output.stdout.is_empty());
     assert!(String::from_utf8_lossy(&output.stderr).contains("/dev/ttyNotThere: No such file"));
 }
+
+/// Two readers of one port would each get a part of what comes. A flasher that is started while a terminal of boardsim has the port
+/// gets it alone, also when it was there first.
+#[test]
+fn another_program_gets_the_port() {
+    let terminal = linux::Terminal::new().unwrap();
+    let path = terminal.path.to_str().unwrap();
+    let refused = |mut holder: Child, flasher: u32| {
+        assert!(!end(&mut holder).success());
+        let mut why = String::new();
+        holder.stderr.take().unwrap().read_to_string(&mut why).unwrap();
+        assert!(why.contains(&format!("sleep ({flasher}) has this port open")), "{why}");
+    };
+    let mut holder = hold(path);
+    let _input = holder.stdin.take().unwrap();
+    holder.stdout.as_mut().unwrap().read_exact(&mut [0]).unwrap();
+    let port = std::fs::OpenOptions::new().read(true).write(true).open(path).unwrap();
+    let mut flasher = std::process::Command::new("sleep").arg("60").stdin(port).spawn().unwrap();
+    assert!(!end(&mut holder).success(), "it lets go");
+    refused(hold(path), flasher.id());
+    flasher.kill().unwrap();
+    flasher.wait().unwrap();
+    let mut holder = hold(path);
+    let _input = holder.stdin.take().unwrap();
+    let mut greeting = [0];
+    holder.stdout.as_mut().unwrap().read_exact(&mut greeting).unwrap();
+    assert_eq!(&greeting, b"+", "it is free again");
+    holder.kill().unwrap();
+    holder.wait().unwrap();
+}

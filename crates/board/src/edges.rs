@@ -84,7 +84,7 @@ pub(crate) struct I2cBits {
     conditions: u16,
     clocks: u16,
     let_go: u16,
-    told: bool,
+    pub told: bool,
 }
 
 impl Default for I2cBits {

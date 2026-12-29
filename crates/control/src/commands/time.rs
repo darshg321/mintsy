@@ -1,5 +1,5 @@
 //! Time and supplies.
-use super::{Answer, Wait};
+use super::{Answer, Wait, listed, over};
 use crate::args::Args;
 use crate::session::seconds;
 use crate::world::World;
@@ -29,11 +29,22 @@ fn pass(world: &mut World, time: Ns) -> Answer {
     let known: Vec<Finding> = world.findings();
     Wait::until(world.now() + time, move |world| {
         let mut new = world.findings();
-        new.retain(|f| !known.iter().any(|old| (old.kind, &old.message, &old.parts) == (f.kind, &f.message, &f.parts)));
+        let is_known = |f: &Finding| {
+            let same = |old: &&Finding| {
+                (old.kind, &old.message, &old.parts, old.is_open()) == (f.kind, &f.message, &f.parts, f.is_open())
+            };
+            known.iter().any(|old| same(&old))
+        };
+        new.retain(|f| !is_known(f));
         for finding in &mut new {
             finding.cause = None; // its place was in the whole list
         }
-        Ok(json!({ "time": seconds(world.now()), "new_findings": super::look::listed(&new, true), "trouble": world.trouble }))
+        let mut result = json!({ "time": seconds(world.now()), "new_findings": listed(&new, true), "trouble": world.trouble });
+        let ended = over(&new, false);
+        if !ended.is_empty() {
+            result["over"] = json!(ended);
+        }
+        Ok(result)
     })
 }
 

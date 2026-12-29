@@ -61,11 +61,30 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
     for problem in &serious {
         reply = one(ui, board, now, problem, None, app.problem.as_ref().is_some_and(|last| problem.is_still(last))).or(reply);
     }
-    let notes: Vec<&Problem> =
-        now.problems.iter().filter(|problem| problem.weight == Weight::Note && problem.cause.is_none()).collect();
+    let is_note = |problem: &&Problem| problem.weight == Weight::Note && problem.until.is_none() && problem.cause.is_none();
+    let (limits, notes): (Vec<&Problem>, Vec<&Problem>) = now.problems.iter().filter(is_note).partition(|note| note.is_limit());
+    if !limits.is_empty() {
+        egui::CollapsingHeader::new(format!("{} of BoardSim", count(limits.len(), "limit"))).id_salt("limits").show(ui, |ui| {
+            for problem in limits {
+                reply = one(ui, board, now, problem, None, false).or(reply.take());
+            }
+        });
+    }
     if !notes.is_empty() {
         egui::CollapsingHeader::new(count(notes.len(), "small note")).id_salt("notes").show(ui, |ui| {
             for problem in notes {
+                reply = one(ui, board, now, problem, None, false).or(reply.take());
+            }
+        });
+    }
+    let is_over = |problem: &&Problem| problem.until.is_some() && problem.weight > Weight::Note && !problem.ignored;
+    let over: Vec<&Problem> = now.problems.iter().filter(is_over).collect();
+    if !over.is_empty() {
+        let list = egui::CollapsingHeader::new(format!("{} until something was changed", count(over.len(), "problem")));
+        list.id_salt("over").show(ui, |ui| {
+            for problem in over {
+                let text = dim(ui, format!("Until {:.1} s", problem.until.unwrap_or_default()));
+                ui.label(text);
                 reply = one(ui, board, now, problem, None, false).or(reply.take());
             }
         });
@@ -140,6 +159,7 @@ pub fn one(ui: &mut Ui, board: &Board, now: &Now, problem: &Problem, own: Option
         let (icon, colour) = match problem.weight {
             Weight::Error => (Icon::Error, c.error),
             Weight::Warning => (Icon::Warning, c.warning),
+            Weight::Note if problem.is_limit() => (Icon::Limit, c.dim),
             Weight::Note => (Icon::Good, c.dim),
         };
         icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);

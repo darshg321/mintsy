@@ -1,5 +1,7 @@
 //! A board that is switched on, with everything around it: the computer at its USB plugs, hands on its buttons, probes.
+use crate::compared::{Deed, Running, Story};
 use crate::config::Usual;
+use crate::contents::Contents;
 use crate::guest::Program;
 use crate::keeper::{Keeper, Memories};
 use crate::mounted;
@@ -77,8 +79,14 @@ pub struct World {
     next_probe: u64,
     /// How each processor got its program at last, also when it has none now.
     pub ways: Vec<board::Program>,
+    /// Processors whose program another program on this computer has written since, or erased, and when.
+    pub written: BTreeMap<String, String>,
+    pub(crate) contents: Contents,
     /// What a hand has done to buttons before the board was that far, in order.
     moves: Vec<(Ns, String, bool)>,
+    /// What was done to it since it is on.
+    pub(crate) story: Story,
+    pub(crate) comparing: Option<Running>,
     /// Which button was down, from and to.
     presses: Vec<(String, Ns, Ns)>,
     /// Something that supplies the board was in at some time since it was switched on.
@@ -139,8 +147,15 @@ impl World {
         Ok(world)
     }
 
+    /// One more board that lives through the same.
+    pub(crate) fn replay(plan: Plan, state: State, memories: &Memories) -> Result<Self, String> {
+        Self::start(plan, state, memories, true)
+    }
+
     fn start(mut plan: Plan, state: State, memories: &Memories, loads: bool) -> Result<Self, String> {
+        let began = state.clone();
         plan.changes.faults.splice(0..0, state.faults);
+        let kept: Vec<String> = memories.0.keys().cloned().collect();
         let Built { loaded, ways, machine, computer, lies } = build(&mut plan, memories, loads)?;
         let mut world = Self {
             plan,
@@ -161,8 +176,12 @@ impl World {
             settings: BTreeMap::new(),
             lies,
             plugged: state.plugged,
+            written: state.written,
+            contents: Contents::default(),
             due: Vec::new(),
             moves: Vec::new(),
+            story: Story { began, deeds: Vec::new() },
+            comparing: None,
             probes: BTreeMap::new(),
             next_probe: 0,
             presses: Vec::new(),
@@ -174,6 +193,10 @@ impl World {
             usual: Usual::default(),
             keeper: None,
         };
+        if kept.is_empty() {
+            world.written.clear(); // the memories start from the files again
+        }
+        world.note_contents(&kept);
         for (part, own) in state.settings {
             for (key, value) in own {
                 world.set(&part, &key, value).map_err(|error| format!("the board file sets {key} of {part}: {error}"))?;
@@ -182,6 +205,7 @@ impl World {
         for (part, plugged) in world.plugged.clone() {
             world.plug(&part, plugged).map_err(|error| format!("the board file has {part} plugged in or not: {error}"))?;
         }
+        world.story.deeds.clear(); // they are in the state
         Ok(world)
     }
 
@@ -232,6 +256,7 @@ impl World {
     }
     /// `filled`: parts whose memory starts anew.
     fn build_again(&mut self, mut plan: Plan, filled: &[String]) -> Result<(), String> {
+        let given: Vec<String> = plan.changes.programs.iter().map(|program| program.processor.clone()).collect();
         let mut memories = Memories(self.keeper.as_ref().map_or_default(|keeper| keeper.project.memories()));
         memories.0.retain(|part, _| !filled.contains(part));
         if let Some(keeper) = &mut self.keeper {
@@ -251,6 +276,9 @@ impl World {
         self.end_program("the board was switched on again from the start");
         (self.plan, self.loaded, self.ways, self.machine, self.computer, self.lies) =
             (plan, loaded, ways, machine, computer, lies);
+        let kept: Vec<String> = memories.0.keys().cloned().collect();
+        self.written.retain(|part, _| !kept.is_empty() && !filled.contains(part) && !given.contains(part));
+        self.note_contents(&kept);
         self.last_use = 0;
         self.cables = None;
         self.join(); // the devices of the new board
@@ -258,6 +286,8 @@ impl World {
         self.moves.clear();
         self.probes.clear();
         self.presses.clear();
+        self.comparing = None;
+        self.story = Story { began: self.state(), deeds: Vec::new() };
         self.terminals.restart();
         (self.trouble, self.had_supply) = (None, false);
         self.generation += 1;
@@ -289,6 +319,11 @@ impl World {
             let name = name.strip_prefix(&format!("{}-", way.processor)).filter(|_| self.keeper.is_some()).unwrap_or(&name);
             if let Some(chip) = status.get_mut(&way.processor).filter(|chip| chip["firmware"].is_string()) {
                 chip["firmware"] = name.into();
+            }
+        }
+        for processor in self.written.keys() {
+            if let (Some(chip), Some(how)) = (status.get_mut(processor), self.written_by_another(processor)) {
+                chip["firmware"] = if self.has_program_in(processor) { how.into() } else { Value::Null };
             }
         }
         status
@@ -329,12 +364,13 @@ impl World {
         let (due, later) = std::mem::take(&mut self.due).into_iter().partition(|(at, ..)| *at <= now);
         self.due = later;
         for (_, part, key, value) in due {
-            let _ = self.machine.board().set(&part, &key, &value);
+            let _ = self.do_set(&part, &key, &value);
         }
         while self.moves.first().is_some_and(|(at, ..)| *at <= now) {
             let (_, part, down) = self.moves.remove(0);
             let _ = self.push(&part, down);
         }
+        self.look_at_programs();
         self.collect();
         if !self.probes.is_empty() {
             let events = self.machine.board().take_trace();
@@ -371,7 +407,7 @@ impl World {
 
     /// Closes or opens a push button.
     pub fn push(&mut self, part: &str, down: bool) -> Result<(), String> {
-        self.machine.board().set(part, "closed", &json!(down))?;
+        self.do_set(part, "closed", &json!(down))?;
         let now = self.now();
         if down {
             self.presses.push((part.to_owned(), now, Ns::MAX));
@@ -415,7 +451,7 @@ impl World {
         // a text that was typed is something that happened, not a state
         let known = self.machine.board().settings(part);
         let happens = known.iter().any(|setting| setting.key == key && matches!(setting.kind, SettingKind::Text));
-        self.machine.board().set(part, key, &value)?;
+        self.do_set(part, key, &value)?;
         if !happens {
             self.settings.insert((part.to_owned(), key.to_owned()), value);
         }
@@ -431,7 +467,7 @@ impl World {
     }
     /// Puts a plug in or pulls it out, and remembers it.
     pub fn plug(&mut self, part: &str, into: bool) -> Result<(), String> {
-        self.machine.board().plug(part, into)?;
+        self.do_plug(part, into)?;
         self.plugged.insert(part.to_owned(), into);
         Ok(())
     }
@@ -488,8 +524,19 @@ impl World {
     pub fn power(&mut self, on: bool) -> Result<(), String> {
         for part in self.supplies() {
             let connected = on && self.is_wanted(&part);
-            self.machine.board().plug(&part, connected)?;
+            self.do_plug(&part, connected)?;
         }
+        Ok(())
+    }
+    /// At the board itself, and remembered with its time.
+    pub(crate) fn do_set(&mut self, part: &str, key: &str, value: &Value) -> Result<(), String> {
+        self.machine.board().set(part, key, value)?;
+        self.story.add(self.machine.now(), Deed::Set(part.to_owned(), key.to_owned(), value.clone()));
+        Ok(())
+    }
+    pub(crate) fn do_plug(&mut self, part: &str, into: bool) -> Result<(), String> {
+        self.machine.board().plug(part, into)?;
+        self.story.add(self.machine.now(), Deed::Plug(part.to_owned(), into));
         Ok(())
     }
     /// Off, and on again when it has been off for long enough. Returns when that is.
@@ -581,13 +628,19 @@ impl World {
             }
         }
         blame_the_library(&mut all);
-        sorted(&all)
+        let net_of = |pin: &str| {
+            let (part, rest) = pin.split_once(" pin ")?;
+            let number = rest.split(' ').next()?;
+            let part = self.loaded.spec.parts.iter().find(|own| own.reference == part)?;
+            part.pins.iter().find(|own| own.number == number)?.net.clone()
+        };
+        sorted(&crate::alike::together(&all, net_of))
     }
     pub fn has_supply(&mut self) -> bool {
         self.supplies().iter().any(|supply| self.machine.board().is_plugged(supply))
     }
     pub fn count(&mut self, severity: Severity) -> usize {
-        self.findings().iter().filter(|finding| finding.severity == severity).count()
+        self.findings().iter().filter(|finding| finding.is_open() && finding.severity == severity).count()
     }
     pub fn ports(&self) -> Vec<Terminal> {
         self.terminals.all()
@@ -619,10 +672,10 @@ fn blame_missing_supply(all: &mut Vec<Finding>, plugs: &[String]) {
     all.push(Finding::new(Severity::Error, Kind::Power, &[], &[], message));
 }
 
-/// Worst first. What a finding is caused by is its place in the list, so that moves along.
+/// What is so now, worst first, then what is over. What a finding is caused by is its place in the list, so that moves along.
 fn sorted(all: &[Finding]) -> Vec<Finding> {
     let mut order: Vec<usize> = (0..all.len()).collect();
-    order.sort_by_key(|at| std::cmp::Reverse(all[*at].severity));
+    order.sort_by_key(|at| (!all[*at].is_open(), std::cmp::Reverse(all[*at].severity)));
     let place = |old: usize| order.iter().position(|at| *at == old);
     order.iter().map(|at| Finding { cause: all[*at].cause.and_then(place), ..all[*at].clone() }).collect()
 }

@@ -6,9 +6,12 @@
 //! `World` is a board that is switched on. `Session` gives it a thread of its own and lets time pass, and `Desk` keeps the
 //! sessions of this program and finds those of others, which it reaches through a socket (`wire`).
 #![cfg_attr(test, allow(clippy::unwrap_used))]
+mod alike;
 mod args;
 pub mod commands;
+mod compared;
 pub mod config;
+mod contents;
 mod desk;
 pub mod file;
 #[cfg(target_os = "linux")]

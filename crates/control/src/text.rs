@@ -80,13 +80,21 @@ fn array(list: &[Value], indent: usize, out: &mut String) {
     if maps.iter().all(|map| map.contains_key("severity") && map.contains_key("message")) {
         for map in maps {
             let severity = match map["severity"].as_str() {
+                // about boardsim, not about the board
+                Some("info") if map.get("kind").is_some_and(|kind| kind == "library") => "limit",
                 Some("info") => "note",
                 Some(other) => other,
                 None => "",
             };
             // what is wrong from the start needs no time
             let since = map.get("since").and_then(Value::as_f64).filter(|since| *since >= 0.001);
-            let since = since.map_or_else(String::new, |since| format!(" (since {since:.3} s)"));
+            let until = map.get("until").and_then(Value::as_f64);
+            let since = match (since, until) {
+                (Some(since), Some(until)) => format!(" (from {since:.3} s until {until:.3} s)"),
+                (None, Some(until)) => format!(" (until {until:.3} s)"),
+                (Some(since), None) => format!(" (since {since:.3} s)"),
+                (None, None) => String::new(),
+            };
             let explains = map.get("explains").and_then(Value::as_u64).filter(|count| *count > 0);
             let explains = explains.map_or_else(String::new, |count| format!("; explains {count} more"));
             *out += &format!("{margin}{severity:<8} {}{since}{explains}\n", short(&map["message"]));

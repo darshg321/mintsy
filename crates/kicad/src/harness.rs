@@ -64,6 +64,9 @@ pub struct State {
     pub settings: BTreeMap<String, Map<String, Value>>,
     /// Plugs that somebody put in or pulled out.
     pub plugged: BTreeMap<String, bool>,
+    /// Processors that got their program from another program on the computer since: what it did, and when.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub written: BTreeMap<String, String>,
 }
 
 /// Replaces what the library worked out for one part.

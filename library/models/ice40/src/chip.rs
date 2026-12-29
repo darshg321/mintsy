@@ -30,6 +30,8 @@ pub struct Ice40 {
     pub(crate) user: Option<User>,
     /// The design that waits for its pads.
     loaded: Option<User>,
+    /// What it was configured with at last.
+    image: Option<Bitstream>,
     now: Ns,
     check_at: Ns,
     floats_at: Option<Ns>,
@@ -66,6 +68,7 @@ impl Ice40 {
             config: Config::new(inside.map(Rc::from), &figures),
             user: None,
             loaded: None,
+            image: None,
             now: board.now(),
             check_at: 0,
             floats_at: None,
@@ -179,6 +182,12 @@ impl Ice40 {
     }
 
     fn load(&mut self, image: &Bitstream, board: &mut Fabric) {
+        // somebody has written another design into its memory
+        if self.image.as_ref().map_or(self.failure.is_some(), |before| before != image) {
+            board.loads(self.part, true);
+            board.loads(self.part, false);
+        }
+        self.image = Some(image.clone());
         if let Err(why) = self.fits(image) {
             self.report_wrong_die(&why, board);
             self.failure = Some(why);

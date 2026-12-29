@@ -2,6 +2,7 @@
 use super::{Answer, Wait, act::again, meter::rounded};
 use crate::World;
 use crate::args::Args;
+use crate::compared::{Running, Task};
 use board::{Air, EdgeAt, Rate};
 use kicad::Physics;
 use physics::radiate::{Standard, limit};
@@ -199,29 +200,20 @@ pub fn field(world: &mut World, args: &Args) -> Result {
     })))
 }
 
-/// Two fresh boards like this one, with ideal wires and with its copper, for the same time: what goes wrong on only one of them?
+/// Two fresh boards like this one, with ideal wires and with its copper: what goes wrong on only one of them?
 pub fn compare(world: &mut World, args: &Args) -> Result {
-    let time = (args.number("ms").unwrap_or(500.0).clamp(1.0, 60_000.0) * 1e6) as board::Ns;
-    let mut found = Vec::new();
-    for physics in [Physics::Ideal, Physics::Real] {
-        let changes = kicad::Changes { physics: Some(physics), ..world.plan.changes.clone() };
-        let loaded =
-            kicad::load_with(&world.plan.path, kicad::Source::Schematic, &changes).map_err(|error| format!("{error:#}"))?;
-        let mut machine = machine::Machine::new(&loaded.spec, parts::model, &loaded.programs)?;
-        circuit::lay(&loaded, machine.board());
-        let ended = machine.run_for(time).err();
-        found.push((ended, machine.board().findings().to_vec()));
+    match args.text("do") {
+        Some("progress") => {
+            return Ok(Answer::Now(world.comparing.as_ref().map_or_else(|| json!({ "running": false }), Running::how_far)));
+        }
+        Some("stop") => {
+            let running = world.comparing.take();
+            return Ok(Answer::Now(json!({ "stopped": running.is_some() })));
+        }
+        _ => {}
     }
-    let [(ideal_end, ideal), (real_end, real)] = &found[..] else { return Err("nothing was run".into()) };
-    let only = |own: &[board::Finding], other: &[board::Finding]| -> Vec<Value> {
-        let is_new = |finding: &&board::Finding| !other.iter().any(|old| old.brief() == finding.brief());
-        own.iter().filter(is_new).map(|finding| json!({ "finding": finding.brief(), "says": finding.text() })).collect()
-    };
-    let (gone, new) = (only(ideal, real), only(real, ideal));
-    let same = gone.is_empty() && new.is_empty() && ideal_end == real_end;
-    Ok(Answer::Now(json!({
-        "same": same, "only_with_copper": new, "only_with_ideal_wires": gone,
-        "ended": { "ideal": ideal_end, "real": real_end }, "ran_ms": time as f64 / 1e6,
-        "about": "Two fresh boards with the programs, faults and plugs of this one. What was set, pressed or sent since it runs is not in them.",
-    })))
+    let time = args.number("ms").map(|ms| (ms.clamp(1.0, 3_600_000.0) * 1e6) as board::Ns);
+    let (task, running) = Task::new(world, time);
+    world.comparing = Some(running); // one that still runs ends
+    Ok(Answer::Aside(Box::new(move || task.done())))
 }

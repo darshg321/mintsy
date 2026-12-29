@@ -12,14 +12,14 @@ pub(crate) struct I2sLink {
     /// Signals of clock, select and data.
     signals: [u32; 3],
     /// A wiring mistake has been reported; frames are too many to look again each time.
-    told: bool,
+    pub told: bool,
 }
 
 pub(crate) struct PdmLink {
     part: u32,
     pins: [PinId; 2],
     signals: [u32; 2],
-    told: bool,
+    pub told: bool,
     /// What it said last, and when: whoever asks for the other clock edge as well gets the same bits.
     bits: Vec<u8>,
     at: Option<Ns>,
