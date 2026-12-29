@@ -169,15 +169,15 @@ impl Looks {
     }
 }
 
-/// All classes of a schematic, each worked out once.
+/// The classes of the nets on a sheet, each worked out once.
 pub struct Classes<'a> {
-    pub looks: &'a Looks,
-    pub said: HashMap<usize, Vec<String>>,
+    looks: &'a Looks,
+    said: &'a HashMap<usize, Vec<String>>,
     known: HashMap<Option<usize>, Class>,
 }
 
 impl<'a> Classes<'a> {
-    pub fn new(looks: &'a Looks, said: HashMap<usize, Vec<String>>) -> Self {
+    pub fn new(looks: &'a Looks, said: &'a HashMap<usize, Vec<String>>) -> Self {
         Self { looks, said, known: HashMap::new() }
     }
 

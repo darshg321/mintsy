@@ -12,6 +12,7 @@ use library::pattern::{self, Captures};
 use library::{Condition, Head, Kind, Library, Package, Rule, ValueOf, Way, logic};
 use serde::Serialize;
 use serde_json::{Map, Value};
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 /// What is said about a diode without names at its pins, in a symbol that is not drawn as one and a footprint that `KiCad` does not have.
@@ -49,7 +50,7 @@ pub struct Coverage {
     pub entry: String,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Identified {
     /// `None` when there is nothing to put in the simulation.
     pub part: Option<PartSpec>,
@@ -61,6 +62,37 @@ pub struct Identified {
     pub findings: Vec<Finding>,
     /// The model that the library names for it, if that cannot be used.
     pub useless: Option<String>,
+}
+
+/// What the parts of a board are, found out once for everybody who asks while it is loaded: nothing else takes as long.
+pub struct Known<'a> {
+    library: &'a Library,
+    pub components: &'a [Component],
+    /// By reference, with the component that this is about.
+    found: BTreeMap<&'a str, (&'a Component, Identified)>,
+}
+
+impl<'a> Known<'a> {
+    pub fn of(library: &'a Library, components: &'a [Component]) -> Self {
+        let found = crate::each(components, |component| identify(library, component));
+        let found = components.iter().zip(found).map(|(component, found)| (component.reference.as_str(), (component, found)));
+        Self { library, components, found: found.collect() }
+    }
+
+    /// One that a fault, a cable or a board file has changed since is looked at again.
+    pub fn identify(&self, component: &Component) -> Cow<'_, Identified> {
+        match self.found.get(component.reference.as_str()) {
+            Some((own, found)) if *own == component => Cow::Borrowed(found),
+            _ => Cow::Owned(identify(self.library, component)),
+        }
+    }
+}
+
+/// Whether something that is written at a part leads to an entry with this model. The entry itself is not read for that.
+pub fn may_be(library: &Library, component: &Component, model: &str) -> bool {
+    let texts = names::texts(component);
+    let mut ways = library.ways(texts.iter().map(|(_, text)| *text)).filter(|way| library.head_of(way).model == model);
+    ways.any(|way| library.when(way).iter().any(|condition| fits(condition, component, &texts).is_some()))
 }
 
 pub fn identify(library: &Library, component: &Component) -> Identified {
@@ -265,7 +297,6 @@ struct Fit<'a> {
     at: usize,
 }
 
-/// Best first: real parts before whatever looks like one, and among those by the text that says it.
 /// A USB socket or a button that the library does not know by any name, by what is drawn.
 fn by_shape(component: &Component) -> Option<Identified> {
     let made = |model: &str, kind, why: &str, params: Map<String, Value>, roles: shape::Roles| {
@@ -289,6 +320,7 @@ fn by_shape(component: &Component) -> Option<Identified> {
     Some(made("Switch", Kind::Passive, &why, params, roles))
 }
 
+/// Best first: real parts before whatever looks like one, and among those by the text that says it.
 fn fitting<'a>(library: &'a Library, component: &Component, texts: &Texts) -> Vec<Fit<'a>> {
     let fit = |way: &'a Way| {
         let found = library.when(way).iter().filter_map(|condition| fits(condition, component, texts));

@@ -44,10 +44,9 @@ pub fn meant<'a>(module: &str, fitting: impl Iterator<Item = &'a str>) -> Result
 /// Pads with the same name, as places in the list of its pins.
 type PadsByName = BTreeMap<String, Vec<usize>>;
 
-/// The parts of the module if the component is one: nothing else has to be read from the library than what recognises it.
+/// The parts of the module if the component is one.
 fn parts_of<'a>(library: &'a Library, component: &Component) -> Option<(&'a [Inside], PadsByName)> {
-    let may_be = library.ways(identify::ids(component)).any(|way| library.head_of(way).model == MODULE);
-    if !may_be {
+    if !identify::may_be(library, component, MODULE) {
         return None;
     }
     let identified = identify::identify(library, component);
