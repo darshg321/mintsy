@@ -209,7 +209,7 @@ impl Spi {
         if user & USR_DUMMY != 0 {
             let clocks = (user1 & 0xFF) + 1;
             if lines == 1 && bits + clocks <= 64 && (bits + clocks).is_multiple_of(8) {
-                (waiting, bits) = (waiting << clocks, bits + clocks);
+                (waiting, bits) = (waiting.checked_shl(clocks).unwrap_or(0), bits + clocks);
             } else {
                 flush(&mut operation.header, &mut operation.phases, &mut waiting, &mut bits, lines);
                 operation.phases.push(Phase { way: Way::Idle, bytes: 1, clocks, data: false });
