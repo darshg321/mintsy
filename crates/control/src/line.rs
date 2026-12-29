@@ -100,7 +100,9 @@ fn listen(mut holder: Child, out: &SyncSender<Heard>) {
     let mut why = String::new();
     let _ = holder.stderr.take().map(|mut errors| errors.read_to_string(&mut why));
     let _ = holder.wait();
-    let why = if why.trim().is_empty() { "the port was closed" } else { why.trim() };
+    // the holder is this program too, and puts its name before what it says on a command line
+    let why = why.trim().trim_start_matches("boardsim: ");
+    let why = if why.is_empty() { "the port was closed" } else { why };
     let _ = out.send(Heard::Ended(why.to_owned()));
 }
 

@@ -423,7 +423,7 @@ pub mod tests {
 
     #[test]
     fn a_port_that_cannot_be_opened_says_why() {
-        let program = holder("fails", "echo '/dev/ttyUSB7: Device or resource busy' >&2; exit 2");
+        let program = holder("fails", "echo 'boardsim: /dev/ttyUSB7: Device or resource busy' >&2; exit 2");
         let mut terminals = Terminals::with(program.clone());
         let files = [("U6".to_owned(), PathBuf::from("/dev/ttyUSB7"))];
         terminals.collect(&mut Computer::new(&mut board::Fabric::default(), []), &files);
