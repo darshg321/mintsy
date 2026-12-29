@@ -3,7 +3,7 @@
 //! Wires are ideal without `--copper`.
 //! Prints processor time, which other programs disturb less than time on the wall, and a number that is the same whenever
 //! the board has done the same.
-use board::Program;
+use board::{Finding, Program};
 use machine::Machine;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
@@ -56,7 +56,10 @@ fn main() -> Result<(), String> {
     let before = worked(start);
     let end = machine.run_for(ms * 1_000_000);
     let seconds = worked(start) - before;
-    let text = format!("{} {:?} {end:?}", machine.status(), machine.board().findings());
+    // the numbers of older versions, which had no field `about`, are to stay comparable
+    let findings = machine.board().findings().iter().map(|finding| Finding { about: None, ..finding.clone() });
+    let findings = format!("{:?}", findings.collect::<Vec<_>>()).replace(", about: None", "");
+    let text = format!("{} {findings} {end:?}", machine.status());
     let sum = text.bytes().fold(0xCBF2_9CE4_8422_2325_u64, |sum, byte| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3));
     println!(
         "{board}: read in {read:.0?}, ready in {ready:.0?}, {ms} ms in {seconds:.3} s = {:.3} times real time, result {sum:016x}",
