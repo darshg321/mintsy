@@ -1,7 +1,7 @@
 //! Small programs, assembled with Espressif's toolchain (`.spike/esp32c3/progs.sh` has the sources).
 
 use super::{Device, RAM, machine};
-use crate::{Access, Bus, BusError, Config, Cycles, Interrupts, Memory, Stop, Width};
+use crate::{Access, Bus, BusError, Config, Core, Cycles, Interrupts, Memory, Stop, Width};
 
 #[rustfmt::skip]
 mod code {
@@ -206,6 +206,46 @@ fn nothing_at_the_vector_is_the_end() {
     assert!(reason.contains("trap vector"), "{reason}");
     assert!(matches!(cpu.run(&mut mem, &mut device, 2000), Stop::Lockup { .. }));
     assert_eq!(cpu.last_exception().unwrap().pc, RAM);
+}
+
+/// A bus that answers everywhere but has no code. What looks as if it could be read must not be asked for again and again.
+struct Empty;
+impl Bus for Empty {
+    fn read(&mut self, _: &mut Memory, _: usize, _: u32, _: Width, _: Cycles) -> Result<u32, BusError> {
+        Ok(0)
+    }
+    fn write(&mut self, _: &mut Memory, _: usize, _: u32, _: Width, _: u32, _: Cycles) -> Result<(), BusError> {
+        Ok(())
+    }
+    fn deadline(&self, _: usize) -> Cycles {
+        Cycles::MAX
+    }
+    fn tick(&mut self, _: &mut Memory, _: usize, _: Cycles) {}
+    fn irq_lines(&self, _: usize) -> u32 {
+        0
+    }
+}
+
+/// The second half of an instruction lies where nothing is mapped, or where the core may not go.
+#[test]
+fn half_an_instruction_is_an_exception() {
+    for regions in [0, 16] {
+        let (mut cpu, mut mem, ram) = machine(Config { regions, ..Config::GENERIC }, &[0xA001]); // c.j .
+        let end = 0x4000_1000;
+        mem.map(end - 0x1000, 0x1000, ram, 0, Access::ALL).unwrap();
+        mem.write(end - 2, &[0x13, 0]).unwrap(); // the beginning of a NOP of four bytes
+        if regions != 0 {
+            mem.map(end, 0x1000, ram, 0x1000, Access::ALL).unwrap();
+            cpu.pmp.set_address(0, end >> 2);
+            cpu.pmp.set_address(1, (end + 0x1000) >> 2);
+            cpu.pmp.set_config(0, 0x88_0F); // up to there everything, then a page of nothing, not even for machine mode
+        }
+        cpu.mtvec = RAM;
+        cpu.set_pc(end - 2);
+        assert_eq!(cpu.run(&mut mem, &mut Empty, 1000), Stop::Deadline);
+        assert_eq!(cpu.last_exception().map(|e| (e.cause, e.pc, e.value)), Some((1, end - 2, end)), "{regions} regions");
+        assert_eq!(cpu.pc(), RAM);
+    }
 }
 
 #[test]

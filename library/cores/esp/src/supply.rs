@@ -1,5 +1,5 @@
 //! What the chip draws from its supply, by what it does. The figures are those of its library entry, which has them from the
-//! datasheet: typical values at 3.3 V and 25 C with the clocks of the peripherals off. Owner: espio.
+//! datasheet: typical values at 3.3 V and 25 C with the clocks of the peripherals off.
 //!
 //! Not in them, and so not here: single peripherals (up to 15 mA together), the flash while it is read (about 10 mA), PSRAM, and
 //! what single packets look like. While the radio is in use its transmitter takes its peak current for one look at the supply in every

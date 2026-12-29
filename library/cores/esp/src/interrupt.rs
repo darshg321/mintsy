@@ -1,7 +1,6 @@
-//! Interrupt matrix (TRM chapter 9): 99 sources, each routed to one of 32 inputs of each core. Owner: espsoc.
+//! Interrupt matrix (TRM chapter 9): 99 sources, each routed to one of 32 inputs of each core.
 //!
 //! A peripheral sets the level of its source with `Soc::set_source`; it stays until the peripheral takes it back.
-use crate::memory::Memory;
 use crate::soc::Soc;
 
 /// Interrupt sources (TRM table 9-1, `soc/interrupts.h`). Channels count on: `DMA_IN + n`.
@@ -14,8 +13,6 @@ pub(crate) mod source {
     pub const LCD_CAM: usize = 24;
     pub const I2S: usize = 25;
     pub const UART: usize = 27;
-    pub const SDIO_HOST: usize = 30;
-    pub const MCPWM: usize = 31;
     pub const LEDC: usize = 35;
     pub const EFUSE: usize = 36;
     pub const TWAI: usize = 37;
@@ -75,16 +72,25 @@ struct Control {
     levels: u32,
 }
 
+/// The numbers of the bits that are set.
+fn ones(mut bits: u32) -> impl Iterator<Item = usize> {
+    std::iter::from_fn(move || {
+        let lowest = (bits != 0).then(|| bits.trailing_zeros() as usize);
+        bits &= bits.wrapping_sub(1);
+        lowest
+    })
+}
+
 impl Control {
     fn wanted(&self) -> u32 {
         let pending = (self.levels & !self.edge | self.latched & self.edge) & self.enable;
-        let urgent = |n: &u32| self.priority[*n as usize] != 0 && self.priority[*n as usize] >= self.threshold;
-        (1..32).filter(|n| pending >> n & 1 != 0 && urgent(n)).fold(0, |all, n| all | 1 << n)
+        let urgent = |n: &usize| self.priority[*n] != 0 && self.priority[*n] >= self.threshold;
+        ones(pending).filter(urgent).fold(0, |all, n| all | 1 << n)
     }
 
     /// The most urgent of these, and the one with the lowest number of several.
     fn first(&self, pending: u32) -> u32 {
-        (1..32).filter(|n| pending >> n & 1 != 0).max_by_key(|n| (self.priority[*n as usize], 32 - n)).unwrap_or(0)
+        ones(pending).max_by_key(|n| (self.priority[*n], 32 - n)).unwrap_or(0) as u32
     }
 }
 
@@ -99,20 +105,20 @@ impl Matrix {
         }
     }
 
+    /// The sources that are high.
+    fn active(&self) -> impl Iterator<Item = usize> {
+        self.raw.iter().enumerate().flat_map(|(word, bits)| ones(*bits).map(move |bit| word * 32 + bit))
+    }
+
     fn route(&mut self, sources: Option<&[u8; source::COUNT]>) {
         if let Some(sources) = sources {
             self.control_route(sources);
             return;
         }
         let mut lines = [0; 2];
-        for (word, bits) in self.raw.iter().enumerate() {
-            let mut bits = *bits;
-            while bits != 0 {
-                let source = word * 32 + bits.trailing_zeros() as usize;
-                bits &= bits - 1;
-                lines[0] |= 1 << self.map[0][source];
-                lines[1] |= 1 << self.map[1][source];
-            }
+        for source in self.active() {
+            lines[0] |= 1 << self.map[0][source];
+            lines[1] |= 1 << self.map[1][source];
         }
         for (core, line) in lines.iter().enumerate() {
             let line = line & !INTERNAL;
@@ -123,7 +129,7 @@ impl Matrix {
 
     /// `route` for a chip whose sources have other numbers and whose inputs have priorities.
     fn control_route(&mut self, sources: &[u8; source::COUNT]) {
-        let active = (0..source::COUNT).filter(|n| self.raw[n / 32] >> (n % 32) & 1 != 0 && sources[*n] != source::NONE);
+        let active = self.active().filter(|n| sources[*n] != source::NONE);
         // input 0 does not exist: sources that go there go nowhere
         let levels = active.fold(0, |all, n| all | 1 << self.map[0][usize::from(sources[n])]) & !1;
         let rising = levels & !std::mem::replace(&mut self.control.levels, levels);
@@ -142,12 +148,9 @@ impl Matrix {
         self.control.first(pending)
     }
 
+    #[cfg(test)]
     pub fn level(&self, source: usize) -> bool {
         self.raw[source >> 5] >> (source & 31) & 1 != 0
-    }
-    /// CPU interrupt a source goes to, for messages and tests.
-    pub fn target(&self, core: usize, source: usize) -> u8 {
-        self.map[core][source]
     }
 }
 
@@ -168,7 +171,7 @@ impl Soc {
         self.matrix = Matrix::new();
     }
 
-    pub(crate) fn interrupt_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn interrupt_read(&mut self, offset: u32) -> u32 {
         if self.chip.sources.is_some() {
             return self.control_read(offset);
         }
@@ -183,7 +186,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn interrupt_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn interrupt_write(&mut self, offset: u32, value: u32) {
         if self.chip.sources.is_some() {
             self.control_write(offset, value);
             return;
@@ -216,7 +219,7 @@ impl Soc {
             control::STATUS | 0xFC => {
                 let word = (offset - control::STATUS) / 4;
                 let theirs = |n: usize| self.chip.sources.map_or(source::NONE, |sources| sources[n]);
-                let mine = (0..source::COUNT).filter(|n| matrix.level(*n) && u32::from(theirs(*n)) / 32 == word);
+                let mine = matrix.active().filter(|n| u32::from(theirs(*n)) / 32 == word);
                 mine.fold(0, |all, n| all | 1 << (theirs(n) % 32))
             }
             control::CLOCK_GATE => 1,

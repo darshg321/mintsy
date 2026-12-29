@@ -18,7 +18,7 @@
 //!
 //! All of it hangs on loads from the bus, which are slow anyway. The hot loop does not know about it.
 
-use crate::{Cycles, Memory};
+use crate::{Bus, Cycles, Memory};
 
 /// Loads from the bus at other places before a loop is given up.
 const STRAY: u32 = 32;
@@ -166,7 +166,7 @@ impl<S> Poll<S> {
     }
 
     /// So much was skipped after `round`.
-    pub fn passed(&mut self, cycles: Cycles, instructions: u64) {
+    fn passed(&mut self, cycles: Cycles, instructions: u64) {
         if let Some(watch) = &mut self.round {
             watch.arrival.time += cycles;
             watch.arrival.count += instructions;
@@ -176,9 +176,30 @@ impl<S> Poll<S> {
 }
 
 impl<S: PartialEq + Clone> Poll<S> {
-    /// See `takes_command`. Returns the cycles and instructions of the round since the last such arrival, if it left the core and
-    /// the memory as they were. `count` in `arrival` has to go on from one entry to the hot loop to the next.
-    pub fn round(&mut self, state: &S, mem: &Memory, arrival: Arrival) -> Option<(Cycles, u64)> {
+    /// See `takes_command`. The loop gives a command in every round. Skips those that would be the same, before `until`: returns their
+    /// cycles and instructions, and the bus has been used. `count` in `arrival` has to go on from one entry to the hot loop to the next.
+    pub fn commands<B: Bus>(
+        &mut self,
+        core: usize,
+        state: &S,
+        mem: &Memory,
+        bus: &mut B,
+        arrival: Arrival,
+        until: Cycles,
+    ) -> Option<(Cycles, u64)> {
+        let round = self.round(state, mem, arrival);
+        let limit = bus.again(core, arrival.time);
+        let ((cycles, instructions), limit) = (round?, limit?.min(until));
+        let rounds = limit.saturating_sub(arrival.time).checked_div(cycles).filter(|rounds| *rounds != 0)?;
+        let (cycles, instructions) = (rounds * cycles, rounds * instructions);
+        bus.pass(core, cycles);
+        self.passed(cycles, instructions);
+        Some((cycles, instructions))
+    }
+
+    /// Returns the cycles and instructions of the round since the last arrival after a command, if it left the core and the memory as
+    /// they were.
+    fn round(&mut self, state: &S, mem: &Memory, arrival: Arrival) -> Option<(Cycles, u64)> {
         let broken = std::mem::replace(&mut self.broken, false);
         let Some(watch) = &mut self.round else {
             self.round = Some(Box::new(Watch { state: state.clone(), arrival, stores: Vec::with_capacity(STORES) }));

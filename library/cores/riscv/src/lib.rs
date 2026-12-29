@@ -31,7 +31,7 @@ mod trap;
 mod trigger;
 
 pub use config::{Config, Counters, Interrupts, Isa, Timing};
-pub use corekit::{Access, BlockId, Bus, BusError, Cycles, MapError, Memory, PAGE, Stop, Width};
+pub use corekit::{Access, BlockId, Bus, BusError, Core, Cycles, MapError, Memory, PAGE, Stop, Width};
 pub use cpu::Cpu;
 pub use trap::Exception;
 

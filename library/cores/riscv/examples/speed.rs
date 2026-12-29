@@ -4,7 +4,7 @@
 //! `cargo run --profile fast -p riscv --example speed -- PROGRAM.bin [c3]`
 //! `TIMING=1,1,1,1,0` tries other figures: branch, jump, jump to a register, load, multiplication.
 
-use riscv::{Access, Bus, BusError, Config, Cpu, Cycles, Memory, Stop, Timing, Width};
+use riscv::{Access, Bus, BusError, Config, Core, Cpu, Cycles, Memory, Stop, Timing, Width};
 use std::time::Instant;
 
 #[derive(Default)]

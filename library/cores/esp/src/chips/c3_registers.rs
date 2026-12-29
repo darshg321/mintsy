@@ -35,8 +35,8 @@ pub(super) static TIMER_GROUP: Layout = Layout::new(&[
 
 /// `spi_mem_reg.h`
 pub(super) static FLASH_SPI: Layout = Layout::new(&[
-    (0x9C, 0xA0, &[(5, 0, 1)]),                                  // FLASH_SUS_CTRL
-    (0xA0, 0x9C, &[]),                                           // FLASH_SUS_CMD
+    // FLASH_SUS_CMD: the codes, which are in FLASH_SUS_CTRL of the ESP32-S3. What starts them is at 0x9C in both, under the other name
+    (0xA0, 0xA0, &[(0, 1, 31)]),
     (0xAC, 0xAC, &[(0, 0, 2), (2, 3, 2), (4, 6, 2), (6, 9, 2)]), // DIN_MODE
     (0xC0, 0xF0, &[]),                                           // INT_ENA
     (0xC4, 0xF4, &[]),                                           // INT_CLR

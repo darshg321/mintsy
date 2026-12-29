@@ -113,6 +113,16 @@ fn reads_an_identification() {
     assert!(rig.soc.matrix.level(source::SPI));
 }
 
+/// Nothing but clocks, as many as a phase of whole bytes holds.
+#[test]
+fn an_operation_may_consist_of_dummy_clocks_only() {
+    let mut rig = rig();
+    rig.spi(USER, 1 << 29);
+    rig.spi(USER1, 63);
+    let took = rig.go();
+    assert!((6400..6701).contains(&took), "{took}"); // at 10 MHz
+}
+
 /// Arduino: full duplex from the W registers, select line by GPIO, MSB and LSB first.
 #[test]
 fn arduino_transfers_bytes_in_both_directions() {

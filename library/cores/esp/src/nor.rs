@@ -1,4 +1,4 @@
-//! The SPI NOR flash chip inside a module, seen as commands. Owner: espsoc.
+//! The SPI NOR flash chip inside a module, seen as commands.
 //!
 //! Modules come with flash of several makers; this one behaves like a Winbond W25Q-JV of the module's size, with the
 //! command set, status registers and typical times of the W25Q128JV datasheet (revision F, section 9.6).
@@ -166,7 +166,7 @@ impl Nor {
             0x52 => self.erase(mem, now, at, 0x8000, ERASE_32K),
             0xD8 | 0xDC => self.erase(mem, now, at, 0x1_0000, ERASE_64K),
             0x60 | 0xC7 => self.erase(mem, now, 0, self.size, ERASE_MEGABYTE * (self.size as Ticks >> 20)),
-            0x75 if self.busy(now) => {
+            0x75 if self.busy(now) && self.rest.is_none() => {
                 self.rest = Some(self.busy_until - now);
                 self.busy_until = now + us(20);
             }

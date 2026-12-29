@@ -1,4 +1,4 @@
-//! SPI2 and SPI3 as bus masters (TRM chapter 30). Owner: espio.
+//! SPI2 and SPI3 as bus masters (TRM chapter 30).
 //!
 //! An operation is a series of phases: chip select, command, address, dummy clocks, data out, data in, or both at once.
 //! Data comes from the sixteen W registers or through GDMA. Bytes are exchanged with the board in pieces of up to 64, one
@@ -18,7 +18,6 @@ const USR: u32 = 1 << 24;
 const FREAD: [u32; 2] = [1 << 14, 1 << 15];
 const FCMD: [u32; 2] = [1 << 8, 1 << 9];
 const FADDR: [u32; 2] = [1 << 5, 1 << 6];
-const Q_POL: u32 = 1 << 18;
 const D_POL: u32 = 1 << 19;
 const HOLD_POL: u32 = 1 << 20;
 const WP_POL: u32 = 1 << 21;
@@ -210,7 +209,7 @@ impl Spi {
         if user & USR_DUMMY != 0 {
             let clocks = (user1 & 0xFF) + 1;
             if lines == 1 && bits + clocks <= 64 && (bits + clocks).is_multiple_of(8) {
-                (waiting, bits) = (waiting << clocks, bits + clocks);
+                (waiting, bits) = (waiting.checked_shl(clocks).unwrap_or(0), bits + clocks);
             } else {
                 flush(&mut operation.header, &mut operation.phases, &mut waiting, &mut bits, lines);
                 operation.phases.push(Phase { way: Way::Idle, bytes: 1, clocks, data: false });
@@ -452,7 +451,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn spi_read(&mut self, _mem: &mut Memory, n: usize, offset: u32) -> u32 {
+    pub(crate) fn spi_read(&mut self, n: usize, offset: u32) -> u32 {
         let s = &self.spi[n];
         match offset {
             0x00 => s.regs[0] & 0x3_FFFF | if s.busy { USR } else { 0 },

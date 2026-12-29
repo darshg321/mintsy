@@ -1,4 +1,4 @@
-//! Why and how far the chip is reset (TRM 7.1). Owner: espsoc.
+//! Why and how far the chip is reset (TRM 7.1).
 use crate::soc::Soc;
 
 /// How much of the chip a reset takes with it (TRM 7.1.3).

@@ -1,8 +1,8 @@
 //! The core's state and the outer loop: time, interrupts, sleep and stops. Instructions run in `exec`.
 
-use crate::exec::Flow;
 use crate::runs::{Runs, need};
-use crate::{Bus, Cycles, Memory, Stop, Width, sr};
+use crate::{Bus, Core, Cycles, Memory, PAGE, Stop, Width, sr};
+use corekit::runs::Flow;
 
 /// Where the core starts after a reset: the boot ROM (XCHAL_RESET_VECTOR1_VADDR).
 const RESET_VECTOR: u32 = 0x4000_0400;
@@ -223,35 +223,6 @@ impl Cpu {
         cpu
     }
 
-    /// Reset this core. The cycle and instruction counts, breakpoints and `last_exception` survive.
-    pub fn reset(&mut self) {
-        let cycles = self.cycles;
-        *self = Self {
-            cycles,
-            instructions: self.instructions,
-            // CCOUNT starts at zero, and CCOMPARE too
-            ccount_offset: (cycles as u32).wrapping_neg(),
-            timers: [cycles + (1 << 32); 3],
-            breakpoints: std::mem::take(&mut self.breakpoints),
-            last_exception: self.last_exception,
-            runs: self.runs.take(),
-            ..Self::new(self.core)
-        };
-        self.update();
-    }
-
-    /// Run until `until`, or until something stops the core. May overshoot by one instruction.
-    ///
-    /// A core in WAITI sleeps until the next timer, `until` or bus deadline and does not cost anything.
-    pub fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
-        self.until = until;
-        self.poll.spoil();
-        let mut runs = self.runs.take().unwrap_or_default();
-        let stop = self.run_with(mem, bus, &mut runs);
-        self.runs = Some(runs);
-        stop
-    }
-
     /// Operations decoded so far.
     #[cfg(test)]
     pub(crate) fn decoded(&self) -> usize {
@@ -321,25 +292,28 @@ impl Cpu {
         self.limit = if now { 0 } else { self.until.min(bus.deadline(self.core)).min(self.next_timer()) };
     }
 
-    /// Nothing can be fetched from `pc`. The bus is told, which may map something there or report it.
+    /// Nothing can be fetched from `pc`, or from the next page, into which the instruction reaches. The bus is told, which may map
+    /// something there or report it.
     #[cold]
     fn fetch_failed<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) {
-        let allowed = self.itlb[(self.pc >> 29) as usize];
-        if allowed_fetch(allowed)
-            && bus.read(mem, self.core, self.pc & !3, Width::Word, self.cycles).is_ok()
-            && mem.code(self.pc).is_some()
+        let allowed = self.may_fetch(self.pc);
+        let missing = if allowed && mem.code(self.pc).is_some() { (self.pc | (PAGE - 1)).wrapping_add(1) } else { self.pc };
+        if allowed
+            && mem.code(missing).is_none()
+            && bus.read(mem, self.core, missing & !3, Width::Word, self.cycles).is_ok()
+            && mem.code(missing).is_some()
         {
             return;
         }
         if bus.waits(self.core) {
             return;
         }
-        let cause = if allowed_fetch(allowed) { cause::FETCH_PIF_ADDRESS } else { cause::FETCH_PROHIBITED };
+        let cause = if allowed { cause::FETCH_PIF_ADDRESS } else { cause::FETCH_PROHIBITED };
         let vector_failed = self.ps & PS_EXCM != 0 && self.pc.wrapping_sub(self.plain[usize::from(sr::VECBASE)]) < 0x400;
         if vector_failed {
             self.lockup = Some(format!("no code at the exception vector {:#010x} (VECBASE)", self.pc));
         }
-        self.pc = self.raise(cause, self.pc, Some(self.pc), self.cycles);
+        self.pc = self.raise(cause, self.pc, Some(missing), self.cycles);
         self.cycles += 1;
     }
 
@@ -347,7 +321,7 @@ impl Cpu {
     #[inline(always)]
     pub(crate) fn aim(&mut self, now: Cycles) -> i64 {
         const FAR: Cycles = 1 << 62;
-        self.target = self.limit.clamp(now, now + FAR);
+        self.target = self.limit.max(now).min(now + FAR);
         (self.target - now) as i64
     }
 
@@ -390,52 +364,12 @@ impl Cpu {
         self.ar[(self.window + usize::from(n)) % 64] = value;
     }
 
-    /// Let time pass without running: the core is stalled (RUNSTALL) or held in reset. CCOUNT goes on. Does nothing if
-    /// `until` is in the past.
-    pub fn stall(&mut self, until: Cycles) {
-        self.cycles = self.cycles.max(until);
-    }
-
     #[inline]
     pub fn core(&self) -> usize {
         self.core
     }
 
-    pub fn cycles(&self) -> Cycles {
-        self.cycles
-    }
-
-    /// Instructions executed since power-on.
-    pub fn instructions(&self) -> u64 {
-        self.instructions
-    }
-
-    /// The core sleeps in WAITI and no interrupt has woken it.
-    pub fn waiting(&self) -> bool {
-        self.waiting
-    }
-
-    /// When the core's own timers will next do something, `Cycles::MAX` if never. While `waiting`, nothing happens before that
-    /// unless an input changes.
-    pub fn next_wake(&self) -> Cycles {
-        self.next_timer()
-    }
-
-    pub fn pc(&self) -> u32 {
-        self.pc
-    }
-
-    /// Continue somewhere else, for starting a program without a boot ROM.
-    pub fn set_pc(&mut self, pc: u32) {
-        self.pc = pc;
-        self.lockup = None;
-    }
-
-    /// a0 to a15 of the current window; a1 is the stack pointer. Anything above reads as zero.
-    pub fn reg(&self, n: usize) -> u32 {
-        if n < 16 { self.a(n as u8) } else { 0 }
-    }
-
+    /// Set a0 to a15 of the current window.
     pub fn set_reg(&mut self, n: usize, value: u32) {
         if n < 16 {
             self.set_a(n as u8, value);
@@ -451,15 +385,6 @@ impl Cpu {
     pub fn last_exception(&self) -> Option<Exception> {
         self.last_exception
     }
-
-    /// Stop before the instruction at `pc`. While there are breakpoints the core runs a good deal slower.
-    pub fn set_breakpoint(&mut self, pc: u32, on: bool) {
-        self.breakpoints.retain(|&other| other != pc);
-        if on {
-            self.breakpoints.push(pc);
-        }
-        self.update_debug();
-    }
 }
 
 /// Access rights in the TLBs of the region protection option, from `XCHAL_FCA_LIST`, `XCHAL_LCA_LIST` and `XCHAL_SCA_LIST` in
@@ -468,45 +393,72 @@ pub(crate) const fn allowed_fetch(attribute: u8) -> bool {
     matches!(attribute, 1..=6)
 }
 
+#[inline(always)]
 pub(crate) const fn allowed_data(attribute: u8) -> bool {
     matches!(attribute, 0..=2 | 4..=6)
 }
 
-impl corekit::Core for Cpu {
+impl Core for Cpu {
+    /// A core in WAITI sleeps until the next timer, `until` or bus deadline and does not cost anything.
     fn run<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B, until: Cycles) -> Stop {
-        Self::run(self, mem, bus, until)
+        self.until = until;
+        self.poll.spoil();
+        let mut runs = self.runs.take().unwrap_or_default();
+        let stop = self.run_with(mem, bus, &mut runs);
+        self.runs = Some(runs);
+        stop
     }
     fn reset(&mut self) {
-        Self::reset(self);
+        let cycles = self.cycles;
+        *self = Self {
+            cycles,
+            instructions: self.instructions,
+            // CCOUNT starts at zero, and CCOMPARE too
+            ccount_offset: (cycles as u32).wrapping_neg(),
+            timers: [cycles + (1 << 32); 3],
+            breakpoints: std::mem::take(&mut self.breakpoints),
+            last_exception: self.last_exception,
+            runs: self.runs.take(),
+            ..Self::new(self.core)
+        };
+        self.update();
+        self.update_debug();
     }
+    /// CCOUNT goes on.
     fn stall(&mut self, until: Cycles) {
-        Self::stall(self, until);
+        self.cycles = self.cycles.max(until);
     }
     fn pc(&self) -> u32 {
-        Self::pc(self)
+        self.pc
     }
+    /// a0 to a15 of the current window; a1 is the stack pointer.
     fn reg(&self, n: usize) -> u32 {
-        Self::reg(self, n)
+        if n < 16 { self.a(n as u8) } else { 0 }
     }
     fn set_pc(&mut self, pc: u32) {
-        Self::set_pc(self, pc);
+        self.pc = pc;
+        self.lockup = None;
     }
     fn cycles(&self) -> Cycles {
-        Self::cycles(self)
+        self.cycles
     }
     fn instructions(&self) -> u64 {
-        Self::instructions(self)
+        self.instructions
     }
     fn waiting(&self) -> bool {
-        Self::waiting(self)
+        self.waiting
     }
     fn next_wake(&self) -> Cycles {
-        Self::next_wake(self)
+        self.next_timer()
     }
     fn set_breakpoint(&mut self, pc: u32, on: bool) {
-        Self::set_breakpoint(self, pc, on);
+        self.breakpoints.retain(|&other| other != pc);
+        if on {
+            self.breakpoints.push(pc);
+        }
+        self.update_debug();
     }
     fn last_failure(&self) -> Option<String> {
-        self.last_exception().map(|e| format!("{} at 0x{:08X}, address 0x{:08X}", e.name(), e.pc, e.address))
+        self.last_exception.map(|e| format!("{} at 0x{:08X}, address 0x{:08X}", e.name(), e.pc, e.address))
     }
 }

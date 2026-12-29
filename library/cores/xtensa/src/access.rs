@@ -14,7 +14,7 @@ pub(crate) struct Fault {
 
 impl Cpu {
     /// Region protection, and the rule of the instruction bus. Returns whether plain memory is there.
-    #[inline]
+    #[inline(always)]
     fn check(&self, mem: &Memory, address: u32, width: Width, store: bool) -> Result<bool, Fault> {
         if !allowed_data(self.dtlb[(address >> 29) as usize]) {
             let cause = if store { cause::STORE_PROHIBITED } else { cause::LOAD_PROHIBITED };
@@ -34,6 +34,7 @@ impl Cpu {
     }
 
     /// Before a store of so many bytes, or before it is split into smaller ones: watchpoints.
+    #[inline(always)]
     pub(crate) fn check_watchpoints(&self, address: u32, bytes: u32) -> Result<(), Fault> {
         if self.guard.1 == 0 || self.level() >= DEBUG_LEVEL {
             return Ok(());
@@ -65,11 +66,7 @@ impl Cpu {
             return self.load_unaligned(mem, bus, address, bytes, now);
         }
         let value = if plain {
-            match width {
-                Width::Byte => mem.read_u8(address).map(u32::from),
-                Width::Half => mem.read_u16(address).map(u32::from),
-                Width::Word => mem.read_u32(address),
-            }
+            mem.load(address, width)
         } else {
             self.bus_used = true;
             if self.poll.active && !bus.steady(self.core(), address) {
@@ -130,15 +127,7 @@ impl Cpu {
         } else if self.poll.active {
             self.poll.store(mem, address);
         }
-        let done = if plain {
-            match width {
-                Width::Byte => mem.write_u8(address, value as u8),
-                Width::Half => mem.write_u16(address, value as u16),
-                Width::Word => mem.write_u32(address, value),
-            }
-        } else {
-            bus.write(mem, self.core(), address, width, value, now)
-        };
+        let done = if plain { mem.store(address, width, value) } else { bus.write(mem, self.core(), address, width, value, now) };
         done.map_err(|_| self.refused(bus, address))
     }
 

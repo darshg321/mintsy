@@ -1,4 +1,4 @@
-//! eFuse controller (TRM chapter 5): the values a chip leaves the factory with, and burning more of them. Owner: espsoc.
+//! eFuse controller (TRM chapter 5): the values a chip leaves the factory with, and burning more of them.
 use crate::soc::Soc;
 use crate::unit::Unit;
 

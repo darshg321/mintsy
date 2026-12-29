@@ -1,4 +1,4 @@
-//! What the firmware prints on UART0 and over USB, watched for the lines that say why it does not run. Owner: espsoc.
+//! What the firmware prints on UART0 and over USB, watched for the lines that say why it does not run.
 //!
 //! The peripherals pass on every byte they send (`Soc::print`), whether or not anything is wired to them. The texts are
 //! those of the boot ROM and of ESP-IDF (`esp_system/panic.c`, `bootloader_support`).

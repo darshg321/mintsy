@@ -1,4 +1,4 @@
-//! I2C0 and I2C1 as bus masters (TRM chapter 27). Owner: espio.
+//! I2C0 and I2C1 as bus masters (TRM chapter 27).
 //!
 //! The controller works off a list of up to eight commands: START, write and read some bytes from or to its FIFOs, STOP, or
 //! END, which pauses with SCL low until the firmware has filled the list again. Each byte is one event, at the moment its
@@ -454,7 +454,7 @@ impl Soc {
         self.i2c_next(n);
     }
 
-    pub(crate) fn i2c_read(&mut self, _mem: &mut Memory, n: usize, offset: u32) -> u32 {
+    pub(crate) fn i2c_read(&mut self, n: usize, offset: u32) -> u32 {
         let i = &mut self.i2c[n];
         match offset {
             0x08 => i.status(),

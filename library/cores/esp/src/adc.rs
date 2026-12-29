@@ -1,5 +1,5 @@
 //! Analog: the two converters with their RTC controllers in SENS and the one for DMA in `APB_SARADC`, and the temperature
-//! sensor (TRM chapter 39). Owner: espio.
+//! sensor (TRM chapter 39).
 //!
 //! Voltages come from the board's DC solution. A result is what the calibration of ESP-IDF turns back into that voltage,
 //! with the calibration values that `efuse.rs` puts into the chip, so a firmware that calibrates reads the truth and one that
@@ -156,7 +156,7 @@ fn convert(figures: &Figures, unit: usize, attenuation: usize, volts: f64) -> f6
 
 impl Soc {
     /// Both blocks. SENS belongs to the RTC part, and is reset with the rest until something depends on the difference.
-    pub(crate) fn adc_reset(&mut self, _mem: &mut Memory) {
+    pub(crate) fn adc_reset(&mut self) {
         self.adc = Adc::new(self.chip);
         self.adc_schedule();
     }
@@ -256,25 +256,30 @@ impl Soc {
             self.adc.pattern[unit] = if index >= length { 0 } else { index + 1 };
             // four entries of six bits in each register, the first one on top: attenuation, then channel
             let entry = self.adc.apb[[6, 10][unit] + index as usize / 4] >> (18 - index % 4 * 6);
-            let channel = entry >> 2 & 15;
-            let mut value = self.adc_convert(unit, channel, entry);
-            if self.adc.apb[1] >> [9, 10][unit] & 1 != 0 {
-                value ^= 0xFFF;
-            }
-            let word = value | channel << 13 | (unit as u32) << 17;
-            self.adc.data[unit] = word & 0x1_FFFF;
-            self.adc.raw |= DONE_INT[unit];
-            self.adc.in_frame += 1;
-            let last = self.adc.in_frame >= (self.adc.apb[0x6C / 4] & 0xFFFF).max(1);
-            if last {
-                self.adc.in_frame = 0;
-            }
-            self.gdma_give(mem, dma_peripheral::ADC, &word.to_le_bytes(), last);
+            self.adc_timed(mem, unit, entry >> 2 & 15, entry, 17);
         }
     }
 
+    /// One timed conversion, which goes to the DMA as a word with the number of the converter from bit `unit_at` on
+    /// (`adc_digi_output_data_t`).
+    pub(crate) fn adc_timed(&mut self, mem: &mut Memory, unit: usize, channel: u32, attenuation: u32, unit_at: u32) {
+        let mut value = self.adc_convert(unit, channel, attenuation);
+        if self.adc.apb[1] >> [9, 10][unit] & 1 != 0 {
+            value ^= 0xFFF;
+        }
+        self.adc.data[unit] = value | channel << 13;
+        self.adc.raw |= DONE_INT[unit];
+        self.adc.in_frame += 1;
+        let last = self.adc.in_frame >= (self.adc.apb[0x6C / 4] & 0xFFFF).max(1);
+        if last {
+            self.adc.in_frame = 0;
+        }
+        let word = self.adc.data[unit] | (unit as u32) << unit_at;
+        self.gdma_give(mem, dma_peripheral::ADC, &word.to_le_bytes(), last);
+    }
+
     /// Offset from 0x60008800.
-    pub(crate) fn sens_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn sens_read(&mut self, offset: u32) -> u32 {
         match offset {
             0x50 => self.adc.sens[0x50 / 4] & !0x1FF | self.temperature(),
             0x9C => 1 << 31 | self.adc.sens[0x9C / 4], // TOUCH_MEAS_DONE
@@ -285,7 +290,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn sens_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn sens_write(&mut self, offset: u32, value: u32) {
         let index = offset as usize / 4;
         let Some(register) = self.adc.sens.get_mut(index) else { return };
         let before = std::mem::replace(register, value);
@@ -323,7 +328,7 @@ impl Soc {
         1 << 8 | raw
     }
 
-    pub(crate) fn apb_adc_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn apb_adc_read(&mut self, offset: u32) -> u32 {
         match offset {
             0x400.. if !self.chip.adc.by_sens => self.adc_once_read(offset - 0x400),
             0x40 => self.adc.data[0],
@@ -336,7 +341,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn apb_adc_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn apb_adc_write(&mut self, offset: u32, value: u32) {
         match offset {
             0x400.. if !self.chip.adc.by_sens => self.adc_once_write(offset - 0x400, value),
             0x40 | 0x60 | 0x64 | 0x78 => return,

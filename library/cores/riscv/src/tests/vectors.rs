@@ -4,7 +4,7 @@
 //! `RISCV_VECTORS=file cargo test -p riscv vectors` compares with a larger file.
 
 use super::{Device, RAM, machine};
-use crate::{Config, Cpu, Memory};
+use crate::{Config, Core, Cpu, Memory};
 
 const CODE: u32 = 0x8001_0000;
 const ENTRY: u32 = CODE + 0x800;

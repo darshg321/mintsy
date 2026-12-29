@@ -1,4 +1,4 @@
-//! LCD_CAM, the interface for parallel displays and cameras (TRM chapter 29), as far as a driver needs it to go on. Owner: espio.
+//! LCD_CAM, the interface for parallel displays and cameras (TRM chapter 29), as far as a driver needs it to go on.
 //!
 //! A transfer to a display takes its data through DMA, lasts as long as the real one and ends with its interrupt, but nothing
 //! moves on the pads, and a finding says so. The same goes for a camera: no frame ever arrives.

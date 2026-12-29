@@ -1,4 +1,4 @@
-//! LEDC, eight PWM outputs on four timers (TRM chapter 35). Owner: espio.
+//! LEDC, eight PWM outputs on four timers (TRM chapter 35).
 //!
 //! Nobody needs five thousand edges a second to dim an LED: a PWM faster than 200 Hz is seen by the board as its average
 //! voltage, one of 100 kHz or more at half duty as a clock that runs by itself. Slower ones, and those that something inside
@@ -276,7 +276,7 @@ impl Soc {
         self.pump(mem);
     }
 
-    pub(crate) fn ledc_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn ledc_read(&mut self, offset: u32) -> u32 {
         let l = &self.ledc;
         match offset {
             0x00..0xA0 => {

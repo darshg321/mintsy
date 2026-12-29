@@ -1,7 +1,7 @@
 //! System timer (TRM chapter 11): two 52-bit counters at 16 MHz and three comparators. FreeRTOS takes its tick from it and
-//! `esp_timer`, which `millis()` reads, its time. Owner: espsoc.
+//! `esp_timer`, which `millis()` reads, its time.
 use crate::clock::Ticks;
-use crate::counter::Counter;
+use crate::counter::{Counter, half, put_half};
 use crate::events::{NEVER, slot};
 use crate::interrupt::source;
 use crate::soc::Soc;
@@ -79,13 +79,6 @@ impl Systimer {
     }
 }
 
-const fn halves(value: u64, high: bool) -> u32 {
-    if high { (value >> 32) as u32 & 0xF_FFFF } else { value as u32 }
-}
-const fn put(old: u64, value: u32, high: bool) -> u64 {
-    if high { old & 0xFFFF_FFFF | (value as u64 & 0xF_FFFF) << 32 } else { old & !0xFFFF_FFFF | value as u64 }
-}
-
 impl Soc {
     pub(crate) fn systimer_reset(&mut self) {
         self.systimer = Systimer::new();
@@ -105,14 +98,19 @@ impl Soc {
     pub(crate) fn systimer_event(&mut self) {
         let now = self.now;
         for index in 0..3 {
-            while self.systimer.next(index, now) <= now {
-                self.systimer.raw |= 1 << index;
-                let compare = &mut self.systimer.compare[index];
-                let (period, again) = (compare.period(), compare.periodic() && compare.period() != 0);
-                compare.struck = !again;
-                if again {
-                    compare.target = compare.target.map(|t| (t + period) & MASK);
-                }
+            if self.systimer.next(index, now) > now {
+                continue;
+            }
+            self.systimer.raw |= 1 << index;
+            let count = self.systimer.units[self.systimer.compare[index].unit()].at(now);
+            let compare = &mut self.systimer.compare[index];
+            let period = compare.period();
+            let again = compare.periodic() && period != 0;
+            compare.struck = !again;
+            if again && let Some(target) = &mut compare.target {
+                // it may be behind by any number of periods: the counter has been loaded, or the comparator was off
+                let periods = (count.wrapping_sub(*target) & MASK) / period + 1;
+                *target = (*target + periods * period) & MASK;
             }
         }
         self.systimer_update();
@@ -133,14 +131,14 @@ impl Soc {
         match offset {
             0x00 => timer.conf,
             0x04 | 0x08 => 1 << 29, // VALUE_VALID: latched at once
-            0x0C..=0x18 => halves(timer.load[(word - 3) / 2], word % 2 == 1),
-            0x1C..=0x30 => halves(timer.compare[(word - 7) / 2].wanted, word % 2 == 1),
+            0x0C..=0x18 => half(timer.load[(word - 3) / 2], word % 2 == 1),
+            0x1C..=0x30 => half(timer.compare[(word - 7) / 2].wanted, word % 2 == 1),
             0x34..=0x3C => timer.compare[word - 13].conf,
-            0x40..=0x4C => halves(timer.shown[(word - 16) / 2], word % 2 == 0),
+            0x40..=0x4C => half(timer.shown[(word - 16) / 2], word % 2 == 0),
             0x64 => timer.ena,
             0x68 => timer.raw,
             0x70 => timer.raw & timer.ena,
-            0x74..=0x88 => halves(timer.compare[(word - 29) / 2].target.unwrap_or(0), word % 2 == 0),
+            0x74..=0x88 => half(timer.compare[(word - 29) / 2].target.unwrap_or(0), word % 2 == 0),
             0xFC => 0x201_2251,
             _ => 0,
         }
@@ -164,11 +162,11 @@ impl Soc {
             }
             0x0C..=0x18 => {
                 let load = &mut timer.load[(word - 3) / 2];
-                *load = put(*load, value, word % 2 == 1);
+                *load = put_half(*load, value, word % 2 == 1) & MASK;
             }
             0x1C..=0x30 => {
                 let wanted = &mut timer.compare[(word - 7) / 2].wanted;
-                *wanted = put(*wanted, value, word % 2 == 1);
+                *wanted = put_half(*wanted, value, word % 2 == 1) & MASK;
             }
             0x34..=0x3C => {
                 let compare = &mut timer.compare[word - 13];
@@ -267,5 +265,20 @@ mod tests {
         soc.write_word(&mut mem, BASE + 0x58, 1).unwrap();
         soc.run_events(&mut mem, 1_000_000);
         assert!(!soc.matrix.level(source::SYSTIMER + 2));
+    }
+
+    /// The counter is loaded with a number far ahead: the comparator strikes once, and next at the first multiple of its period that
+    /// is still to come.
+    #[test]
+    fn a_period_that_is_far_behind_is_caught_up_with_at_once() {
+        let (mut soc, mut mem) = bench::bare();
+        for (offset, value) in [(0x34, 1 << 30 | 0xA), (0x50, 1), (0x64, 1), (0x0C, 0x1000), (0x10, 5), (0x5C, 1)] {
+            soc.write_word(&mut mem, BASE + offset, value).unwrap();
+        }
+        soc.write_word(&mut mem, BASE, 0x4600_0000 | 1 << 24).unwrap();
+        soc.run_events(&mut mem, 1);
+        assert!(soc.matrix.level(source::SYSTIMER));
+        let count = (0x1000_u64 << 32) + 5;
+        assert_eq!(soc.events.next(), (10 - count % 10) * 30);
     }
 }

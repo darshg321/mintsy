@@ -1,4 +1,4 @@
-//! The PSRAM inside a module, seen as commands. Owner: espsoc.
+//! The PSRAM inside a module, seen as commands.
 //!
 //! Quad: AP Memory APS6404L and its smaller sisters. Octal: APS6408L (OPI). Commands, identification and mode registers are
 //! those that ESP-IDF uses and checks (`esp_psram/device/esp_psram_impl_ap_quad.c`, `esp_psram_impl_octal.c`, Apache-2.0).

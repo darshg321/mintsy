@@ -4,7 +4,7 @@ mod programs;
 mod suite;
 mod vectors;
 
-use crate::{Access, BlockId, Bus, BusError, Config, Cpu, Cycles, Memory, Width};
+use crate::{Access, BlockId, Bus, BusError, Config, Core, Cpu, Cycles, Memory, Width};
 
 pub(super) const RAM: u32 = 0x8000_0000;
 

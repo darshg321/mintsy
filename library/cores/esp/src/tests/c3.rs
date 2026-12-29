@@ -2,7 +2,8 @@
 //! those of the C3 TRM, written out by hand; the tables of the crate come from the headers of ESP-IDF.
 use crate::bench;
 use crate::clock::TICK_HZ;
-use crate::gpio::signal;
+use crate::gpio::{Pad, signal};
+use crate::interrupt::source;
 use crate::memory::Memory;
 use crate::rig::{models, part, resistors};
 use crate::soc::Soc;
@@ -202,4 +203,72 @@ fn every_register_can_be_touched() {
             bench.run(1);
         }
     }
+}
+
+/// Datasheet table 2-1, note 4: 10 mA at GPIO2 to GPIO5, 20 mA at most others. The driver writes 1 for 20 mA at the first ones.
+#[test]
+fn some_pads_count_their_strength_differently() {
+    let mut bench = Bench::new(&[]);
+    let mut ohms = |pad: usize, strength: Option<u32>| {
+        let mux = 0x6000_9004 + 4 * pad as u32;
+        let (config, selected) = (bench.read(mux) & !(7 << 12) | 1 << 12, 1 << pad);
+        bench.write(mux, strength.map_or(config, |strength| config & !(3 << 10) | strength << 10));
+        bench.write(GPIO + 0x24, selected); // ENABLE_W1TS
+        match bench.0.gpio.state(pad) {
+            Pad::Drives(_, ohms) => ohms,
+            other => panic!("{other:?}"),
+        }
+    };
+    let [ten, twenty] = [66.0, 33.0];
+    assert_eq!([4, 5, 6, 17].map(|pad| ohms(pad, None)), [ten, ten, twenty, twenty]);
+    assert_eq!([4, 6, 17].map(|pad| ohms(pad, Some(1))), [twenty, ten, ten]);
+}
+
+/// SPI2 on its own pads by IO MUX (datasheet table 2-4) has a model, and JTAG has none.
+#[test]
+fn only_functions_without_a_model_are_reported() {
+    let mut bench = Bench::new(&[]);
+    for pad in [2, 4, 5, 6, 7, 10] {
+        bench.write(0x6000_9004 + 4 * pad, 1 << 12);
+        bench.write(0x6000_9004 + 4 * pad, 2 << 12 | 1 << 9);
+    }
+    assert_eq!(bench.0.fabric.findings().len(), 0, "{:?}", bench.0.fabric.findings());
+    bench.write(0x6000_9004 + 4 * 6, 0);
+    assert_eq!(bench.0.fabric.findings().len(), 1);
+}
+
+/// `spimem_flash_ll_suspend` and `_resume`: PES and PER are in the register at 0x9C, the codes 75h and 7Ah in the one behind it.
+#[test]
+fn an_erase_can_be_suspended_and_goes_on() {
+    const SPI1: u32 = 0x6000_2000;
+    let mut bench = Bench::new(&[]);
+    for bit in [30, 24] {
+        bench.write(SPI1, 1 << bit); // write enable, sector erase
+    }
+    let left = |bench: &Bench| bench.0.memories.flash.busy_until() - bench.0.now;
+    let whole = left(&bench);
+    assert_eq!(bench.read(SPI1 + 0xA0) & 0xFFFF, 0x757A);
+    bench.write(SPI1 + 0xA0, 5 << 16 | 0x757A);
+    assert_eq!((left(&bench), bench.read(SPI1 + 0xA0)), (whole, 5 << 16 | 0x757A));
+    bench.write(SPI1 + 0x9C, 1 << 1);
+    assert!(left(&bench) < whole / 100);
+    bench.run(25); // tSUS of the flash is 20 us
+    bench.write(SPI1 + 0x9C, 1 << 0);
+    assert!(left(&bench) > whole / 100 * 99);
+}
+
+/// The interrupt watchdog as `mwdt_ll` of ESP-IDF sets it up for this chip: the crystal by 20000 gives half a millisecond.
+#[test]
+fn a_watchdog_counts_the_crystal() {
+    const GROUP1: u32 = 0x6002_0000;
+    let mut bench = Bench::new(&[]);
+    for (offset, value) in
+        [(0x64, 0x50D8_3AA1), (0x4C, 20_000 << 16), (0x50, 600), (0x70, 2), (0x48, 1 << 31 | 1 << 29 | 1 << 21)]
+    {
+        bench.write(GROUP1 + offset, value);
+    }
+    bench.run(299_000);
+    assert!(!bench.0.matrix.level(source::TIMER_GROUP + 5));
+    bench.run(2_000);
+    assert!(bench.0.matrix.level(source::TIMER_GROUP + 5));
 }
