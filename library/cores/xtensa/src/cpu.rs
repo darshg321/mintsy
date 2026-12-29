@@ -2,7 +2,7 @@
 
 use crate::exec::Flow;
 use crate::runs::{Runs, need};
-use crate::{Bus, Cycles, Memory, Stop, Width, sr};
+use crate::{Bus, Cycles, Memory, PAGE, Stop, Width, sr};
 
 /// Where the core starts after a reset: the boot ROM (XCHAL_RESET_VECTOR1_VADDR).
 const RESET_VECTOR: u32 = 0x4000_0400;
@@ -321,25 +321,28 @@ impl Cpu {
         self.limit = if now { 0 } else { self.until.min(bus.deadline(self.core)).min(self.next_timer()) };
     }
 
-    /// Nothing can be fetched from `pc`. The bus is told, which may map something there or report it.
+    /// Nothing can be fetched from `pc`, or from the next page, into which the instruction reaches. The bus is told, which may map
+    /// something there or report it.
     #[cold]
     fn fetch_failed<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) {
-        let allowed = self.itlb[(self.pc >> 29) as usize];
-        if allowed_fetch(allowed)
-            && bus.read(mem, self.core, self.pc & !3, Width::Word, self.cycles).is_ok()
-            && mem.code(self.pc).is_some()
+        let allowed = self.may_fetch(self.pc);
+        let missing = if allowed && mem.code(self.pc).is_some() { (self.pc | (PAGE - 1)).wrapping_add(1) } else { self.pc };
+        if allowed
+            && mem.code(missing).is_none()
+            && bus.read(mem, self.core, missing & !3, Width::Word, self.cycles).is_ok()
+            && mem.code(missing).is_some()
         {
             return;
         }
         if bus.waits(self.core) {
             return;
         }
-        let cause = if allowed_fetch(allowed) { cause::FETCH_PIF_ADDRESS } else { cause::FETCH_PROHIBITED };
+        let cause = if allowed { cause::FETCH_PIF_ADDRESS } else { cause::FETCH_PROHIBITED };
         let vector_failed = self.ps & PS_EXCM != 0 && self.pc.wrapping_sub(self.plain[usize::from(sr::VECBASE)]) < 0x400;
         if vector_failed {
             self.lockup = Some(format!("no code at the exception vector {:#010x} (VECBASE)", self.pc));
         }
-        self.pc = self.raise(cause, self.pc, Some(self.pc), self.cycles);
+        self.pc = self.raise(cause, self.pc, Some(missing), self.cycles);
         self.cycles += 1;
     }
 

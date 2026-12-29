@@ -138,12 +138,15 @@ impl Cpu {
         self.enter(fault.cause, fault.value, pc)
     }
 
-    /// Nothing can be fetched from `pc`. The bus is told, which may map something there or report it.
+    /// Nothing can be fetched from `pc`, or from the next page, into which the instruction reaches. The bus is told, which may map
+    /// something there or report it.
     #[cold]
     pub(crate) fn fetch_failed<B: Bus>(&mut self, mem: &mut Memory, bus: &mut B) {
-        if self.room(self.pc) >= 2
-            && bus.read(mem, self.core, self.pc & !3, crate::Width::Word, self.cycles).is_ok()
-            && mem.code(self.pc).is_some()
+        let missing = if self.room(self.pc) >= 2 && mem.code(self.pc).is_some() { self.pc.wrapping_add(2) } else { self.pc };
+        if self.room(missing) >= 2
+            && mem.code(missing).is_none()
+            && bus.read(mem, self.core, missing & !3, crate::Width::Word, self.cycles).is_ok()
+            && mem.code(missing).is_some()
         {
             return;
         }
@@ -151,7 +154,7 @@ impl Cpu {
             self.lockup = Some(format!("no code at the trap vector {:#010x} (mtvec)", self.pc));
             return;
         }
-        let fault = Fault { cause: cause::FETCH, value: self.pc };
+        let fault = Fault { cause: cause::FETCH, value: missing };
         self.pc = self.raise(fault, self.pc, self.cycles);
         self.cycles += Cycles::from(self.config.timing.trap);
     }

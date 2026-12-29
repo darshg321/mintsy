@@ -291,3 +291,22 @@ fn an_access_waits_until_the_chip_lets_it_go_on() {
     assert_eq!(cpu.run(&mut mem, &mut gate, 10_000), Stop::Deadline);
     assert_eq!((cpu.pc(), cpu.reg(8), cpu.special(sr::EPC1)), (FLASH + 3, 7, 0));
 }
+
+/// The last bytes of an instruction lie in a page that shows nothing. The bus answers all the same, as the ESP32-S3 does for a
+/// page of flash that is not mapped, and that is no reason to ask it for ever.
+#[test]
+fn half_an_instruction_is_an_exception() {
+    const FLASH: u32 = 0x403A_0000;
+    let mut mem = memory();
+    let flash = mem.add_block(&vec![0; 0x1000]);
+    mem.map(FLASH, 0x1000, flash, 0, Access::CODE_WRITE).unwrap();
+    mem.write(FLASH + 0xFFE, &[0xF0, 0x20]).unwrap(); // nop
+    let mut cpu = Cpu::new(0);
+    cpu.write_special(sr::PS, 0x4_0020, 0);
+    cpu.write_special(sr::VECBASE, VECTORS, 0);
+    cpu.set_pc(FLASH + 0xFFE);
+    let mut gate = Gate { open: true, waits: false, written: 0 };
+    assert_eq!(cpu.run(&mut mem, &mut gate, 1000), Stop::Deadline);
+    let last = cpu.last_exception().map(|e| (e.name(), e.pc, e.address));
+    assert_eq!(last, Some(("InstrPIFAddrError", FLASH + 0xFFE, FLASH + 0x1000)));
+}
