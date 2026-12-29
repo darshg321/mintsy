@@ -271,28 +271,40 @@ impl Supply for Running {
     fn dip(&self, chip: usize) -> f64 {
         self.mean(chip, |load| self.data.rail.volts(&self.state, load) - self.data.rail.rest(&self.goal, load))
     }
-    fn deepest(&self, chip: usize, worth: f64) -> Option<(f64, f64)> {
+    fn deepest(&self, worth: &[f64]) -> Vec<Option<(f64, f64)>> {
         let rail = &self.data.rail;
-        let rest = self.mean(chip, |load| rail.rest(&self.goal, load));
+        let rest = |chip: usize| self.mean(chip, |load| rail.rest(&self.goal, load));
         // a current that rises slowly makes no deeper dip than one that jumps
         let mut jump = self.state.clone();
         self.pending.iter().for_each(|step| rail.load(&mut jump, step.load, step.amps));
-        if self.mean(chip, |load| rail.floor(&jump, load)) - rest > -worth {
-            return None;
+        let may_dip = |chip: &usize| self.mean(*chip, |load| rail.floor(&jump, load)) - rest(*chip) <= -worth[*chip];
+        let asked: Vec<usize> = (0..self.data.loads.len()).filter(may_dip).collect();
+        let mut found = vec![None; self.data.loads.len()];
+        if asked.is_empty() {
+            return found;
         }
-        let mut walk = self.walk();
-        let (mut worst, mut now) = ((walk.dip(chip), 0.0), 0.0);
+        // all chips go the same way together
+        let (mut walk, mut now) = (self.walk(), 0.0);
+        let mut worst: Vec<(f64, f64)> = asked.iter().map(|chip| (walk.dip(*chip), 0.0)).collect();
         while !walk.pending.is_empty() {
             const FINE: f64 = RAMP / (4 * STEPS) as f64;
             walk.advance(FINE);
             now += FINE;
-            worst = if walk.dip(chip) < worst.0 { (walk.dip(chip), now) } else { worst };
+            for (chip, worst) in asked.iter().zip(&mut worst) {
+                let dip = walk.dip(*chip);
+                if dip < worst.0 {
+                    *worst = (dip, now);
+                }
+            }
         }
-        let first = *self.data.loads[chip].first()?;
-        let (lowest, after) = rail.lowest(&walk.state, first);
-        let later = (lowest - rail.rest(&self.goal, first), now + after);
-        let deepest = if later.0 < worst.0 { later } else { worst };
-        (deepest.0 <= -worth).then_some(deepest)
+        for (chip, worst) in asked.into_iter().zip(worst) {
+            let Some(first) = self.data.loads[chip].first() else { continue };
+            let (lowest, after) = rail.lowest(&walk.state, *first);
+            let later = (lowest - rail.rest(&self.goal, *first), now + after);
+            let deepest = if later.0 < worst.0 { later } else { worst };
+            found[chip] = (deepest.0 <= -worth[chip]).then_some(deepest);
+        }
+        found
     }
     fn ripple(&self, chip: usize) -> Option<(f64, f64)> {
         *self.ripples.get(chip)?
@@ -381,12 +393,12 @@ mod tests {
     #[test]
     fn the_deepest_dip_is_found_ahead() {
         let mut rail = drawn(false);
-        assert_eq!(rail.deepest(0, 0.05), None);
+        assert_eq!(rail.deepest(&[0.05]), [None]);
         rail.load(0, 0.5);
         let rest = 3.3 + rail.data.rail.rest(&rail.goal, 0);
-        let (dip, after) = rail.deepest(0, 0.5).unwrap();
+        let (dip, after) = rail.deepest(&[0.5])[0].unwrap();
         assert!((rest + dip - 1.891).abs() < 0.08 && (after - 110e-9).abs() < 15e-9, "{} {after:.1e}", rest + dip);
-        assert_eq!(rail.deepest(0, 3.0), None);
+        assert_eq!(rail.deepest(&[3.0]), [None]);
         // in small steps it comes to the same
         let mut walk = rail.walk();
         let lowest = (0..400).map(|_| (walk.advance(1e-9), walk.dip(0)).1).fold(0.0, f64::min);
