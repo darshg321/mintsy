@@ -70,7 +70,7 @@ pub fn check(library: &Library, model: &str, given: &Map<String, Value>) -> Resu
     let entry = part.as_ref().map(|(entry, ..)| *entry).or_else(|| library.of_model(model));
     let name =
         part.as_ref().map_or_else(|| entry.map_or(model, |entry| entry.model.as_str()), |(_, rule, _)| rule.model.as_str());
-    let mut known: BTreeSet<String> = entry.map(|entry| entry.defaults().keys().cloned().collect()).unwrap_or_default();
+    let mut known: BTreeSet<String> = entry.map_or_default(|entry| entry.defaults().keys().cloned().collect());
     known.extend(models::known(name).into_iter().flat_map(|row| row.needs).map(|need| (*need).to_owned()));
     let built_in = BUILT_IN.iter().find(|(own, _)| *own == name).map(|(_, names)| *names);
     known.extend(built_in.into_iter().flatten().map(|name| (*name).to_owned()));

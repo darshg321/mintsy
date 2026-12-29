@@ -1,6 +1,7 @@
 //! One line for what is the same at many pins of a part: sixteen address lines of one chip that float have one cause, and nobody reads
 //! sixteen lines about it.
 use board::{Evidence, Finding};
+use std::fmt::Write;
 
 /// A sentence without what differs from pin to pin: its name, its net and the voltage there.
 fn shape(finding: &Finding, net: Option<&str>) -> Option<String> {
@@ -11,7 +12,7 @@ fn shape(finding: &Finding, net: Option<&str>) -> Option<String> {
 }
 
 /// `net_of` tells the net of a pin like "U2 pin 5 (A3)".
-pub fn together(all: Vec<Finding>, net_of: impl Fn(&str) -> Option<String>) -> Vec<Finding> {
+pub fn together(all: &[Finding], net_of: impl Fn(&str) -> Option<String>) -> Vec<Finding> {
     let nets: Vec<Option<String>> = all.iter().map(|finding| net_of(finding.pins.first()?)).collect();
     let shapes: Vec<Option<String>> = all.iter().zip(&nets).map(|(finding, net)| shape(finding, net.as_deref())).collect();
     let is_same = |a: usize, b: usize| {
@@ -32,7 +33,7 @@ pub fn together(all: Vec<Finding>, net_of: impl Fn(&str) -> Option<String>) -> V
         let name = finding.parts.first().cloned().unwrap_or_default();
         let short = |pin: &String| pin.strip_prefix(&format!("{name} pin ")).unwrap_or(pin).to_owned();
         let pins: Vec<String> = more.iter().flat_map(|other| &all[*other].pins).map(short).collect();
-        finding.message += &format!(". The same holds for {} more of its pins: {}", pins.len(), pins.join(", "));
+        let _ = write!(finding.message, ". The same holds for {} more of its pins: {}", pins.len(), pins.join(", "));
         for (index, other) in std::iter::once(at).chain(&more).map(|index| (index, &all[*index])) {
             if let (Some(pin), Some(net)) = (other.pins.first(), &nets[*index]) {
                 finding.evidence.push(Evidence { what: pin.clone(), shows: format!("on {net}"), curve: None });
@@ -77,7 +78,7 @@ mod tests {
             dead,
             floats("U3", 1, Some(5)),
         ];
-        let found = together(all, |pin| Some(format!("/ADDR{}", pin.split(' ').nth(2)?)));
+        let found = together(&all, |pin| Some(format!("/ADDR{}", pin.split(' ').nth(2)?)));
         assert_eq!(found.len(), 5, "{found:#?}");
         assert!(found[0].message.ends_with("The same holds for 2 more of its pins: 2 (A2), 4 (A4)"), "{}", found[0].message);
         assert_eq!((found[0].pins.len(), found[0].count, found[0].first_ns, found[0].evidence.len()), (3, 3, 2, 3));

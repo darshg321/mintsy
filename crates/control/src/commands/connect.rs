@@ -56,7 +56,7 @@ impl Thing {
         // the pins of its packages are what it has, whether the entry gives them other names or not
         let pads: Vec<&String> =
             own.iter().flat_map(|(_, rule, _)| &rule.package).flat_map(|package| package.pads.values()).collect();
-        let functions = entry.or_else(|| library.of_model(name)).map(|entry| entry.functions.clone()).unwrap_or_default();
+        let functions = entry.or_else(|| library.of_model(name)).map_or_default(|entry| entry.functions.clone());
         // a chip on a board of its own has only the contacts that have a name there
         let contacts = match entry {
             Some(_) if !pads.is_empty() => {
@@ -69,7 +69,7 @@ impl Thing {
             _ => row.roles.iter().map(|role| (*role).to_owned()).collect(),
         };
         let gives_power = SUPPLIES.contains(&name) && !row.supplies.is_empty();
-        let mut figures = library.of_model(name).filter(|_| gives_power).map(library::Entry::defaults).unwrap_or_default();
+        let mut figures = library.of_model(name).filter(|_| gives_power).map_or_default(library::Entry::defaults);
         figures.retain(|name, _| ["volts", "amps_max"].contains(&name.as_str()));
         Ok(Self { contacts, functions, figures, gives_power })
     }
