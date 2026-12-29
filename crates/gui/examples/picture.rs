@@ -28,7 +28,10 @@ impl egui::DroppedFile for Dropped {
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     linked::register();
-    control::keep_apart();
+    // with a folder for sessions the boards and projects of the programs that have the same one
+    if std::env::var_os("BOARDSIM_SESSIONS").is_none() {
+        control::keep_apart();
+    }
     let words: Vec<String> = std::env::args().skip(1).collect();
     let [board, file, rest @ ..] = &words[..] else { return Err("picture BOARD FILE.png [WxH] [light] [2x] STEP...".into()) };
     let is = |word: &str| rest.iter().any(|other| other == word);
