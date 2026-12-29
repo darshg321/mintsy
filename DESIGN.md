@@ -71,6 +71,11 @@ impl Cpu {
 `run` calls `bus.tick` at `bus.deadline()`, takes interrupts, and jumps time forward on WFI/WFE.
 Private peripherals (0xE000_0000..0xE010_0000) are handled inside the crate and never reach `Bus`.
 
+Programs wait most of the time. A loop that comes back to the same registers and memory without having changed anything is watched
+(`cortexm/src/idle.rs`), and its further rounds are added up without being executed, up to the next event. The bus takes part: it says which registers
+only an event changes (`Bus::steady`) and whether anything happened during the round (`Bus::came_round`); `Memory` counts what others than the CPU
+write. When in doubt the round is executed. The result is the same to the cycle, which the tests compare.
+
 ## stm32
 
 ```rust
@@ -504,7 +509,7 @@ STM32, several of them, or none. The traits are in `crates/board/src/{processor,
 | `fpga` | in `library/cores`: runs the circuit in any FPGA: optimiser, two evaluators, clock edges, clocks and PLLs. Memories and multipliers are a trait (`fpga::model::Model`) that the crate of a chip implements |
 | `ice40` | module `library/models/ice40`: iCE40 FPGAs: bitstream to netlist, configuration logic, `Processor` |
 | `ecp5` | module `library/models/ecp5`: Lattice ECP5 FPGAs, the same: bit database of Project Trellis, routing, cells, configuration from a flash, over JTAG and as SPI slave |
-| `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core` |
+| `corekit` | in `library/cores`: what CPU cores share: `Memory` with its mappings, the `Bus` to the rest of a chip, loops that wait for a peripheral, the trait `Core`; and for the chips of all families the calendar of events (`Events`) and the reading of ELF, Intel HEX and UF2 (`program`) |
 | `xtensa` | in `library/cores`: Xtensa LX7 CPU core of the ESP32-S3. Knows no peripherals, like `cortexm` |
 | `riscv` | in `library/cores`: RISC-V core, RV32 with the extensions and habits that a `Config` names; machine and user mode, PMP, triggers |
 | `esp` | in `library/cores`: the ESP32-S3 generation around any core: boot ROM, flash cache, peripherals, pins, `Processor`. A `Chip` describes one of them |
