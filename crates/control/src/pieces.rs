@@ -419,7 +419,7 @@ mod tests {
         folder.put("blink.ino.bootloader.bin", &loader());
         folder.put("blink.ino.partitions.bin", &table());
         let main = folder.put("blink.ino.bin", &app());
-        let found = places(&[main.clone()]);
+        let found = places(std::slice::from_ref(&main));
         assert_eq!(found.iter().map(|(at, _)| *at).collect::<Vec<_>>(), [0, 0x8000, 0x2_0000], "the table knows the application");
         let choice = folder.put("boot_app0.bin", &choice());
         let table = folder.0.join("blink.ino.partitions.bin").to_string_lossy().into_owned();
