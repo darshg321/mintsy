@@ -105,14 +105,19 @@ impl Soc {
     pub(crate) fn systimer_event(&mut self) {
         let now = self.now;
         for index in 0..3 {
-            while self.systimer.next(index, now) <= now {
-                self.systimer.raw |= 1 << index;
-                let compare = &mut self.systimer.compare[index];
-                let (period, again) = (compare.period(), compare.periodic() && compare.period() != 0);
-                compare.struck = !again;
-                if again {
-                    compare.target = compare.target.map(|t| (t + period) & MASK);
-                }
+            if self.systimer.next(index, now) > now {
+                continue;
+            }
+            self.systimer.raw |= 1 << index;
+            let count = self.systimer.units[self.systimer.compare[index].unit()].at(now);
+            let compare = &mut self.systimer.compare[index];
+            let period = compare.period();
+            let again = compare.periodic() && period != 0;
+            compare.struck = !again;
+            if again && let Some(target) = &mut compare.target {
+                // it may be behind by any number of periods: the counter has been loaded, or the comparator was off
+                let periods = (count.wrapping_sub(*target) & MASK) / period + 1;
+                *target = (*target + periods * period) & MASK;
             }
         }
         self.systimer_update();
@@ -267,5 +272,20 @@ mod tests {
         soc.write_word(&mut mem, BASE + 0x58, 1).unwrap();
         soc.run_events(&mut mem, 1_000_000);
         assert!(!soc.matrix.level(source::SYSTIMER + 2));
+    }
+
+    /// The counter is loaded with a number far ahead: the comparator strikes once, and next at the first multiple of its period that
+    /// is still to come.
+    #[test]
+    fn a_period_that_is_far_behind_is_caught_up_with_at_once() {
+        let (mut soc, mut mem) = bench::bare();
+        for (offset, value) in [(0x34, 1 << 30 | 10), (0x50, 1), (0x64, 1), (0x0C, 0x1000), (0x10, 5), (0x5C, 1)] {
+            soc.write_word(&mut mem, BASE + offset, value).unwrap();
+        }
+        soc.write_word(&mut mem, BASE, 0x4600_0000 | 1 << 24).unwrap();
+        soc.run_events(&mut mem, 1);
+        assert!(soc.matrix.level(source::SYSTIMER));
+        let count = (0x1000_u64 << 32) + 5;
+        assert_eq!(soc.events.next(), (10 - count % 10) * 30);
     }
 }
