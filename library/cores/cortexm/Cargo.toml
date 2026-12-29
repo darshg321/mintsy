@@ -8,3 +8,4 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+corekit.workspace = true
