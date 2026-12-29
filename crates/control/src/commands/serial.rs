@@ -207,7 +207,7 @@ mod tests {
     /// A world without parts, whose only port is a file of this computer that a script holds.
     #[test]
     fn a_closed_port_is_open_only_while_somebody_reads() {
-        let place = |name: &str| std::env::temp_dir().join(format!("boardsim-glance-{}{name}", std::process::id()));
+        let place = |name: &str| std::env::temp_dir().join(format!("mintsy-glance-{}{name}", std::process::id()));
         let board = place(".net");
         std::fs::write(&board, "(export (version \"E\") (components) (nets))").unwrap();
         let mut world = World::new(Plan { path: board.clone(), ..Plan::default() }).unwrap();

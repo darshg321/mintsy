@@ -154,7 +154,7 @@ fn mini_air_can_be_drawn() {
 fn the_project_folder_is_not_written_to() {
     let Some(loaded) = mini_air(Source::Schematic, &[]) else { return };
     // a copy, because somebody may be working on the real one
-    let dir = std::env::temp_dir().join(format!("boardsim-readonly-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("mintsy-readonly-{}", std::process::id()));
     std::fs::create_dir(&dir).unwrap();
     let schematic = dir.join(loaded.schematic.file_name().unwrap());
     std::fs::copy(&loaded.schematic, &schematic).unwrap();

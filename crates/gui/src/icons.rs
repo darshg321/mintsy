@@ -30,7 +30,7 @@ pub enum Icon {
     Shut,
     More,
     Computer,
-    /// As far as boardsim goes.
+    /// As far as Mintsy goes.
     Limit,
 }
 

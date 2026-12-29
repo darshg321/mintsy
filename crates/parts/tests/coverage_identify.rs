@@ -17,7 +17,7 @@ fn load(name: &str, rows: &[(&str, &str, usize, &str)]) -> Loaded {
                 .unwrap();
         }
     }
-    let path = std::env::temp_dir().join(format!("boardsim-{name}-{}.net", std::process::id()));
+    let path = std::env::temp_dir().join(format!("mintsy-{name}-{}.net", std::process::id()));
     std::fs::write(&path, format!(r#"(export (version "E") (components {parts}) (nets {nets}))"#)).unwrap();
     linked::register();
     let loaded = load_board(&path, Source::Schematic, &[]);

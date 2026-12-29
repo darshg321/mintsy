@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const folder = fs.mkdtempSync(path.join(os.tmpdir(), "boardsim-worker-"));
+const folder = fs.mkdtempSync(path.join(os.tmpdir(), "mintsy-worker-"));
 for (const name of ["worker.js", "parcel.js", "store.js"]) fs.copyFileSync(new URL(`../web/${name}`, import.meta.url), path.join(folder, name));
 fs.writeFileSync(path.join(folder, "package.json"), '{ "type": "module" }');
 // a board that this computer cannot run as fast as the real one: it always wants more time

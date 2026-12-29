@@ -11,9 +11,9 @@ const asked = [];
 const site = await serve(folder, asked);
 const browser = await Browser.start();
 const picture = async name => pictures && (await browser.pause(300), await browser.picture(path.join(pictures, `${name}.png`)));
-const about = () => browser.run("boardsim.about()");
+const about = () => browser.run("mintsy.about()");
 /** What the display counts: it changes with every other picture on it. */
-const lights = () => browser.run("JSON.stringify(boardsim.about().parts.DS1)");
+const lights = () => browser.run("JSON.stringify(mintsy.about().parts.DS1)");
 const seconds = since => ((performance.now() - since) / 1000).toFixed(2);
 const step = async (name, does) => {
   const start = performance.now();
@@ -27,9 +27,9 @@ try {
     await browser.open(`${site.address}#example=demo`);
     await browser.until("document.getElementById('start')?.hidden");
     console.log(`   window after ${seconds(start)} s`);
-    await browser.until("globalThis.boardsim?.about().board");
+    await browser.until("globalThis.mintsy?.about().board");
     console.log(`   board after ${seconds(start)} s`);
-    await browser.until("boardsim.about().seconds > 1");
+    await browser.until("mintsy.about().seconds > 1");
     await picture("1-example");
     const { board, problems, trouble } = await about();
     assert.deepEqual({ board, problems, trouble }, { board: "demo", problems: 0, trouble: null });
@@ -73,9 +73,9 @@ try {
     for (let i = 0; i < 100 && !fs.existsSync(file); i++) await browser.pause(50);
     const packed = fs.readFileSync(file);
     assert(packed.length > 10_000, `${packed.length}`);
-    fs.copyFileSync(file, "/tmp/boardsim-online-demo.zip");
-    await browser.drop(["/tmp/boardsim-online-demo.zip"]);
-    await browser.until("boardsim.about().board === 'demo 2' || boardsim.about().project?.includes('boardsim-online-demo')", 20);
+    fs.copyFileSync(file, "/tmp/mintsy-online-demo.zip");
+    await browser.drop(["/tmp/mintsy-online-demo.zip"]);
+    await browser.until("mintsy.about().board === 'demo 2' || mintsy.about().project?.includes('mintsy-online-demo')", 20);
     await picture("4-again");
   });
 
@@ -83,7 +83,7 @@ try {
     const boards = new URL("../../../boards/demo/", import.meta.url).pathname;
     await browser.key("b", { code: "KeyB", modifiers: 2 | 1 });
     await browser.drop([`${boards}hardware`]);
-    await browser.until("boardsim.about().project === '/home/projects/Demo'", 20);
+    await browser.until("mintsy.about().project === '/home/projects/Demo'", 20);
     assert.equal((await about()).parts.DS1.state.on, false, "there is no program yet");
     await browser.pause(1000);
     await browser.drop([`${boards}build/demo.elf`]);
@@ -100,7 +100,7 @@ try {
 
   await step("a part that the library lacks is described in the page", async () => {
     // the demo with a regulator that nobody knows
-    const own = fs.mkdtempSync(path.join(os.tmpdir(), "boardsim-lamp-"));
+    const own = fs.mkdtempSync(path.join(os.tmpdir(), "mintsy-lamp-"));
     const hardware = new URL("../../../boards/demo/hardware", import.meta.url).pathname;
     fs.cpSync(hardware, path.join(own, "Lamp"), { recursive: true });
     for (const kind of ["kicad_sch", "kicad_pcb"]) {
@@ -109,7 +109,7 @@ try {
       fs.writeFileSync(file, text);
     }
     await browser.drop([path.join(own, "Lamp")]);
-    await browser.until("boardsim.about().parts.U4?.model === 'Unmodelled'", 20);
+    await browser.until("mintsy.about().parts.U4?.model === 'Unmodelled'", 20);
     fs.rmSync(own, { recursive: true });
     await browser.pause(1000);
     await browser.key("p", { code: "KeyP", modifiers: 2 });
@@ -138,7 +138,7 @@ try {
     await browser.pause(3000);
     await picture("9-described");
     await browser.click(960, 88); // "Use it for U4"
-    await browser.until("boardsim.about().parts.U4?.model === 'Ldo'", 20);
+    await browser.until("mintsy.about().parts.U4?.model === 'Ldo'", 20);
     await browser.pause(1000);
     await picture("10-used");
   });
@@ -158,22 +158,22 @@ try {
 
   if (fs.existsSync(path.join(folder, "examples/pico.zip"))) await step("Python is typed into a board", async () => {
     await browser.open(`${site.address}?python#pico`);
-    await browser.until("globalThis.boardsim?.about().board === 'pico'", 40);
-    await browser.until("boardsim.about().parts.DS1.state.lit_pixels > 1000", 60);
+    await browser.until("globalThis.mintsy?.about().board === 'pico'", 40);
+    await browser.until("mintsy.about().parts.DS1.state.lit_pixels > 1000", 60);
     const before = await lights();
     // the line at the bottom, which the example has open
     await browser.click(600, 724);
     await browser.pause(700);
     await browser.type('say("I am a Pico")');
     await browser.key("Enter", { number: 13 });
-    await browser.until(`JSON.stringify(boardsim.about().parts.DS1) !== ${JSON.stringify(before)}`, 40);
+    await browser.until(`JSON.stringify(mintsy.about().parts.DS1) !== ${JSON.stringify(before)}`, 40);
     await picture("9-python");
   });
 
   await step("projects are there after the page was loaded again", async () => {
     await browser.pause(1500);
     await browser.open(site.address + "?again");
-    await browser.until("document.getElementById('start')?.hidden && globalThis.boardsim");
+    await browser.until("document.getElementById('start')?.hidden && globalThis.mintsy");
     await browser.pause(1000);
     await picture("8-projects");
   });

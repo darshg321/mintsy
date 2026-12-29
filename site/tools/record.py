@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM [WHAT...]`, the `boardsim` to use, with
-its models compiled (`boardsim parts build`).
+"""What the site shows of signals and terminals, recorded on simulated boards: `site/tools/record.py PROGRAM [WHAT...]`, the `mintsy` to use, with
+its models compiled (`mintsy parts build`).
 
-It writes into data/: signals, what terminals said, all tools as `boardsim mcp` lists them, the help of every command, the guides for new parts. Settings and sessions of the user are not touched.
+It writes into data/: signals, what terminals said, all tools as `mintsy mcp` lists them, the help of every command, the guides for new parts. Settings and sessions of the user are not touched.
 """
 import atexit
 import json
@@ -16,7 +16,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parents[1]
 ROOT = HERE.parent
 PROGRAM = str(Path(sys.argv[1]).resolve())
-PLACE = tempfile.TemporaryDirectory(prefix="boardsim-site-")
+PLACE = tempfile.TemporaryDirectory(prefix="mintsy-site-")
 for name in ("config", "run", "cache", "state"):
     (Path(PLACE.name) / name).mkdir(mode=0o700)
 ENVIRONMENT = os.environ | {"XDG_CONFIG_HOME": f"{PLACE.name}/config", "XDG_RUNTIME_DIR": f"{PLACE.name}/run",
@@ -25,7 +25,7 @@ ICE = "boards/icebreaker"
 EXAMPLES = ROOT / ".ref/firmware/icebreaker"
 
 
-def boardsim(*words, full=False):
+def mintsy(*words, full=False):
     # Only recordings know `--full`.
     command = [PROGRAM, *map(str, words), "--json"] + (["--full"] if full else [])
     done = subprocess.run(command, cwd=ROOT, env=ENVIRONMENT, capture_output=True, text=True, timeout=300)
@@ -49,18 +49,18 @@ def leave():
 
 
 def load(program=None):
-    answer = boardsim("load", ICE, "--name", "site", "--temporary")
+    answer = mintsy("load", ICE, "--name", "site", "--temporary")
     if "have not been compiled" in json.dumps(answer):
         raise SystemExit(f"first: {PROGRAM} parts build")
     if program:
-        boardsim("program", "U6", EXAMPLES / program)
-    boardsim("pause")
+        mintsy("program", "U6", EXAMPLES / program)
+    mintsy("pause")
 
 
 def edges(pin, seconds, before=()):
     for words in before:
-        boardsim(*words)
-    return boardsim("capture", pin, "--seconds", seconds, full=True)["nets"][0]
+        mintsy(*words)
+    return mintsy("capture", pin, "--seconds", seconds, full=True)["nets"][0]
 
 
 def cut(found, start, end):
@@ -78,8 +78,8 @@ def cut(found, start, end):
 def signals():
     out = {}
     load()
-    boardsim("reset")
-    boardsim("pause")
+    mintsy("reset")
+    mintsy("pause")
     flash = edges("U5.2", 0.03)
     # The first bytes after the 256 of zeros or ones that every design of an iCE40 begins with are the word that wakes it up: 7E AA 99 7E.
     bytes_ = flash["byte_list"]
@@ -88,10 +88,10 @@ def signals():
         "says": "U5.2, the flash memory: " + " ".join(byte[2] for byte in bytes_[wake:wake + 8]) + " ...",
         "where": f"iCEBreaker, {bytes_[wake][0] / 1e6:.3f} ms after power-on: the FPGA reads its design", "width": 1440}
 
-    boardsim("run", 1)
-    boardsim("pause")
-    boardsim("hold", "SW1", "--react", 0)
-    both = boardsim("capture", "SW1.1", "D4.C", "--seconds", 0.012, full=True)["nets"]
+    mintsy("run", 1)
+    mintsy("pause")
+    mintsy("hold", "SW1", "--react", 0)
+    both = mintsy("capture", "SW1.1", "D4.C", "--seconds", 0.012, full=True)["nets"]
     pressed = both[0]
     # The same press, followed to the light: the button at its net, and the pin of the LED that the FPGA pulls down.
     out["follow"] = {"to": 2_000_000, "rows": [cut(net, 0, 2_000_000) for net in both]}
@@ -99,11 +99,11 @@ def signals():
     out["bounce"] = cut(pressed, 0, 3_000_000) | {
         "says": f"A button of the iCEBreaker goes down and bounces {len(times) // 2} times in {times[-1] / 1e6:.2f} ms",
         "where": "3 ms from edge to edge", "width": 1240}
-    boardsim("release", "SW1")
+    mintsy("release", "SW1")
 
     # The first byte wakes the flash memory, then the FPGA waits, then it reads without a break.
-    boardsim("reset")
-    boardsim("pause")
+    mintsy("reset")
+    mintsy("pause")
     clock = edges("U5.6", 0.005)
     times = [time for time, _ in clock["edge_list"]]
     # before that the line only goes to its level at rest
@@ -111,44 +111,44 @@ def signals():
     out["clock"] = cut(clock, first - 700, first + 14_300) | {
         "says": "U5.6, the clock of the flash memory: one byte to wake it, a pause, then the whole design",
         "where": "12 MHz, 15 µs from edge to edge", "width": 1240}
-    boardsim("stop")
+    mintsy("stop")
 
     # The makers' example that sends back what it hears: a word goes in over USB, and comes out of the FPGA again.
     load("pll_uart_mirror.bin")
-    boardsim("run", 0.3)
-    boardsim("pause")
-    boardsim("serial", "write", "boardsim", "--port", "U4 channel B")
+    mintsy("run", 0.3)
+    mintsy("pause")
+    mintsy("serial", "write", "mintsy", "--port", "U4 channel B")
     answer = edges("U6.9", 0.004)
     times = [time for time, _ in answer["edge_list"]]
     out["serial"] = cut(answer, times[0] - 40_000, times[-1] + 40_000) | {
-        "says": 'U6.9, the serial port of the FPGA: it answers "boardsim"', "where": "115200 baud, 8 bits, no parity", "width": 1240}
-    boardsim("stop")
+        "says": 'U6.9, the serial port of the FPGA: it answers "mintsy"', "where": "115200 baud, 8 bits, no parity", "width": 1240}
+    mintsy("stop")
     return out
 
 
 def said():
     # Lines that are only progress are left out, everything else stays as it was printed.
     keep = lambda text: [line for line in text.split("\n") if line.strip() and "addr 0x" not in line and "exec" not in line]
-    boardsim("load", ICE, "--name", "site", "--temporary")
+    mintsy("load", ICE, "--name", "site", "--temporary")
     found = keep(plain("exec", "--", "lsusb"))
     wrote = keep(plain("exec", "--", "iceprog", EXAMPLES / "blink_count_shift.bin"))
     # iceprog repeats the three bytes of the number for as long as it reads.
     wrote = [re.sub(r"^(flash ID:(?: 0x\w\w){3}).*", r"\1", line).strip() for line in wrote]
     if "VERIFY OK" not in wrote:
         raise SystemExit("\n".join(wrote))
-    boardsim("stop")
+    mintsy("stop")
     # Two lines of the flash memory crossed, as somebody might have drawn them.
-    boardsim("load", ICE, "--name", "site", "--temporary", "--faults", "swap U5.2 U5.5")
-    boardsim("run", 1)
+    mintsy("load", ICE, "--name", "site", "--temporary", "--faults", "swap U5.2 U5.5")
+    mintsy("run", 1)
     swapped = [line for line in plain("findings").split("\n") if line.strip()]
     first = next(at for at, line in enumerate(swapped) if line.strip().startswith("error"))
     ends = [at for at, line in enumerate(swapped) if re.match(r"\s+(error|warning|note) ", line)][2:3] or [len(swapped)]
-    boardsim("stop")
+    mintsy("stop")
     # What an agent gets as the first answer about a bare project, without anything that describes how the board is used.
     loaded = [re.sub(r"/\S*/", "", line.rstrip()) for line in plain("load", ICE, "--name", "icebreaker", "--temporary").split("\n") if line.strip() and not line.startswith("page")]
     plain("stop", "icebreaker")
-    return {"swapped": [{"typed": 'boardsim load icebreaker --faults "swap U5.2 U5.5"', "answer": []}, {"typed": "boardsim findings", "answer": swapped[first:ends[0]]}],
-            "loaded": [{"typed": "boardsim load icebreaker", "answer": loaded}],
+    return {"swapped": [{"typed": 'mintsy load icebreaker --faults "swap U5.2 U5.5"', "answer": []}, {"typed": "mintsy findings", "answer": swapped[first:ends[0]]}],
+            "loaded": [{"typed": "mintsy load icebreaker", "answer": loaded}],
             "iceprog": [{"typed": "lsusb", "answer": found}, {"typed": "iceprog blink_count_shift.bin", "answer": wrote}]}
 
 
@@ -156,10 +156,10 @@ def physics():
     """A flash memory at the end of a long clock line, three times: with ideal wires, with the copper as it is drawn, and with a resistor in the line."""
     long, runs, edge = "boards/long-clock", [], None
     for title, words in (("With ideal wires", ["physics", "ideal"]), ("With the copper as it is drawn", []), ("With 100 ohms in the line", ["fault", "value R1 100"])):
-        boardsim("load", long, "--name", "site", "--temporary")
+        mintsy("load", long, "--name", "site", "--temporary")
         if words:
-            boardsim(*words)
-        boardsim("run", 2)
+            mintsy(*words)
+        mintsy("run", 2)
         line = [line.strip() for line in plain("serial", "read").split("\n") if "flash:" in line][-1]
         found = re.findall(r"^\s+(?:error|warning)\s+(.*?)(?: \(since .*)?$", plain("findings"), re.M)
         runs.append({"title": title, "said": line, "finding": next(iter(found), None)})
@@ -170,13 +170,13 @@ def physics():
             edge = {"high": arrived["volts"], "step_ns": at["step_ns"], "volts": [round(volts, 3) for volts in at["volts"][:end]], "pin": at["pin"], "from": arrived["from"],
                     "net": at["net"], "sees": at["sees"], "lowest": at["lowest"], "highest": at["highest"],
                     "says": f"One edge of the clock as it arrives at {at['pin']}: it swings between {at['lowest']} and {at['highest']} volts and is seen as {len(at['sees'])} changes."}
-        boardsim("stop")
+        mintsy("stop")
 
     # What our demo board radiates while its program runs.
-    boardsim("load", "boards/demo", "--name", "site", "--temporary")
-    boardsim("run", 1)
-    spectrum = boardsim("spectrum", "--all")
-    boardsim("stop")
+    mintsy("load", "boards/demo", "--name", "site", "--temporary")
+    mintsy("run", 1)
+    spectrum = mintsy("spectrum", "--all")
+    mintsy("stop")
     return {"runs": runs, "edge": edge,
             "spectrum": {"rows": spectrum["spectrum"], "worst": {key: spectrum[key] for key in ("mhz", "dbuv_per_m", "between", "limit", "verdict")}, "wire": spectrum["wires"][0]}}
 
@@ -190,7 +190,7 @@ RULES = {
 
 
 def verdicts():
-    remarks = boardsim("review", "boards/demo", full=True)["remarks"]
+    remarks = mintsy("review", "boards/demo", full=True)["remarks"]
     kinds = {"worth": "matters", "must": "matters", "minor": "matters", "fine": "fine", "not_here": "not here"}
     out = {}
     for kind, rules in RULES.items():

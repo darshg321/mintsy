@@ -4,8 +4,8 @@ about: Break something on purpose, a cut pad, a short, a wrong value, a missing 
 The design counts as made well. If you want to know what a bad joint or a wrong part does, put it in.
 
 ```
-boardsim fault "cut U2.1"
-boardsim repair
+mintsy fault "cut U2.1"
+mintsy repair
 ```
 
 The board is switched on again with the fault, and once more without it.
@@ -26,7 +26,7 @@ Faults work in the other direction too. If two lines are crossed on your board, 
 ## In a test
 
 ```
-boardsim test my-board --seconds 5 --faults "remove R19"
+mintsy test my-board --seconds 5 --faults "remove R19"
 ```
 
 runs the board, judges it, and ends with 1 if something is wrong.

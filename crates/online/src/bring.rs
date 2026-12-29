@@ -1,5 +1,5 @@
 //! What a visitor drops on the page or chooses becomes files of the page. A browser gives names and contents and no path, so the
-//! place is decided here: `KiCad` projects in `~/boards`, saved projects of `BoardSim` in `~/projects`, everything else in `~/files`.
+//! place is decided here: `KiCad` projects in `~/boards`, saved projects of `Mintsy` in `~/projects`, everything else in `~/files`.
 use crate::zip::{self, Packed};
 use host::fs;
 use std::path::{Path, PathBuf};
@@ -147,7 +147,7 @@ mod tests {
         Packed { name: name.to_owned(), bytes: text.as_bytes().to_vec() }
     }
     fn home(name: &str) -> PathBuf {
-        let home = std::env::temp_dir().join(format!("boardsim-bring-{}-{name}", std::process::id()));
+        let home = std::env::temp_dir().join(format!("mintsy-bring-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         home
     }

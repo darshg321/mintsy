@@ -16,7 +16,7 @@ about = "A Raspberry Pi Pico with MicroPython: type into it, and see its display
 hint = "Type say(\"hi\") below, turn the knob"
 first = "first.txt"
 notice = """
-The board (drawings, main.py) is of boardsim. The program in it, programs/U1-micropython.uf2, is MicroPython v1.27.0 for the Raspberry Pi Pico
+The board (drawings, main.py) is of mintsy. The program in it, programs/U1-micropython.uf2, is MicroPython v1.27.0 for the Raspberry Pi Pico
 as its makers publish it (https://micropython.org/download/RPI_PICO/), unchanged:
 
 The MIT License (MIT)
@@ -47,6 +47,6 @@ notice = """
 The board is the iCEBreaker v1.0e: 2019 (C) 1BitSquared <info@1bitsquared.com>, 2019 (C) Piotr Esden-Tempski <piotr@esden.net>, licensed under
 Creative Commons Attribution-ShareAlike 4.0 International, https://creativecommons.org/licenses/by-sa/4.0/. Its drawings in the folder source are
 from https://github.com/icebreaker-fpga/icebreaker, commit 7ac3d6c14d49333f3d588c4c2785ff4d2ee8614a, folder hardware/v1.0e, and are unchanged; the
-same licence holds for them here. The design in programs/U6-lights.bin and everything else is of boardsim. Neither 1BitSquared nor Piotr
-Esden-Tempski has anything to do with boardsim or endorses it.
+same licence holds for them here. The design in programs/U6-lights.bin and everything else is of mintsy. Neither 1BitSquared nor Piotr
+Esden-Tempski has anything to do with mintsy or endorses it.
 """

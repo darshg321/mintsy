@@ -1,5 +1,5 @@
 //! Arduino boards with the files of Arduino: the boot loaders as they are delivered, and sketches of this folder built with arduino-cli.
-//! Skipped where the files are missing. To get them, from the root of BoardSim:
+//! Skipped where the files are missing. To get them, from the root of Mintsy:
 //!
 //!     arduino-cli core install arduino:avr
 //!     for board in uno leonardo mega; do
@@ -326,7 +326,7 @@ fn what_a_sketch_has_written_to_its_eeprom_stays() {
     };
     let number = |said: &str| said.rsplit("start ").next().unwrap().split_whitespace().next().unwrap().parse::<u32>().unwrap();
     let (first, mut uno) = start(sketch);
-    let kept = std::env::temp_dir().join(format!("boardsim-avr-{}.bin", std::process::id()));
+    let kept = std::env::temp_dir().join(format!("mintsy-avr-{}.bin", std::process::id()));
     std::fs::write(&kept, uno.machine.flash("U1").unwrap()).unwrap();
     let (second, _) = start(kept.clone());
     std::fs::remove_file(kept).unwrap();

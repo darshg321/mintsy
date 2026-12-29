@@ -5,7 +5,7 @@
 	(uuid "e850d51d-f0a8-5b3b-8e14-dd5516e986c3")
 	(paper "A3")
 	(title_block
-		(title "boardsim demo")
+		(title "Mintsy demo")
 		(date "2026-12-28")
 		(rev "1")
 		(comment 1 "A display, a sensor, a knob, buttons and lights")

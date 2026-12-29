@@ -1,4 +1,4 @@
-/* boardsim. The colours are not here: build.py writes them from the themes of the app (crates/gui/themes). */
+/* Mintsy. The colours are not here: build.py writes them from the themes of the app (crates/gui/themes). */
 
 @font-face { font-family: "Park"; src: url(type/park.woff2) format("woff2"); font-weight: 400; font-display: swap; }
 @font-face { font-family: "Plex"; src: url(type/plex.woff2) format("woff2"); font-weight: 400; font-display: swap; }

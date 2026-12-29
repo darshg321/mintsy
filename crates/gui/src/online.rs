@@ -90,7 +90,7 @@ pub fn note(ui: &mut Ui) {
     let text = dim(
         ui,
         "Projects are kept by this browser on this computer, until its data for this page are deleted. Download the ones that matter: \
-         the installed boardsim opens them. Only that one offers a board's USB to other programs, runs your tools and works for AI agents.",
+         the installed mintsy opens them. Only that one offers a board's USB to other programs, runs your tools and works for AI agents.",
     );
     ui.add(egui::Label::new(text).wrap());
 }

@@ -1,4 +1,4 @@
-//! The command line, made from the table of commands: `boardsim COMMAND ARGUMENTS`, in the order of the table or by name.
+//! The command line, made from the table of commands: `mintsy COMMAND ARGUMENTS`, in the order of the table or by name.
 use control::commands::{all, find};
 use control::{Arg, Command, Kind};
 use serde_json::{Map, Value, json};
@@ -122,7 +122,7 @@ pub fn help(command: &Command) -> String {
         format!("  {:<width$}  {}{choices}\n", arg.name, arg.about)
     };
     let args = command.args.iter().map(line).collect::<Vec<_>>().concat();
-    format!("{}\n\n  boardsim {}\n{}{args}", command.about, usage(command), if args.is_empty() { "" } else { "\n" })
+    format!("{}\n\n  mintsy {}\n{}{args}", command.about, usage(command), if args.is_empty() { "" } else { "\n" })
 }
 
 pub fn overview() -> String {
@@ -131,12 +131,12 @@ pub fn overview() -> String {
     let list = list.concat();
     format!(
         "Runs KiCad boards with their real programs, without the hardware.\n\n\
-         \x20 boardsim open BOARD           the app with this board; without a board it offers the last ones\n\
-         \x20 boardsim run BOARD            the same without a window, until Ctrl-C\n\
-         \x20 boardsim load BOARD           switch a board on in the background, for the commands below\n\
-         \x20 boardsim COMMAND ARGUMENTS    a command for the running board\n\
-         \x20 boardsim help COMMAND         what it takes\n\
-         \x20 boardsim mcp                  all of this for AI agents, over standard input and output\n\n\
+         \x20 mintsy open BOARD           the app with this board; without a board it offers the last ones\n\
+         \x20 mintsy run BOARD            the same without a window, until Ctrl-C\n\
+         \x20 mintsy load BOARD           switch a board on in the background, for the commands below\n\
+         \x20 mintsy COMMAND ARGUMENTS    a command for the running board\n\
+         \x20 mintsy help COMMAND         what it takes\n\
+         \x20 mintsy mcp                  all of this for AI agents, over standard input and output\n\n\
          Commands\n{list}\n\
          Options: --json prints the full result as JSON, --on NAME chooses among several running boards\n"
     )

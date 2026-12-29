@@ -73,7 +73,7 @@ impl Page {
 fn own_library() -> PathBuf {
     static OWN: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let make = || {
-        let folder = std::env::temp_dir().join(format!("boardsim-far-library-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-far-library-{}", std::process::id()));
         std::fs::create_dir_all(folder.join("library")).unwrap();
         std::fs::write(folder.join("settings.toml"), format!("[library]\nfolder = {:?}\n", folder.join("library"))).unwrap();
         control::config::use_file(folder.join("settings.toml"));
@@ -159,7 +159,7 @@ fn what_is_on_a_module_is_in_the_drawing() {
 fn a_review_of_a_project_is_for_another_worker() {
     let Some(demo) = demo() else { return };
     let mut page = Page::new();
-    let folder = std::env::temp_dir().join(format!("boardsim-far-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-far-{}", std::process::id()));
     page.ask("load", json!({ "board": demo, "project": folder })).unwrap();
     page.far.order(Parcel::new(json!({ "ask": 77, "command": "review", "arguments": { "full": true } })));
     let aside = page.far.aside(&[]);
@@ -199,7 +199,7 @@ fn a_review_of_a_project_is_for_another_worker() {
 /// What the window asks for while somebody describes a part, and the folder that he downloads.
 #[test]
 fn a_part_that_the_library_lacks_is_described_and_goes_along() {
-    let folder = std::env::temp_dir().join(format!("boardsim-far-part-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-far-part-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let node = |part: &str, pin: u8, name: &str| {
         format!("(node (ref \"{part}\") (pin \"{pin}\") (pinfunction \"{name}\") (pintype \"passive\"))")

@@ -1,6 +1,6 @@
 // Reads a thermometer on I2C once a second: who is it, then its temperature register. Fits a TMP117 (SNOSD82, 7.5) and the
 // NB4711 of the test.
-// Nothing here comes from BoardSim: it is the program of an ordinary board.
+// Nothing here comes from Mintsy: it is the program of an ordinary board.
 #include <Wire.h>
 
 const uint8_t SENSOR = 0x48;  // ADD0 at ground

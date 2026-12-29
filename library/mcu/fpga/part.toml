@@ -5,7 +5,7 @@ generic = true
 rank = 10
 leaves_out = "everything: the bitstream is not run"
 model = "Unmodelled"
-note = "FPGA: what it does depends on its bitstream, which BoardSim does not run"
+note = "FPGA: what it does depends on its bitstream, which Mintsy does not run"
 
 [[match]]
 when = [{ id = ["ICE40*", "ECP5*", "LFE5*", "LCMXO*", "XC7*", "XC6S*", "GW1N*", "GW2A*", "EP4CE*", "10CL*"] }]

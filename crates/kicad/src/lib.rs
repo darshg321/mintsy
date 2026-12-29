@@ -177,7 +177,7 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
         (board.join(), drawn)
     });
     let (netlist, library) = drawn?;
-    let mut board = board.map_err(|_| anyhow::anyhow!("the board file could not be read: this is a mistake in BoardSim"))??;
+    let mut board = board.map_err(|_| anyhow::anyhow!("the board file could not be read: this is a mistake in Mintsy"))??;
     let mut netlist = match (netlist, &board) {
         (Some(netlist), _) => netlist,
         (None, Some((pcb, _))) => pcb.netlist(),
@@ -401,8 +401,8 @@ fn build(
     if !uncompiled.is_empty() {
         let names: Vec<&str> = uncompiled.iter().map(String::as_str).collect();
         let story = format!(
-            "{} parts do nothing here, because their models have not been compiled for this version of BoardSim: \
-             `boardsim parts build` does that",
+            "{} parts do nothing here, because their models have not been compiled for this version of Mintsy: \
+             `mintsy parts build` does that",
             uncompiled.len()
         );
         built.checks.push(finding(Severity::Error, board::Kind::Library, &names, &[], story));
@@ -447,7 +447,7 @@ fn with_figures(library: &Library, mut plug: PartSpec) -> PartSpec {
 fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> Result<Vec<Program>> {
     let processors = &spec.processors;
     if processors.is_empty() {
-        let message = "no chip that runs a program was found that BoardSim has a CPU for; only the other parts are simulated";
+        let message = "no chip that runs a program was found that Mintsy has a CPU for; only the other parts are simulated";
         checks.push(finding(Severity::Warning, board::Kind::Program, &[], &[], message.to_owned()));
     }
     let mut programs: Vec<Program> = harness.programs.values().cloned().collect();
@@ -474,7 +474,7 @@ fn programs(harness: &Harness, spec: &BoardSpec, checks: &mut Vec<Finding>) -> R
         if !known {
             let name = &program.processor;
             let why = match spec.parts.iter().find(|part| part.reference == *name) {
-                Some(part) => format!("BoardSim cannot run programs on {name} ({})", part.value),
+                Some(part) => format!("Mintsy cannot run programs on {name} ({})", part.value),
                 None => format!("{name} is not on the board"),
             };
             let message = format!("{} does not run: {why}", program.file.display());

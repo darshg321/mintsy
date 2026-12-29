@@ -12,7 +12,7 @@ fn icey_powers_up_from_its_programming_port() {
     if !project.is_file() {
         return;
     }
-    let folder = std::env::temp_dir().join(format!("boardsim-icey-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-icey-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     let harness = format!(
         "[board]\nname = \"icey\"\nschematic = \"{}\"\n[plugs.PC1]\nmodel = \"UsbHost\"\n[plugs.PC1.wires]\nVBUS = \"VBUS\"\nDP = \"/PROG_D+\"\n\

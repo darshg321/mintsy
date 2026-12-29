@@ -2,7 +2,7 @@
 use crate::{Acts, Board};
 use std::path::PathBuf;
 
-const WHY: &str = "only the installed BoardSim on Linux can plug the USB devices of a board into the computer";
+const WHY: &str = "only the installed Mintsy on Linux can plug the USB devices of a board into the computer";
 
 /// There is none, so nobody ever gets one.
 pub struct Hub(());

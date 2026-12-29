@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// `$!` goes when the input ends, which is when this process ends in whatever way.
 const MONITOR: &str = "gdbus monitor --system --dest org.freedesktop.login1 --object-path /org/freedesktop/login1 & cat; kill $!";
-const LOCK: &str = "exec systemd-inhibit --what=sleep --mode=delay --who=boardsim --why='unplugs simulated boards' cat";
+const LOCK: &str = "exec systemd-inhibit --what=sleep --mode=delay --who=mintsy --why='unplugs simulated boards' cat";
 
 /// A program that runs until its input ends.
 struct Helper(Child);

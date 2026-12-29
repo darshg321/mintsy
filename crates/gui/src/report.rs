@@ -141,7 +141,7 @@ impl Report {
 
     /// The text, with everything until now.
     pub fn text(&self) -> String {
-        let mut out = String::from("boardsim-gui in a real window\n");
+        let mut out = String::from("mintsy-gui in a real window\n");
         let time =
             |time: Option<Duration>| time.map_or("never".to_owned(), |time| format!("{:.0} ms", time.as_secs_f64() * 1000.0));
         let _ = writeln!(out, "first picture after         {}", time(self.first));

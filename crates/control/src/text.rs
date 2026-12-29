@@ -80,7 +80,7 @@ fn array(list: &[Value], indent: usize, out: &mut String) {
     if maps.iter().all(|map| map.contains_key("severity") && map.contains_key("message")) {
         for map in maps {
             let severity = match map["severity"].as_str() {
-                // about boardsim, not about the board
+                // about Mintsy, not about the board
                 Some("info") if map.get("kind").is_some_and(|kind| kind == "library") => "limit",
                 Some("info") => "note",
                 Some(other) => other,

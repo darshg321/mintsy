@@ -361,7 +361,7 @@ mod tests {
         let review = call("review", json!({ "full": true, "maker": "pcbway" })).unwrap();
         assert!(review["remarks"].as_array().unwrap().len() > 5 && review["maker"] == "PCBWay", "{review:#}");
         assert_eq!(time(), before, "a paused board stays where it is");
-        let folder = std::env::temp_dir().join(format!("boardsim-review-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-review-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let report = |name: &str| call("review", json!({ "area": ["making"], "report": folder.join(name) }));
         let file = report("a.html").unwrap()["file"].as_str().unwrap().to_owned();

@@ -1,14 +1,14 @@
 #!/bin/bash
-# Are the USB devices of a simulated board real for this computer? Run it after the commands of `boardsim setup usb`.
+# Are the USB devices of a simulated board real for this computer? Run it after the commands of `mintsy setup usb`.
 #
 #   tools/check-usb.sh BOARD [BITSTREAM]
 #
-# BOARD is what `boardsim run` takes. With a BITSTREAM the FPGA programmers iceyprog.py and iceprog are tried as well.
+# BOARD is what `mintsy run` takes. With a BITSTREAM the FPGA programmers iceyprog.py and iceprog are tried as well.
 # Nothing here needs root. Only the devices of the board are used: a real one that is plugged in is left alone, and so is
 # another simulated one.
 board=$1 bitstream=$2
 [ -n "$board" ] || { sed -n '2,8s/^# \{0,1\}//p' "$0"; exit 2; }
-boardsim=${BOARDSIM:-boardsim}
+mintsy=${MINTSY:-mintsy}
 hub=/sys/devices/platform/vhci_hcd.0
 python=${PYTHON:-$HOME/.local/share/icey/venv/bin/python}
 [ -x "$python" ] || python=python3
@@ -28,15 +28,15 @@ for id in /sys/bus/usb/devices/*/idVendor; do
 done
 
 [ -w "$hub/attach" ]; result "the virtual USB port can be used" $?
-[ $failed = 0 ] || { "$boardsim" setup usb; exit 1; }
+[ $failed = 0 ] || { "$mintsy" setup usb; exit 1; }
 
-"$boardsim" run "$board" --temporary --name check-usb > "$log" 2>&1 &
+"$mintsy" run "$board" --temporary --name check-usb > "$log" 2>&1 &
 simulation=$!
-until "$boardsim" --on check-usb usb connect >> "$log" 2>&1; do kill -0 $simulation 2>/dev/null || break; sleep 0.5; done
+until "$mintsy" --on check-usb usb connect >> "$log" 2>&1; do kill -0 $simulation 2>/dev/null || break; sleep 0.5; done
 trap 'kill $simulation 2>/dev/null; wait $simulation 2>/dev/null; rm -f "$log"' EXIT
 
 # the files in /dev that lead to the board, as the simulation says
-files() { "$boardsim" --on check-usb usb --json 2>/dev/null | grep -o '"/dev/[^"]*"' | tr -d '"' | sort -u; }
+files() { "$mintsy" --on check-usb usb --json 2>/dev/null | grep -o '"/dev/[^"]*"' | tr -d '"' | sort -u; }
 # until the kernel has found what there is: nothing new for two seconds, thirty at most
 before='' quiet=0
 for _ in $(seq 60); do

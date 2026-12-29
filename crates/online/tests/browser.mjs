@@ -28,7 +28,7 @@ export async function serve(folder, asked = []) {
 export class Browser {
   static async start({ width = 1280, height = 800, profile } = {}) {
     const chrome = process.env.CHROME ?? new URL("../../../.tools/web/chrome-headless-shell-linux64/chrome-headless-shell", import.meta.url).pathname;
-    const own = profile ?? fs.mkdtempSync(path.join(os.tmpdir(), "boardsim-browser-"));
+    const own = profile ?? fs.mkdtempSync(path.join(os.tmpdir(), "mintsy-browser-"));
     const child = spawn(chrome, [
       "--remote-debugging-port=0", `--user-data-dir=${own}`, `--window-size=${width},${height}`, "--no-first-run", "--hide-scrollbars", "--mute-audio",
       "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist", "about:blank",

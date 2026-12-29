@@ -39,7 +39,7 @@ mod tests {
     use super::*;
 
     fn file(name: &str, bytes: &[u8]) -> std::path::PathBuf {
-        let path = std::env::temp_dir().join(format!("boardsim-image-{}-{name}", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-image-{}-{name}", std::process::id()));
         std::fs::write(&path, bytes).unwrap();
         path
     }

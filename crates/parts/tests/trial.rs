@@ -25,7 +25,7 @@ fn every_part_runs_on_a_bench_of_its_own() {
 /// that the package has, and the pins tell that there are two supplies.
 #[test]
 fn two_supplies_are_told_by_their_pins() {
-    let folder = std::env::temp_dir().join(format!("boardsim-two-supplies-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-two-supplies-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("shifter")).unwrap();
     let entry = r##"name = "XY4T245"
 description = "Two bits from one supply to another"

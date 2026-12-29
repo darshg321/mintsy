@@ -1,12 +1,19 @@
-boardsim (0.2.3) unstable; urgency=medium
+mintsy (0.3.0) unstable; urgency=medium
+
+  * The program has a name of its own: Mintsy. Until now it was called
+    boardsim. The commands are `mintsy` and `mintsy-gui`.
+
+ -- darshg321 <darshg321@users.noreply.github.com>  Wed, 30 Dec 2026 00:00:00 +0000
+
+mintsy (0.2.3) unstable; urgency=medium
 
   * The web page for a phone or another computer is gone. Nothing of the
-    program listens on the network any more. `boardsim run BOARD` runs a board
+    program listens on the network any more. `mintsy run BOARD` runs a board
     without a window, until Ctrl-C.
 
  -- darshg321 <darshg321@users.noreply.github.com>  Tue, 29 Dec 2026 23:30:00 +0000
 
-boardsim (0.2.2) unstable; urgency=medium
+mintsy (0.2.2) unstable; urgency=medium
 
   * A review of all of the code: what it found is repaired, what stood there
     twice stands there once. Boards are ready in about half the time, and most
@@ -21,7 +28,7 @@ boardsim (0.2.2) unstable; urgency=medium
 
  -- darshg321 <darshg321@users.noreply.github.com>  Tue, 29 Dec 2026 23:00:00 +0000
 
-boardsim (0.2.1) unstable; urgency=medium
+mintsy (0.2.1) unstable; urgency=medium
 
   * The library says which capacitors a chip needs; a missing one is found
     before the board is switched on, and the review does not praise the supply.
@@ -35,7 +42,7 @@ boardsim (0.2.1) unstable; urgency=medium
 
  -- darshg321 <darshg321@users.noreply.github.com>  Tue, 29 Dec 2026 18:00:00 +0000
 
-boardsim (0.2.0) unstable; urgency=medium
+mintsy (0.2.0) unstable; urgency=medium
 
   * ESP32-C3; stepper drivers, motors, heaters; capacitors on signals.
   * Supplies, displays and modules of the library at every connector.
@@ -45,7 +52,7 @@ boardsim (0.2.0) unstable; urgency=medium
 
  -- darshg321 <darshg321@users.noreply.github.com>  Mon, 28 Dec 2026 22:00:00 +0000
 
-boardsim (0.1.0) unstable; urgency=medium
+mintsy (0.1.0) unstable; urgency=medium
 
   * First version that can be installed.
 

@@ -1,5 +1,5 @@
 //! An ESP32-S3 as a USB device of its own (USB OTG with `TinyUSB`), running sketches built with Arduino's libraries. Skipped where
-//! the sketches have not been built. To build them, from the root of BoardSim, for `S` in `usb_serial` and `usb_keyboard`:
+//! the sketches have not been built. To build them, from the root of Mintsy, for `S` in `usb_serial` and `usb_keyboard`:
 //!
 //!     arduino-cli compile --fqbn esp32:esp32:esp32s3:USBMode=default --output-dir .tools/sketches/S crates/e2e/sketches/S
 //!

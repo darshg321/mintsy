@@ -1,4 +1,4 @@
-//! What `BoardSim` knows about parts.
+//! What `Mintsy` knows about parts.
 //!
 //! The top-level `library/` folder has a folder per part or family with a `part.toml`: how to recognise it, its pads, its
 //! datasheet and the figures taken from it, how far to trust it, and which model simulates it. Nothing of that is in the
@@ -78,8 +78,8 @@ impl Library {
     }
 
     fn open_from(own: Option<PathBuf>, more: &[Shelf]) -> Result<Self, String> {
-        let hint = "It is the folder `library` beside the program; BOARDSIM_HOME can name another folder that has it";
-        let own = own.ok_or_else(|| format!("the parts library of BoardSim is not there. {hint}"))?;
+        let hint = "It is the folder `library` beside the program; MINTSY_HOME can name another folder that has it";
+        let own = own.ok_or_else(|| format!("the parts library of Mintsy is not there. {hint}"))?;
         let mut all: BTreeMap<String, Head> = BTreeMap::new();
         for shelf in [Shelf { folder: own, user: false, index: true }].iter().chain(more) {
             let mut here: BTreeMap<String, Head> = BTreeMap::new();
@@ -101,7 +101,7 @@ impl Library {
         Ok(Self::new(all.into_values().collect()))
     }
 
-    /// Where a user's own entries are: `~/.config/boardsim/library`, then the folders in `$BOARDSIM_LIBRARY`, separated like
+    /// Where a user's own entries are: `~/.config/mintsy/library`, then the folders in `$MINTSY_LIBRARY`, separated like
     /// those in a PATH, then `library/` in the folder of a board.
     pub fn users(board: Option<&Path>) -> Vec<Shelf> {
         let shelf = |folder, index| Shelf { folder, user: true, index };

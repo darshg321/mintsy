@@ -1,7 +1,7 @@
 //! @MODEL@. Page and table numbers refer to its datasheet.
 //!
-//! Made by `boardsim parts new` as a small example that works: an ID register, and a temperature in two bytes. Put what the
-//! datasheet says in its place; `boardsim parts guide model` lists what else a chip can hear and do. Figures come from the entry,
+//! Made by `mintsy parts new` as a small example that works: an ID register, and a temperature in two bytes. Put what the
+//! datasheet says in its place; `mintsy parts guide model` lists what else a chip can hear and do. Figures come from the entry,
 //! never from here.
 use board::{Figures, Model, Part, PartSpec, Setting};
 use kit::bus::shell::{self, Device, Framing, Io, REGISTERS};

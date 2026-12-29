@@ -497,7 +497,7 @@ impl Page {
         if version > NEWEST {
             let by = root.text("generator_version").map_or(String::new(), |version| format!(" by KiCad {version}"));
             page.notes.push(format!(
-                "written{by} in a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
+                "written{by} in a newer format ({version}) than Mintsy knows ({NEWEST}); what is new in it is not seen"
             ));
         } else if version < OLDEST {
             page.notes.push(format!("written in the format {version}, from before KiCad 6; open and save it with a newer KiCad if something is missing"));

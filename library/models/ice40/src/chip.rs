@@ -49,7 +49,7 @@ impl Ice40 {
     pub fn new(board: &mut Box<Fabric>, part: PartId, spec: &PartSpec, inside: Option<Vec<u8>>) -> Result<Self, String> {
         let name = spec.reference.clone();
         let die = spec.param_str("die", "");
-        let device = chipdb::device(die).ok_or_else(|| format!("{name}: BoardSim knows no iCE40 with the die {die:?}"))?;
+        let device = chipdb::device(die).ok_or_else(|| format!("{name}: Mintsy knows no iCE40 with the die {die:?}"))?;
         let figures = Figures::of(spec);
         let pins = Pins::new(board, part, device, spec.param_str("package", ""), figures.survives)
             .map_err(|error| format!("{name}: {error}"))?;

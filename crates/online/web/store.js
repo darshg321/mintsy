@@ -14,7 +14,7 @@ const pieces_of = path => IDBKeyRange.bound([path, 0], [path, Infinity]);
 
 export class Store {
   /** Throws where the browser keeps nothing, as in some private windows. */
-  static async open(name = "boardsim") {
+  static async open(name = "mintsy") {
     const asked = indexedDB.open(name, 1);
     asked.onupgradeneeded = () => {
       asked.result.createObjectStore("files"); // by path

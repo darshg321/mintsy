@@ -94,7 +94,7 @@ impl Pcb {
         let version = reader.version;
         if version > NEWEST {
             let note = format!(
-                "the board file has a newer format ({version}) than BoardSim knows ({NEWEST}); what is new in it is not seen"
+                "the board file has a newer format ({version}) than Mintsy knows ({NEWEST}); what is new in it is not seen"
             );
             pcb.notes.push(note);
         } else if version < OLDEST {

@@ -164,7 +164,7 @@ fn mistakes_are_explained_with_file_line_and_field() {
 struct Folder(Shelf);
 impl Folder {
     fn new(name: &str) -> Self {
-        let folder = std::env::temp_dir().join(format!("boardsim-library-{name}-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-library-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         Self(Shelf { folder, user: true, index: true })
     }

@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 /// Names a folder of one's own for sessions, apart from all others on this computer.
-const SESSIONS: &str = "BOARDSIM_SESSIONS";
+const SESSIONS: &str = "MINTSY_SESSIONS";
 
 static APART: OnceLock<PathBuf> = OnceLock::new();
 
@@ -23,7 +23,7 @@ static APART: OnceLock<PathBuf> = OnceLock::new();
 /// that somebody uses on this computer must not make it fail, and it must not touch that board.
 pub fn keep_apart() {
     host::sweep_temp();
-    APART.get_or_init(|| host::temp_dir().join(format!("boardsim-apart-{}", host::process_id())));
+    APART.get_or_init(|| host::temp_dir().join(format!("mintsy-apart-{}", host::process_id())));
 }
 
 /// Only this user can enter it.
@@ -33,12 +33,11 @@ fn folder() -> Result<PathBuf, String> {
     let folder = if cfg!(test) {
         // tests must not depend on the boards that somebody runs on this computer, nor on each other
         host::sweep_temp();
-        host::temp_dir().join(format!("boardsim-test-{}-{:?}", host::process_id(), std::thread::current().id()))
+        host::temp_dir().join(format!("mintsy-test-{}-{:?}", host::process_id(), std::thread::current().id()))
     } else if let Some(own) = APART.get().cloned().or_else(|| folder(SESSIONS)) {
         own
     } else {
-        folder("XDG_RUNTIME_DIR")
-            .map_or_else(|| host::temp_dir().join(format!("boardsim-{me}")), |folder| folder.join("boardsim"))
+        folder("XDG_RUNTIME_DIR").map_or_else(|| host::temp_dir().join(format!("mintsy-{me}")), |folder| folder.join("mintsy"))
     };
     let failed = |error: std::io::Error| format!("{}: {error}", folder.display());
     std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&folder).map_err(failed)?;

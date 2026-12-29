@@ -200,7 +200,7 @@ mod tests {
     /// Another program has to understand it, and this one what that has packed.
     #[test]
     fn python_reads_and_writes_the_same() {
-        let folder = std::env::temp_dir().join(format!("boardsim-zip-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-zip-{}", std::process::id()));
         std::fs::create_dir_all(&folder).unwrap();
         let (ours, theirs) = (folder.join("ours.zip"), folder.join("theirs.zip"));
         std::fs::write(&ours, pack(&files(), NOW).unwrap()).unwrap();

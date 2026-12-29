@@ -1,5 +1,5 @@
 title: Download
-about: boardsim for Linux on x86-64: a package for Debian, Ubuntu and Pop!_OS, and an archive for every other distribution. No KiCad, no compiler and no account needed.
+about: Mintsy for Linux on x86-64: a package for Debian, Ubuntu and Pop!_OS, and an archive for every other distribution. No KiCad, no compiler and no account needed.
 ---
 <header class="top wide"><h1>Download</h1>
 <p class="lead">Version {{version}} for Linux on x86-64. It needs no KiCad, no compiler, no account, and no network once it is there.</p></header>
@@ -14,16 +14,16 @@ about: boardsim for Linux on x86-64: a package for Debian, Ubuntu and Pop!_OS, a
 </div></section>
 
 <section><h2>What it puts on your computer</h2><div>
-<p>The app, the command <code>boardsim</code>, the library with its models ready to run, two example boards, a menu entry, and the file type of its projects. Your boards get folders that you choose. Your settings are in <code>~/.config/boardsim</code>.</p>
-<p>With the <code>.deb</code>, whoever sits at the computer can plug a simulated board into it, so that flashing tools and serial terminals find it. The driver for that is part of Linux and is loaded when it is first used. For the archive, and over ssh, an administrator allows it once; <code>boardsim setup usb</code> prints the commands.</p>
+<p>The app, the command <code>mintsy</code>, the library with its models ready to run, two example boards, a menu entry, and the file type of its projects. Your boards get folders that you choose. Your settings are in <code>~/.config/mintsy</code>.</p>
+<p>With the <code>.deb</code>, whoever sits at the computer can plug a simulated board into it, so that flashing tools and serial terminals find it. The driver for that is part of Linux and is loaded when it is first used. For the archive, and over ssh, an administrator allows it once; <code>mintsy setup usb</code> prints the commands.</p>
 <p>It does not call home and does not look for updates.</p>
 </div></section>
 
 <section><h2>A newer version, or no more of it</h2><div>
 <p>Install a new version over the old one. Projects, settings and parts of your own stay.</p>
-<pre class="said" tabindex="0"><b>sudo apt remove boardsim</b>                         with the package
-<b>~/.local/lib/boardsim/install.sh --uninstall</b>      with the archive</pre>
-<p>What remains is yours: the projects where you put them, and your settings and parts in <code>~/.config/boardsim</code>. After the package, notes in <code>~/.local/state/boardsim</code> and <code>~/.cache/boardsim</code> stay as well and can be deleted.</p>
+<pre class="said" tabindex="0"><b>sudo apt remove mintsy</b>                         with the package
+<b>~/.local/lib/mintsy/install.sh --uninstall</b>      with the archive</pre>
+<p>What remains is yours: the projects where you put them, and your settings and parts in <code>~/.config/mintsy</code>. After the package, notes in <code>~/.local/state/mintsy</code> and <code>~/.cache/mintsy</code> stay as well and can be deleted.</p>
 </div></section>
 
 <section id="try"><h2>Without installing</h2><div>

@@ -763,7 +763,7 @@ mod tests {
 
     /// A part that somebody has described, with the names of its pins in the symbol.
     fn described(model: &str, pads: &str, pins: &[(&str, &str)]) -> Identified {
-        let folder = std::env::temp_dir().join(format!("boardsim-described-{}-{model}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-described-{}-{model}", std::process::id()));
         std::fs::create_dir_all(folder.join("xt99")).unwrap();
         std::fs::write(folder.join("xt99/part.toml"), ENTRY.replace("MODEL", model).replace("PADS", pads)).unwrap();
         let library = Library::open(&[library::Shelf { folder: folder.clone(), user: true, index: false }]).unwrap();

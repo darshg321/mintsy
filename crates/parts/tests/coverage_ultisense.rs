@@ -12,7 +12,7 @@ fn ultisense() -> Option<Fabric> {
     if !project.is_file() {
         return None;
     }
-    let folder = std::env::temp_dir().join(format!("boardsim-ultisense-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-ultisense-{}", std::process::id()));
     std::fs::create_dir_all(&folder).expect("folder");
     let harness = format!(
         "[board]\nname = \"ultisense\"\nschematic = \"{}\"\n[plugs.PC1]\nmodel = \"UsbHost\"\n[plugs.PC1.wires]\nVBUS = \"VBUS\"\n\

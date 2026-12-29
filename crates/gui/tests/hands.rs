@@ -304,7 +304,7 @@ fn settings_act_at_once_and_are_kept() {
     let file = kept.join("settings.toml");
     assert!(std::fs::read_to_string(&file).unwrap().contains("theme = "));
 
-    // `boardsim config` or an editor changes the file: the window follows, and so does a theme of one's own
+    // `mintsy config` or an editor changes the file: the window follows, and so does a theme of one's own
     std::fs::create_dir_all(kept.join("themes")).unwrap();
     std::fs::write(kept.join("themes/mine.toml"), "name = \"Mine\"\ndark = true\n[colours]\npanel = \"#102030\"\n").unwrap();
     std::fs::write(&file, "[appearance]\ntheme = \"dark\"\ndark = \"Mine\"\nsize = 1.25\n").unwrap();
@@ -372,7 +372,7 @@ fn the_menu_has_everything_in_its_place() {
         ("View", "Turn the board over"),
         ("Board", "Take all power away and back"),
         ("Tools", "Record"),
-        ("Help", "About boardsim"),
+        ("Help", "About Mintsy"),
     ] {
         // the bar at the bottom has a button for the tools as well
         let mut entries = bench.harness.get_all_by_label(group).map(|node| node.rect().center());

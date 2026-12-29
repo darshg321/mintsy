@@ -1,5 +1,5 @@
 #!/bin/sh
-# Packs BoardSim, moves the package to another place, makes it read-only, takes the sources and the compiler out of sight, and
+# Packs Mintsy, moves the package to another place, makes it read-only, takes the sources and the compiler out of sight, and
 # runs boards there. Needs bwrap.
 # usage: tools/test-package.sh [PROFILE]
 set -eu
@@ -19,8 +19,8 @@ cp crates/app/tests/demo/demo.net "$work/person/board/"
 # the system read-only, the package at another path and read-only too, nothing of this computer's /home, no network
 there() {
     bwrap --ro-bind /usr /usr --ro-bind /etc /etc --symlink usr/bin /bin --symlink usr/lib /lib --symlink usr/lib64 /lib64 --proc /proc \
-        --dev /dev --tmpfs /tmp --ro-bind "$work/elsewhere" /opt/boardsim --bind "$work/person" /home/person --unshare-net \
-        --clearenv --setenv HOME /home/person --setenv PATH /usr/bin --chdir /home/person /opt/boardsim/boardsim "$@"
+        --dev /dev --tmpfs /tmp --ro-bind "$work/elsewhere" /opt/mintsy --bind "$work/person" /home/person --unshare-net \
+        --clearenv --setenv HOME /home/person --setenv PATH /usr/bin --chdir /home/person /opt/mintsy/mintsy "$@"
 }
 echo "--- a board"
 there --json parts missing board/demo.net > "$work/missing" || fail "the board does not load"
@@ -35,11 +35,11 @@ echo "--- an index that does not fit is written into the cache of the person"
 chmod u+w "$work/elsewhere/library" "$work/elsewhere/library/.index.json"
 echo "{" > "$work/elsewhere/library/.index.json"
 there parts missing board/demo.net > /dev/null
-ls "$work"/person/.cache/boardsim/library-*.json > /dev/null || fail "there is no index in the cache"
+ls "$work"/person/.cache/mintsy/library-*.json > /dev/null || fail "there is no index in the cache"
 
 echo "--- parts of a person"
 there --json parts new U3 board/demo.net --model Resistor > "$work/new" || fail "parts new: $(cat "$work/new")"
-[ -f "$work/person/.config/boardsim/library/xy1234/part.toml" ] || fail "no entry was made: $(cat "$work/new")"
+[ -f "$work/person/.config/mintsy/library/xy1234/part.toml" ] || fail "no entry was made: $(cat "$work/new")"
 there parts build bmp280 | grep -q bmp280 || fail "bmp280 is not ready built"
 rm -r "${work:?}"
 echo "the package works anywhere"

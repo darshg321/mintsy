@@ -200,7 +200,7 @@ fn rules_of_a_project() {
 
 #[test]
 fn rules_of_its_own() {
-    let folder = std::env::temp_dir().join(format!("boardsim-dru-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-dru-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let project = folder.join("a.kicad_pro");
     std::fs::write(&project, "{}").unwrap();

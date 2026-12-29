@@ -376,7 +376,7 @@ impl Fat32 {
 
 #[test]
 fn a_folder_becomes_a_card() {
-    let folder = std::env::temp_dir().join(format!("boardsim-card-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-card-{}", std::process::id()));
     std::fs::create_dir_all(folder.join("patterns")).expect("folder");
     std::fs::write(folder.join("HELLO.TXT"), "Hello from the card").expect("file");
     let long: Vec<u8> = (0..70_000u32).map(|n| (n.wrapping_mul(n) >> 3) as u8).collect();

@@ -1,21 +1,21 @@
 title: MCP
-about: Connecting AI agents to boardsim over the Model Context Protocol, how to begin, and all tools with their arguments.
+about: Connecting AI agents to Mintsy over the Model Context Protocol, how to begin, and all tools with their arguments.
 ---
-`boardsim mcp` is an MCP server on standard input and output.
+`mintsy mcp` is an MCP server on standard input and output.
 
 ```
-claude mcp add boardsim -- boardsim mcp
+claude mcp add mintsy -- mintsy mcp
 ```
 
 or in the configuration of any other client:
 
 ```
-{ "mcpServers": { "boardsim": { "command": "boardsim", "args": ["mcp"] } } }
+{ "mcpServers": { "mintsy": { "command": "mintsy", "args": ["mcp"] } } }
 ```
 
 ## How to begin
 
-`load` is the first call. Its answer says what is simulated, what the library lacks, what is wrong, and under `next` what the board still needs. A KiCad project that has no boardsim project yet needs a folder: the agent asks its user, or passes `temporary`.
+`load` is the first call. Its answer says what is simulated, what the library lacks, what is wrong, and under `next` what the board still needs. A KiCad project that has no mintsy project yet needs a folder: the agent asks its user, or passes `temporary`.
 
 Then `program`, `run`, `findings`, `measure`, `serial_read`, `press`.
 

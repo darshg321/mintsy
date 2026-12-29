@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// Boards that somebody runs on this computer are none of our business.
 fn sessions() -> PathBuf {
-    let sessions = std::env::temp_dir().join(format!("boardsim-background-{}", std::process::id()));
+    let sessions = std::env::temp_dir().join(format!("mintsy-background-{}", std::process::id()));
     let _ = std::fs::DirBuilder::new().mode(0o700).create(&sessions);
     sessions
 }
@@ -17,21 +17,21 @@ fn program(words: &[&str]) -> Command {
     // the processor of the demo board, before anybody measures time: it takes up to a minute when it has changed
     static COMPILED: std::sync::Once = std::sync::Once::new();
     COMPILED.call_once(|| {
-        let output = common::boardsim(&sessions(), &["parts", "build", "stm32"]).output().unwrap();
+        let output = common::mintsy(&sessions(), &["parts", "build", "stm32"]).output().unwrap();
         assert!(output.status.success(), "{}", text(&output));
     });
-    let mut command = common::boardsim(&sessions(), words);
-    command.env("BOARDSIM_SESSIONS", sessions());
+    let mut command = common::mintsy(&sessions(), words);
+    command.env("MINTSY_SESSIONS", sessions());
     command
 }
-fn boardsim(words: &[&str]) -> Output {
+fn mintsy(words: &[&str]) -> Output {
     program(words).output().unwrap()
 }
 fn text(output: &Output) -> String {
     [String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr)].concat()
 }
 fn json(words: &[&str]) -> Value {
-    let output = boardsim(words);
+    let output = mintsy(words);
     assert!(output.status.success(), "{words:?}: {}", text(&output));
     serde_json::from_slice(&output.stdout).unwrap()
 }
@@ -98,14 +98,14 @@ fn a_board_in_the_background() {
     let other = second["name"].as_str().unwrap().to_owned();
     assert_eq!(other, format!("{name}-2"));
     for board in [&name, &other] {
-        assert!(boardsim(&["stop", board]).status.success());
+        assert!(mintsy(&["stop", board]).status.success());
         assert_eq!(alive(board), 0, "`stop` comes back when the program is gone");
     }
-    let after = boardsim(&["measure", "GND", "--on", &name]);
+    let after = mintsy(&["measure", "GND", "--on", &name]);
     assert!(after.status.code() == Some(2) && text(&after).contains(&format!("no board called {name}")), "{}", text(&after));
 
     // a board that cannot be loaded leaves nothing behind and says why
-    let bad = boardsim(&["load", "/nowhere/x.kicad_sch", "--name", &name]);
+    let bad = mintsy(&["load", "/nowhere/x.kicad_sch", "--name", &name]);
     assert!(bad.status.code() == Some(2) && text(&bad).contains("/nowhere/x.kicad_sch"), "{}", text(&bad));
     assert_eq!(alive(&name), 0);
 }
@@ -113,11 +113,11 @@ fn a_board_in_the_background() {
 #[test]
 fn check_judges_with_its_exit_code() {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
-    let output = boardsim(&["check", demo.to_str().unwrap(), "--faults", "short +3V3 GND", "--json"]);
+    let output = mintsy(&["check", demo.to_str().unwrap(), "--faults", "short +3V3 GND", "--json"]);
     let result: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(output.status.code(), Some(i32::from(result["good"] == false)));
-    assert!(text(&boardsim(&["help", "measure"])).contains("boardsim measure AT [--against AGAINST]"));
-    assert!(text(&boardsim(&["mesure"])).contains("did you mean measure"));
+    assert!(text(&mintsy(&["help", "measure"])).contains("mintsy measure AT [--against AGAINST]"));
+    assert!(text(&mintsy(&["mesure"])).contains("did you mean measure"));
 }
 
 #[test]
@@ -131,7 +131,7 @@ fn ctrl_c_ends_a_board_in_order() {
             assert!(start.elapsed() < Duration::from_secs(60), "{signal}");
             std::thread::sleep(Duration::from_millis(10));
         };
-        while !socket.exists() || !text(&boardsim(&["state", "--on", name])).contains("time") {
+        while !socket.exists() || !text(&mintsy(&["state", "--on", name])).contains("time") {
             wait();
         }
         assert!(Command::new("kill").args(["-s", signal, &board.id().to_string()]).status().unwrap().success());
@@ -148,13 +148,13 @@ fn ctrl_c_ends_a_board_in_order() {
 /// A board file whose program somebody has yet to build is worth a look all the same.
 #[test]
 fn a_board_runs_without_a_program_that_is_missing() {
-    let folder = std::env::temp_dir().join(format!("boardsim-no-program-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-no-program-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
     let file = "file = \"build/blink.bin\"\nbuild = \"make blink\"";
     let board = format!("[board]\nschematic = \"{}\"\n[program.U1]\n{file}\n", demo.display());
     std::fs::write(folder.join("board.toml"), board).unwrap();
-    let result = boardsim(&["test", folder.to_str().unwrap(), "--seconds", "0.01", "--json"]);
+    let result = mintsy(&["test", folder.to_str().unwrap(), "--seconds", "0.01", "--json"]);
     std::fs::remove_dir_all(&folder).unwrap();
     let result: Value = serde_json::from_slice(&result.stdout).unwrap_or_else(|_| panic!("{}", text(&result)));
     let says = |finding: &Value| {
@@ -168,7 +168,7 @@ fn a_board_runs_without_a_program_that_is_missing() {
 struct Clean(String, PathBuf);
 impl Drop for Clean {
     fn drop(&mut self) {
-        boardsim(&["stop", &self.0]);
+        mintsy(&["stop", &self.0]);
         let _ = std::fs::remove_dir_all(&self.1);
     }
 }
@@ -178,13 +178,13 @@ impl Drop for Clean {
 #[test]
 fn one_project_one_session() {
     let demo = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/demo/demo.net");
-    let folder = std::env::temp_dir().join(format!("boardsim-one-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-one-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&folder);
     let name = format!("solo-{}", std::process::id());
     let _clean = Clean(name.clone(), folder.clone());
     let (demo, place, solo) = (demo.to_str().unwrap(), folder.join(&name), name.as_str());
     let place = place.to_str().unwrap();
-    let refused = boardsim(&["load", demo]);
+    let refused = mintsy(&["load", demo]);
     assert!(
         refused.status.code() == Some(2) && text(&refused).contains("no project yet") && !folder.exists(),
         "{}",
@@ -205,7 +205,7 @@ fn one_project_one_session() {
     assert_eq!((&answers[0]["name"], &answers[1]["name"]), (&solo.into(), &solo.into()));
     assert_eq!(answers.iter().filter(|answer| answer["attached"] == true).count(), 1, "{answers:?}");
     assert_eq!(json(&["load", solo, "--json"])["attached"], true, "by its name as well");
-    assert!(text(&boardsim(&["project", "delete", solo])).contains("`stop` it first"));
+    assert!(text(&mintsy(&["project", "delete", solo])).contains("`stop` it first"));
 
     json(&["fault", "value R2 100", "--on", solo, "--json"]);
     json(&["plug", "PC1", "--model", "UsbHost", "--wires", "VBUS=J1.A4", "--wires", "GND=J1.A1", "--on", solo, "--json"]);

@@ -237,7 +237,7 @@ fn what_a_text_says_and_where_it_is() {
 
 #[test]
 fn damaged_files_are_explained() {
-    let folder = std::env::temp_dir().join(format!("boardsim-sheets-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-sheets-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let path = folder.join("odd.kicad_sch");
     let of = |content: &str| {

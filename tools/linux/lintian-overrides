@@ -1,8 +1,8 @@
 # notes that belong to the parts beside them, also in the archive for other distributions
-boardsim: package-contains-documentation-outside-usr-share-doc
+mintsy: package-contains-documentation-outside-usr-share-doc
 # the rule is about a virtual port that every computer has, not about a device that a software centre could offer this for
-boardsim: appstream-metadata-missing-modalias-provide
+mintsy: appstream-metadata-missing-modalias-provide
 # the program of the example board, for the processor on that board
-boardsim: binary-from-other-architecture [usr/lib/boardsim/examples/*]
-boardsim: statically-linked-binary [usr/lib/boardsim/examples/*]
-boardsim: unstripped-binary-or-object [usr/lib/boardsim/examples/*]
+mintsy: binary-from-other-architecture [usr/lib/mintsy/examples/*]
+mintsy: statically-linked-binary [usr/lib/mintsy/examples/*]
+mintsy: unstripped-binary-or-object [usr/lib/mintsy/examples/*]

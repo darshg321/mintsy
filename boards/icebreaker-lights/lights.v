@@ -1,4 +1,4 @@
-// Lights for the iCEBreaker: a design of boardsim for its online example.
+// Lights for the iCEBreaker: a design of Mintsy for its online example.
 // Five LEDs on the detachable part: a light that runs to and fro. BTN1 makes it faster, BTN2 slower, BTN3 throws a die. The green LED breathes, the
 // red one is on while the button beside the USB socket is down. The serial line tells it all at 115200 baud and answers to 1, 2 and 3.
 `default_nettype none

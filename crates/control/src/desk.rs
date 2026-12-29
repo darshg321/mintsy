@@ -432,7 +432,7 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
     given.insert("board".into(), json!(board));
     given.insert("name".into(), json!(name));
     given.remove("project"); // it is made
-    let said = host::temp_dir().join(format!("boardsim-{}-{name}.txt", host::process_id()));
+    let said = host::temp_dir().join(format!("mintsy-{}-{name}.txt", host::process_id()));
     let failed = |error: std::io::Error| format!("cannot start {}: {error}", program.display());
     let log = std::fs::OpenOptions::new().write(true).create(true).truncate(true).open(&said).map_err(failed)?;
     let mut process = Process::new(program);
@@ -449,7 +449,7 @@ fn load_apart(program: &PathBuf, mut given: Map<String, Value>, target: &Target)
         }
         if child.try_wait().map_err(failed)?.is_some() {
             let said = host::fs::read_to_string(&said).unwrap_or_default();
-            break Err(said.trim().trim_start_matches("boardsim: ").to_owned());
+            break Err(said.trim().trim_start_matches("mintsy: ").to_owned());
         }
         if started.elapsed() > START_LIMIT {
             let _ = child.kill();
@@ -508,7 +508,7 @@ mod tests {
     /// Two projects of the same name at once: each is found again under the name that its session really has.
     #[test]
     fn a_project_knows_its_session() {
-        let folder = std::env::temp_dir().join(format!("boardsim-desk-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-desk-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&folder);
         let part = "(comp (ref \"R1\") (value \"1k\") (footprint \"Resistor_SMD:R_0402_1005Metric\") (libsource (lib \"Device\") (part \"R\") \
                     (description \"\")))";

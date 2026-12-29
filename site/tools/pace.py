@@ -39,30 +39,30 @@ CASES = {
 def main():
     file = HERE / "data/pace.json"
     paces = json.loads(file.read_text()) if file.exists() else {}
-    with tempfile.TemporaryDirectory(prefix="boardsim-pace-") as place:
+    with tempfile.TemporaryDirectory(prefix="mintsy-pace-") as place:
         for name in ("config", "run", "cache", "state"):
             (Path(place) / name).mkdir(mode=0o700)
         environment = os.environ | {"XDG_CONFIG_HOME": f"{place}/config", "XDG_RUNTIME_DIR": f"{place}/run",
                                     "XDG_CACHE_HOME": f"{place}/cache", "XDG_STATE_HOME": f"{place}/state"}
 
-        def boardsim(*words):
+        def mintsy(*words):
             done = subprocess.run([PROGRAM, *map(str, words)], cwd=ROOT, env=environment, capture_output=True, text=True, timeout=1200)
             if done.returncode:
                 raise SystemExit(f"{words}: {done.stderr or done.stdout}")
 
-        boardsim("config", "simulation.usb", "false")
+        mintsy("config", "simulation.usb", "false")
         for name in sys.argv[2:] or CASES:
             board, seconds, before = CASES[name]
-            boardsim("load", f"boards/{board}", "--name", "pace", "--temporary", "--no_usb", "--paused")
-            boardsim("speed", "max")
+            mintsy("load", f"boards/{board}", "--name", "pace", "--temporary", "--no_usb", "--paused")
+            mintsy("speed", "max")
             for words in before:
-                boardsim(*words)
+                mintsy(*words)
             took = []
             for _ in range(3):
                 begin = time.monotonic()
-                boardsim("run", seconds)
+                mintsy("run", seconds)
                 took.append(time.monotonic() - begin)
-            boardsim("stop", "pace")
+            mintsy("stop", "pace")
             paces[name] = float(f"{seconds / sorted(took)[1]:.2g}")
             print(f"{name}: {paces[name]}, in {', '.join(f'{one:.2f}' for one in took)} s, load {os.getloadavg()[0]:.1f}", flush=True)
             file.write_text(json.dumps(dict(sorted(paces.items())), indent=1) + "\n")

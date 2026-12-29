@@ -28,7 +28,7 @@ cp crates/gui/fonts/LICENSE.txt $out/fonts-license.txt
 [ -f boards/pico/build/micropython.uf2 ] || boards/pico/get-micropython.sh || echo "without MicroPython there is one example less"
 [ -f boards/icebreaker-lights/build/lights.bin ] || boards/icebreaker-lights/build.sh || echo "without yosys and nextpnr there is one example less"
 # in a folder of its own it keeps what it works out about the copper, which goes along with the examples
-BOARDSIM_APART="$PWD/target/online-cache" cargo run -q -p online --example pack -- $out/examples
+MINTSY_APART="$PWD/target/online-cache" cargo run -q -p online --example pack -- $out/examples
 for file in $(cd $out && find . -type f | sort); do
   printf '%8d kB %8d kB gzip  %s\n' $(($(wc -c < $out/$file) / 1024)) $(($(gzip -9c $out/$file | wc -c) / 1024)) "$file"
 done

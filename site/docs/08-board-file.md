@@ -1,7 +1,7 @@
 title: The board file
 about: The file board.toml says which KiCad project a board comes from, which programs run on it, what is plugged in and what is different from the drawing.
 ---
-A bare KiCad project is enough to switch a board on. `board.toml` says the rest: programs, plugs, and what differs from the drawing. boardsim writes it into the project; you may edit it.
+A bare KiCad project is enough to switch a board on. `board.toml` says the rest: programs, plugs, and what differs from the drawing. Mintsy writes it into the project; you may edit it.
 
 ```
 [board]

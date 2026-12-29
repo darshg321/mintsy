@@ -24,7 +24,7 @@ for part in jammy jammy-updates jammy-security; do
     echo "deb [check-valid-until=no] https://snapshot.ubuntu.com/ubuntu/$moment $part main universe"
 done > "$making/etc/apt/sources.list"
 # there is one user in there, who looks like root: nothing can belong to anybody else
-echo 'APT::Sandbox::User "root"; APT::Install-Recommends "false"; Acquire::Retries "5"; Acquire::https::CaInfo "/root/certificates";' > "$making/etc/apt/apt.conf.d/99boardsim"
+echo 'APT::Sandbox::User "root"; APT::Install-Recommends "false"; Acquire::Retries "5"; Acquire::https::CaInfo "/root/certificates";' > "$making/etc/apt/apt.conf.d/99mintsy"
 cat /etc/resolv.conf > "$making/etc/resolv.conf"
 # the archive is signed; the certificates of this computer are only for the way there
 cp /etc/ssl/certs/ca-certificates.crt "$making/root/certificates"

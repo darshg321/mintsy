@@ -1,23 +1,23 @@
 title: How it works
-about: How boardsim gets from a KiCad project and a firmware file to a board that runs: nets, processors, chips from their datasheets, simulated time and findings.
+about: How Mintsy gets from a KiCad project and a firmware file to a board that runs: nets, processors, chips from their datasheets, simulated time and findings.
 ---
 <header class="top wide"><h1>How it works</h1>
-<p class="lead">A board is its wiring. boardsim reads the wiring, puts a model on every footprint, gives the processors your firmware, and lets time pass.</p></header>
+<p class="lead">A board is its wiring. Mintsy reads the wiring, puts a model on every footprint, gives the processors your firmware, and lets time pass.</p></header>
 
 <article class="tell wide">
 <section><h2>The wiring comes from the drawing</h2><div>
-<p>boardsim reads the files of KiCad 7 and later by itself and builds the nets as KiCad does. We compared 914 schematics from KiCad's own demos and tests with the netlist of its command line: 871 are equal, 39 differ only in names of parts that have no number yet, and 4 belong to a test file for SPICE.</p>
+<p>Mintsy reads the files of KiCad 7 and later by itself and builds the nets as KiCad does. We compared 914 schematics from KiCad's own demos and tests with the netlist of its command line: 871 are equal, 39 differ only in names of parts that have no number yet, and 4 belong to a test file for SPICE.</p>
 <p>From the board file come the pictures, the copper for the <a href="@/physics.html">physics</a>, and one more check: whether the copper really joins what the schematic says it should.</p>
 <p>The project is only read. What the simulation needs to remember goes into a folder that you choose.</p>
 </div></section>
 
 <section><h2>The firmware is yours, unchanged</h2><div>
-<p>You give boardsim the file that you would flash. Processors run it instruction by instruction, with their timers, DMA channels, interrupts and pins. FPGAs run the bitstream: the lookup tables and flip-flops that it sets are the ones that count.</p>
+<p>You give Mintsy the file that you would flash. Processors run it instruction by instruction, with their timers, DMA channels, interrupts and pins. FPGAs run the bitstream: the lookup tables and flip-flops that it sets are the ones that count.</p>
 <p>Nothing is replaced on the way: no stubs, no special build, no layer that catches calls to a driver. A mistake in the clock setup gives the wrong baud rate here as well.</p>
 </div></section>
 
 <section><h2>Chips only hear what reaches them</h2><div>
-<p>No line of boardsim says that the gyroscope is on SPI 1. The firmware chooses its pins, the netlist decides what those pins touch, and a chip answers if a signal it understands arrives at its own pins while its own supply is good.</p>
+<p>No line of Mintsy says that the gyroscope is on SPI 1. The firmware chooses its pins, the netlist decides what those pins touch, and a chip answers if a signal it understands arrives at its own pins while its own supply is good.</p>
 <x-part name="follow"/>
 <p>So you can break things and see what a real board would do. Here the two data lines between the FPGA and its flash memory are swapped, which is easily drawn and hard to see:</p>
 <x-part name="swapped"/>

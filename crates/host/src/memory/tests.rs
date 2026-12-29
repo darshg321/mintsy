@@ -120,7 +120,7 @@ macro_rules! orders {
 
 #[test]
 fn it_behaves_like_the_file_system_of_a_computer() {
-    let real = std::env::temp_dir().join(format!("boardsim-host-{}", std::process::id()));
+    let real = std::env::temp_dir().join(format!("mintsy-host-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&real);
     std::fs::create_dir_all(&real).unwrap();
     let (mut computer, mut memory): (Vec<String>, Vec<String>) = (Vec::new(), Vec::new());

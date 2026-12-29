@@ -267,7 +267,7 @@ static void game_play(void) {
 }
 
 static void about(void) {
-  text(0, 0, "boardsim demo", 1);
+  text(0, 0, "Mintsy demo", 1);
   text(0, 14, "Real firmware on a", 1), text(0, 23, "simulated board.", 1);
   int x = text(0, 40, "Up for ", 1);
   text(text(x, 40, number(now / 100, 1), 1), 40, " s", 1);
@@ -320,7 +320,7 @@ int main(void) {
   unsigned screen = 0, frames = 0;
   uint32_t due = 0;
   setup();
-  say("\nboardsim demo is ready, `help` lists what it understands\n> ");
+  say("\nMintsy demo is ready, `help` lists what it understands\n> ");
   sensor_start(), display_start();
   game_new();
   for (;;) {

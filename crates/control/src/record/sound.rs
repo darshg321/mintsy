@@ -73,7 +73,7 @@ mod tests {
     #[test]
     fn a_tone_is_measured_and_written() {
         let samples = (0..8000).map(|n| 1.5 + 0.2 * (std::f32::consts::TAU * 440.0 * n as f32 / 8000.0).sin()).collect();
-        let path = std::env::temp_dir().join(format!("boardsim-tone-{}.wav", std::process::id()));
+        let path = std::env::temp_dir().join(format!("mintsy-tone-{}.wav", std::process::id()));
         let (result, recording) = Microphone { part: "LS1".into(), rate: 8000, samples }.finish(Some(&path)).unwrap();
         let file = std::fs::read(&path).unwrap();
         std::fs::remove_file(path).unwrap();

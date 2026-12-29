@@ -1,4 +1,4 @@
-//! Tests, and programs that they start, keep what they need in folders "boardsim-KIND-PID.." for temporary files. A test program ends without
+//! Tests, and programs that they start, keep what they need in folders "mintsy-KIND-PID.." for temporary files. A test program ends without
 //! tidying up behind its statics, and one that was stopped does not tidy up at all. So the next one does it.
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
@@ -28,9 +28,9 @@ fn sweep(folder: &Path, rest: Duration) {
     }
 }
 
-/// "boardsim-gui-4711-2" -> "4711". The sessions of a user are in "boardsim-1000", which is no folder of a process.
+/// "mintsy-gui-4711-2" -> "4711". The sessions of a user are in "mintsy-1000", which is no folder of a process.
 fn process_of(name: &str) -> Option<&str> {
-    let mut words = name.strip_prefix("boardsim-")?.split('-');
+    let mut words = name.strip_prefix("mintsy-")?.split('-');
     words.next().filter(|kind| kind.starts_with(|c: char| c.is_ascii_lowercase()))?;
     words.find(|word| !word.is_empty() && word.bytes().all(|byte| byte.is_ascii_digit()))
 }
@@ -48,22 +48,21 @@ mod tests {
             child.id()
         };
         let own = std::process::id();
-        let folder = crate::temp_dir().join(format!("boardsim-sweep-{own}"));
+        let folder = crate::temp_dir().join(format!("mintsy-sweep-{own}"));
         let name = |text: &str| text.replace("GONE", &gone.to_string()).replace("OWN", &own.to_string());
-        let kept = ["boardsim-apart-OWN", "boardsim-GONE", "boardsim-GONE-demo", "other-apart-GONE", "boardsim-online-demo"];
-        let removed =
-            ["boardsim-apart-GONE", "boardsim-gui-GONE-2", "boardsim-far-library-GONE", "boardsim-test-GONE-ThreadId(12)"];
+        let kept = ["mintsy-apart-OWN", "mintsy-GONE", "mintsy-GONE-demo", "other-apart-GONE", "mintsy-online-demo"];
+        let removed = ["mintsy-apart-GONE", "mintsy-gui-GONE-2", "mintsy-far-library-GONE", "mintsy-test-GONE-ThreadId(12)"];
         for text in kept.iter().chain(&removed) {
             std::fs::create_dir_all(folder.join(name(text)).join("projects")).unwrap();
         }
-        std::fs::write(folder.join(name("boardsim-usual-GONE")), "a file").unwrap();
+        std::fs::write(folder.join(name("mintsy-usual-GONE")), "a file").unwrap();
         sweep(&folder, REST);
         assert!(removed.iter().all(|text| folder.join(name(text)).exists()), "they are new");
         sweep(&folder, Duration::ZERO);
         for text in kept {
             assert!(folder.join(name(text)).exists(), "{text}");
         }
-        assert!(folder.join(name("boardsim-usual-GONE")).exists());
+        assert!(folder.join(name("mintsy-usual-GONE")).exists());
         for text in removed {
             assert!(!folder.join(name(text)).exists(), "{text}");
         }

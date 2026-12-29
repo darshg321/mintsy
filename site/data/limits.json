@@ -108,7 +108,7 @@
   ],
   [
    "Parts that are only roughly known",
-   "are marked. boardsim names them each time it loads a board that has them."
+   "are marked. Mintsy names them each time it loads a board that has them."
   ]
  ]
 }

@@ -1,5 +1,5 @@
 //! Everything on Ultisense that its own firmware does not use, with small sketches and the libraries people use for these parts.
-//! To build them, from the root of BoardSim, for each `S` of `ultisense_i2c`, `ultisense_card` and `ultisense_sound`:
+//! To build them, from the root of Mintsy, for each `S` of `ultisense_i2c`, `ultisense_card` and `ultisense_sound`:
 //!
 //!     arduino-cli lib install "Adafruit SSD1306" "Adafruit MCP23017 Arduino Library" ICM45605
 //!     arduino-cli compile --fqbn esp32:esp32:esp32s3:CDCOnBoot=cdc,USBMode=hwcdc --output-dir .tools/sketches/S crates/e2e/sketches/S

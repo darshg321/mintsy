@@ -155,7 +155,7 @@ fn places(root: &Path) -> Vec<PathBuf> {
     std::iter::once(root.join(INDEX)).chain(own).collect()
 }
 
-/// In one step, because another `BoardSim` may be reading it. False where nothing can be written.
+/// In one step, because another `Mintsy` may be reading it. False where nothing can be written.
 fn write(place: &Path, index: &Index) -> bool {
     let Ok(text) = serde_json::to_vec(index) else { return false };
     let draft = place.with_extension(format!("{}.new", host::process_id()));

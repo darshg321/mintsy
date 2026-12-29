@@ -135,7 +135,7 @@ const CALLED: Arg = may("name", Kind::Text, "what a new folder is called; after 
 const NEW_PLACE: Arg = need("folder", Kind::File, "where to: a new folder, or one that it goes into");
 const OF: Arg = may("board", Kind::Text, "a project by its name; the running board otherwise");
 const KEEP: Arg = on("keep", "with false it is not kept in the project");
-const INTO: Arg = may("into", Kind::File, "the library folder that is meant; ~/.config/boardsim/library otherwise");
+const INTO: Arg = may("into", Kind::File, "the library folder that is meant; ~/.config/mintsy/library otherwise");
 const PART: Arg = need("part", Kind::Text, "reference of a part or plug, like U1");
 const REACT: Arg =
     may("react", Kind::Number, "milliseconds the board gets to react before the answer, 200 otherwise; with 0 no time passes");

@@ -1,7 +1,7 @@
 //! Models with code of their own live in `library/models/<name>/`, each a crate that is compiled to a file and loaded when a
 //! board needs it. This crate knows where they are, which file belongs to which sources, and loads each at most once.
 //!
-//! The only place in `BoardSim` besides the interface to the kernel where `unsafe` is allowed.
+//! The only place in `Mintsy` besides the interface to the kernel where `unsafe` is allowed.
 #![allow(unsafe_code)]
 mod build;
 mod sources;
@@ -182,10 +182,10 @@ fn load(file: &Path, source: &Source) -> Result<&'static Module, String> {
     // SAFETY: opening runs the initialisers of the file. A Rust `cdylib` has none beyond those of std, and the file lies in
     // the library folder of the program or of the user, who trusts it like the program itself.
     let library = unsafe { Library::new(file) }.map_err(|error| format!("the model {name} cannot be loaded: {error}"))?;
-    let symbol = format!("boardsim_module_{name}\0");
+    let symbol = format!("mintsy_module_{name}\0");
     // SAFETY: the symbol is a static made by `board::module!`. `is_ours` reads only its head, which never changes.
     let module: Symbol<*const Module> = unsafe { library.get(symbol.as_bytes()) }
-        .map_err(|_| format!("{} is no model of BoardSim: it does not contain {name}", file.display()))?;
+        .map_err(|_| format!("{} is no model of Mintsy: it does not contain {name}", file.display()))?;
     // SAFETY: a static in a file that is never closed again lives until the program ends.
     let module: &'static Module = unsafe { &**module };
     std::mem::forget(library);

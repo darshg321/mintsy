@@ -1,6 +1,6 @@
 [package]
 name = "online"
-description = "BoardSim in a browser: the library and all models in one program, the simulation in a worker of the page"
+description = "Mintsy in a browser: the library and all models in one program, the simulation in a worker of the page"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

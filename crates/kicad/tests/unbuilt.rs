@@ -7,7 +7,7 @@ use std::path::Path;
 fn a_board_runs_without_models_that_are_not_compiled() {
     // the processor of the demo board is a model too, and whether somebody has compiled that must not matter here
     linked::register();
-    let folder = std::env::temp_dir().join(format!("boardsim-unbuilt-{}", std::process::id()));
+    let folder = std::env::temp_dir().join(format!("mintsy-unbuilt-{}", std::process::id()));
     let write = |name: &str, text: &str| {
         let file = folder.join(name);
         std::fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -25,7 +25,7 @@ fn a_board_runs_without_models_that_are_not_compiled() {
     );
     write(
         "library/models/ghost/Cargo.toml",
-        "[package]\nname = \"ghost\"\nversion = \"0.1.0\"\n[package.metadata.boardsim]\nmodels = [\"Ghost\"]\n",
+        "[package]\nname = \"ghost\"\nversion = \"0.1.0\"\n[package.metadata.mintsy]\nmodels = [\"Ghost\"]\n",
     );
     write(
         "library/sensors/xy1234/part.toml",

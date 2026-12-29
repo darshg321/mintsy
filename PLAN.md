@@ -13,7 +13,7 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 
 ## Step 2: decisions of the owner
 
-- **Licence of boardsim.** None yet; the package says "all rights reserved".
+- **Licence of Mintsy.** None yet; the package says "all rights reserved".
 - **His own three boards on the site and in the online version?** Off now (`own_boards` in `site/site.toml`, `crates/online/examples.toml`).
 - **The LumenPnP on the site?** Its licence reserves logo and names. Off now.
 - **Publish at all, and where?** Before that: the licences of the example programs (`long-clock` contains newlib; the iCEBreaker's `blink_count_shift` states none, so do not pass it on; RAMPS is GPL).

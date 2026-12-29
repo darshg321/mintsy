@@ -119,7 +119,7 @@ pub struct Circuit {
     pub(crate) spec: BoardSpec,
     pub(crate) sits_at: BTreeMap<String, Vec<String>>,
     /// The pins of each part in the order of its entry, with the signal each is part of: none for supplies, and for wires on which nothing is
-    /// that BoardSim simulates, which are not worth working out.
+    /// that Mintsy simulates, which are not worth working out.
     pub(crate) pins: Vec<Vec<(PinId, Option<NetId>)>>,
     pub(crate) ground: Option<String>,
     /// What each supply gets its voltage from, now that the board is on.

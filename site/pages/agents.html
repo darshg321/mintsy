@@ -1,15 +1,15 @@
 title: For AI agents
-about: boardsim is a set of commands that AI agents use over MCP: load a board, add parts, run firmware, press buttons, measure and judge, without a person at the mouse.
+about: Mintsy is a set of commands that AI agents use over MCP: load a board, add parts, run firmware, press buttons, measure and judge, without a person at the mouse.
 ---
 <header class="top wide"><h1>For AI agents</h1>
-<p class="lead">An agent that writes firmware works blind until somebody flashes it. With boardsim it has a bench: it loads the board, runs its program, presses the button, reads the net, and sees what a person would see.</p></header>
+<p class="lead">An agent that writes firmware works blind until somebody flashes it. With Mintsy it has a bench: it loads the board, runs its program, presses the button, reads the net, and sees what a person would see.</p></header>
 
 <article class="tell wide">
 <section><h2>One line to connect it</h2><div>
 <p>For Claude Code:</p>
-<pre class="said" tabindex="0"><b>claude mcp add boardsim -- boardsim mcp</b></pre>
+<pre class="said" tabindex="0"><b>claude mcp add mintsy -- mintsy mcp</b></pre>
 <p>For any other client that speaks MCP:</p>
-<pre class="said" tabindex="0"><b>{ "mcpServers": { "boardsim": { "command": "boardsim", "args": ["mcp"] } } }</b></pre>
+<pre class="said" tabindex="0"><b>{ "mcpServers": { "mintsy": { "command": "mintsy", "args": ["mcp"] } } }</b></pre>
 <p>Agent and person can look at the same board. What the agent presses goes down in your window, whether you opened the board or the agent did.</p>
 </div></section>
 

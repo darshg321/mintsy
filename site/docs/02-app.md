@@ -1,5 +1,5 @@
 title: The app
-about: How the window of boardsim is laid out, what the mouse does on the board, and the keys, most of them those of KiCad.
+about: How the window of Mintsy is laid out, what the mouse does on the board, and the keys, most of them those of KiCad.
 ---
 The board fills the window and is what you use. Everything else is closed until you want it. If you know KiCad, you know most of the keys.
 
@@ -9,7 +9,7 @@ The board fills the window and is what you use. Everything else is closed until 
 - Buttons go down where you press them. Switches move to where you click. Jumpers open and close.
 - The plug beside a connector puts its cable in or pulls it out.
 - A connector without a plug takes a supply, a display or a module of the library: click it, then "Plug something in", or "Plug something else in" where a cable or a supply is offered already. Contacts that are called alike are joined at once. A supply has a voltage and a limit for its current, like one on a bench.
-- A click on the value of a part says another one, like the frequency of a crystal that the schematic does not name. The KiCad files stay as they are. In a terminal it is `boardsim value X1 12MHz`.
+- A click on the value of a part says another one, like the frequency of a crystal that the schematic does not name. The KiCad files stay as they are. In a terminal it is `mintsy value X1 12MHz`.
 - A right click shows what can be done with the thing under the pointer.
 - The wheel zooms to the pointer. The middle or right button moves the board, and so do two fingers.
 
@@ -38,7 +38,7 @@ Every key can be changed in the settings.
 
 ## Looks
 
-The app comes with {{themes}} themes. A theme of your own is a file in `~/.config/boardsim/themes`. Copy one and change its colours:
+The app comes with {{themes}} themes. A theme of your own is a file in `~/.config/mintsy/themes`. Copy one and change its colours:
 
 ```
 name = "Mine"
@@ -51,4 +51,4 @@ ink = "#d8dcde"
 accent = "#5fb0c9"
 ```
 
-What you leave out is taken from the theme of boardsim. The board can wear its own colours or those of the theme.
+What you leave out is taken from the theme of Mintsy. The board can wear its own colours or those of the theme.

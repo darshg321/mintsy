@@ -12,13 +12,13 @@ pub struct Source {
     /// Name of the crate and of its folder.
     pub name: String,
     pub folder: PathBuf,
-    /// The models it promises, from `[package.metadata.boardsim]` of its Cargo.toml: so that nobody has to load it to know.
+    /// The models it promises, from `[package.metadata.mintsy]` of its Cargo.toml: so that nobody has to load it to know.
     pub models: Vec<String>,
     /// "fat" or "thin": link-time optimisation, for a model where that is worth the time it takes to compile.
     pub lto: Option<String>,
 }
 
-/// The library that belongs to this program: `$BOARDSIM_HOME/library`, the one beside an installed program, or else the one in
+/// The library that belongs to this program: `$MINTSY_HOME/library`, the one beside an installed program, or else the one in
 /// the sources that it was compiled from. Nothing else is searched: a program built elsewhere must not take a library that
 /// merely happens to lie above it. A packed program does not know where its sources were (see tools/package.sh).
 ///
@@ -27,17 +27,17 @@ pub fn library_folder() -> Option<PathBuf> {
     if host::IN_BROWSER {
         return Some(PathBuf::from("/library"));
     }
-    let home = std::env::var_os("BOARDSIM_HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("library"));
+    let home = std::env::var_os("MINTSY_HOME").filter(|home| !home.is_empty()).map(|home| PathBuf::from(home).join("library"));
     let program = std::env::current_exe().ok().and_then(|program| host::fs::canonicalize(&program).ok());
     let folder = program.as_deref().and_then(Path::parent);
-    let beside = folder.into_iter().flat_map(|folder| [folder.join("library"), folder.join("../share/boardsim/library")]);
-    let sources = option_env!("BOARDSIM_SOURCES").map(|folder| Path::new(folder).join("library"));
+    let beside = folder.into_iter().flat_map(|folder| [folder.join("library"), folder.join("../share/mintsy/library")]);
+    let sources = option_env!("MINTSY_SOURCES").map(|folder| Path::new(folder).join("library"));
     // somebody who names a folder means that one
     let found = if home.is_some() { home } else { beside.chain(sources).find(|folder| host::fs::is_dir(folder.join("models"))) };
     found.map(|folder| host::fs::canonicalize(&folder).unwrap_or(folder))
 }
 
-/// Where the sources of `BoardSim` are that a model needs to be compiled, its `crates/board` and its `Cargo.toml`: around the
+/// Where the sources of `Mintsy` are that a model needs to be compiled, its `crates/board` and its `Cargo.toml`: around the
 /// library of the program.
 pub fn program_folder() -> Option<PathBuf> {
     let folder = library_folder()?.parent()?.to_owned();
@@ -57,12 +57,12 @@ pub fn use_own_folder(folder: Option<PathBuf>) {
     *OWN.write().unwrap_or_else(PoisonError::into_inner) = folder;
 }
 
-/// Where a user keeps parts of his own, for all boards: `library` beside his settings, `~/.config/boardsim/library`, unless the settings say otherwise, then the folders in `$BOARDSIM_LIBRARY`,
+/// Where a user keeps parts of his own, for all boards: `library` beside his settings, `~/.config/mintsy/library`, unless the settings say otherwise, then the folders in `$MINTSY_LIBRARY`,
 /// separated like those in a PATH. They need not exist.
 pub fn user_folders() -> Vec<PathBuf> {
     let chosen = OWN.read().unwrap_or_else(PoisonError::into_inner).clone();
     let own = chosen.or_else(|| Some(host::config_dir()?.join("library")));
-    let named = std::env::var_os("BOARDSIM_LIBRARY").filter(|named| !named.is_empty());
+    let named = std::env::var_os("MINTSY_LIBRARY").filter(|named| !named.is_empty());
     // a browser has no such lists, not even a way to take them apart
     let named: Vec<PathBuf> = named.map_or_else(Vec::new, |named| std::env::split_paths(&named).collect());
     own.into_iter().chain(named.into_iter().filter(|folder| !folder.as_os_str().is_empty())).collect()
@@ -87,7 +87,7 @@ fn table(file: &Path) -> Option<Table> {
 fn read(folder: &Path) -> Option<Source> {
     let cargo = table(&folder.join("Cargo.toml"))?;
     let package = cargo.get("package")?.as_table()?;
-    let own = package.get("metadata")?.get("boardsim")?;
+    let own = package.get("metadata")?.get("mintsy")?;
     let models = own.get("models")?.as_array()?;
     Some(Source {
         name: package.get("name")?.as_str()?.to_owned(),
@@ -142,9 +142,9 @@ impl Source {
         let others = file.parent().map(host::fs::read_dir).into_iter().flatten().flatten().flatten();
         let older = others.into_iter().any(|item| item.file_name().to_string_lossy().starts_with(&format!("{}-", self.name)));
         let state =
-            if older { "has been changed since it was compiled" } else { "has not been compiled for this version of BoardSim" };
+            if older { "has been changed since it was compiled" } else { "has not been compiled for this version of Mintsy" };
         let help = match can_build() {
-            Ok(()) => format!("`boardsim parts build {}` does that", self.name),
+            Ok(()) => format!("`mintsy parts build {}` does that", self.name),
             Err(why) => why,
         };
         format!("its model {} {state}: {help}", self.name)
@@ -220,7 +220,7 @@ fn used_by(folder: &Path, program: Option<&Workspace>) -> Vec<PathBuf> {
     let cargo = table(&folder.join("Cargo.toml")).unwrap_or_default();
     let wishes = cargo.get("dependencies").and_then(Value::as_table).into_iter().flatten().filter(|(name, _)| *name != "board");
     let place = |(name, wish): (&String, &Value)| {
-        // a crate of a user is compiled as if it were a member of BoardSim's workspace
+        // a crate of a user is compiled as if it were a member of Mintsy's workspace
         let (base, path) = match program {
             Some(program) if wish.get("workspace").is_some() => {
                 (program.folder.as_path(), program.wishes.get(name)?.get("path")?)
@@ -233,7 +233,7 @@ fn used_by(folder: &Path, program: Option<&Workspace>) -> Vec<PathBuf> {
     wishes.filter_map(place).collect()
 }
 
-/// What the `Cargo.toml` of `BoardSim` says for all crates in it.
+/// What the `Cargo.toml` of `Mintsy` says for all crates in it.
 struct Workspace {
     folder: PathBuf,
     wishes: Table,

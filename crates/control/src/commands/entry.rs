@@ -77,7 +77,7 @@ pub fn new(args: &Args) -> Result {
     next.push("`reset` a running board, or `load` it: it sees new entries and models by itself".to_owned());
     if !Library::users(None).iter().any(|shelf| host::fs::canonicalize(&shelf.folder).is_ok_and(|folder| folder == into)) {
         let why =
-            "is not searched for every board: name it with `into`, put it beside a board as `library`, or into BOARDSIM_LIBRARY";
+            "is not searched for every board: name it with `into`, put it beside a board as `library`, or into MINTSY_LIBRARY";
         next.push(format!("{} {why}", into.display()));
     }
     result["next"] = json!(next);
@@ -248,9 +248,7 @@ pub(super) fn chosen<'a>(library: &'a Library, names: &[String], everything: boo
     if names.is_empty() {
         let all: Vec<&Head> = library.heads().filter(|head| everything || head.user).collect();
         if all.is_empty() {
-            return Err(
-                "there are no parts of your own in ~/.config/boardsim/library or BOARDSIM_LIBRARY: name an entry".to_owned()
-            );
+            return Err("there are no parts of your own in ~/.config/mintsy/library or MINTSY_LIBRARY: name an entry".to_owned());
         }
         return Ok(all);
     }

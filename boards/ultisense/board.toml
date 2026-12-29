@@ -1,6 +1,6 @@
 # Ultisense: ESP32-S3-WROOM-1 with a USB and battery supply, sensors, display, card and sound (~/coding/ultisense).
 #
-# The firmware is the project's own, unmodified. Build it from the root of BoardSim with arduino-cli:
+# The firmware is the project's own, unmodified. Build it from the root of Mintsy with arduino-cli:
 #
 #     arduino-cli core install esp32:esp32@4.0.0
 #     arduino-cli lib install "Sensirion Gas Index Algorithm"

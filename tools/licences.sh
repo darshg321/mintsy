@@ -1,5 +1,5 @@
 #!/bin/sh
-# Prints the licences of everything in a package of BoardSim that others have made: crates, the Rust library, boot ROMs, chip
+# Prints the licences of everything in a package of Mintsy that others have made: crates, the Rust library, boot ROMs, chip
 # databases, fonts and themes. Texts that several share are printed once. Needs cargo and the sources of the crates on this computer.
 set -eu
 cd "$(dirname "$0")/.."
@@ -7,7 +7,7 @@ work=$(mktemp -d)
 trap 'rm -r "${work:?}"' EXIT
 rule="$(printf '%080d' 0 | tr 0 -)"
 
-echo "boardsim contains the work of others. Our thanks to all of them. What each asks for follows."
+echo "Mintsy contains the work of others. Our thanks to all of them. What each asks for follows."
 echo
 # "bitflags 2.11.0 MIT OR Apache-2.0"; ours have no licence there
 cargo tree --locked --workspace --edges normal --target x86_64-unknown-linux-gnu --prefix none --format '{p}|{l}|{r}' |

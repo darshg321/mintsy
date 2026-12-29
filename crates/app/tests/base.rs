@@ -10,14 +10,14 @@ fn files(folder: &Path, found: &mut Vec<PathBuf>) {
 
 #[test]
 fn the_program_contains_no_model_of_the_library() {
-    let program = std::fs::read(env!("CARGO_BIN_EXE_boardsim")).unwrap();
+    let program = std::fs::read(env!("CARGO_BIN_EXE_mintsy")).unwrap();
     let has = |wanted: &[u8]| program.windows(wanted.len()).any(|bytes| bytes == wanted);
     assert!(has(b"Runs KiCad boards"), "this looks at the program");
     let models = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library/models");
     let mut data = Vec::new();
     for model in std::fs::read_dir(models).unwrap().flatten() {
         let name = model.file_name().into_string().unwrap();
-        assert!(!has(format!("boardsim_module_{name}").as_bytes()), "{name} is linked into the program");
+        assert!(!has(format!("mintsy_module_{name}").as_bytes()), "{name} is linked into the program");
         for folder in ["rom", "data"].map(|folder| model.path().join(folder)).iter().filter(|folder| folder.is_dir()) {
             files(folder, &mut data);
         }

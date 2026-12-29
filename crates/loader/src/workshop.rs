@@ -1,4 +1,4 @@
-//! Where cargo works. The library's own crates are members of the workspace of `BoardSim`. A crate in a folder of a user lies in
+//! Where cargo works. The library's own crates are members of the workspace of `Mintsy`. A crate in a folder of a user lies in
 //! none, so a workspace is made for it that is the same but for its members: its `Cargo.toml` can say `board.workspace = true`
 //! like those of the library, and it gets the very versions of `board` and `serde_json` that this program was made with.
 use crate::sources::Source;
@@ -28,7 +28,7 @@ pub(crate) struct Workshop {
     pub alone: Option<File>,
 }
 
-/// For these crates, which lie in the same `models` folder. `program`: the sources of `BoardSim`. What the compiler leaves behind is large and can be made
+/// For these crates, which lie in the same `models` folder. `program`: the sources of `Mintsy`. What the compiler leaves behind is large and can be made
 /// again, so it lies in the user's cache, once for all his libraries.
 pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<Workshop> {
     let models = sources[0].folder.parent().unwrap_or(Path::new("."));
@@ -60,9 +60,9 @@ pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<Workshop> {
             symlink(&folder, &link).map_err(|error| format!("{}: {error}", link.display()))?;
         }
     }
-    let read = |name: &str| std::fs::read_to_string(program.join(name)).map_err(|error| format!("{name} of BoardSim: {error}"));
-    let mut cargo: Table = read("Cargo.toml")?.parse().map_err(|error| format!("Cargo.toml of BoardSim: {error}"))?;
-    let workspace = cargo.get_mut("workspace").and_then(Value::as_table_mut).ok_or("Cargo.toml of BoardSim has no workspace")?;
+    let read = |name: &str| std::fs::read_to_string(program.join(name)).map_err(|error| format!("{name} of Mintsy: {error}"));
+    let mut cargo: Table = read("Cargo.toml")?.parse().map_err(|error| format!("Cargo.toml of Mintsy: {error}"))?;
+    let workspace = cargo.get_mut("workspace").and_then(Value::as_table_mut).ok_or("Cargo.toml of Mintsy has no workspace")?;
     let name = |source: &&Source| Value::from(source.folder.file_name().unwrap_or_default().to_string_lossy().into_owned());
     workspace.insert("members".to_owned(), Value::Array(sources.iter().map(name).collect()));
     for wish in workspace.get_mut("dependencies").and_then(Value::as_table_mut).into_iter().flat_map(|wishes| wishes.iter_mut()) {
@@ -72,9 +72,9 @@ pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<Workshop> {
     }
     let text = toml::to_string(&cargo).map_err(|error| error.to_string())?;
     write(&place.join("Cargo.toml"), &text)?;
-    // cargo adds to the lock file what the crate needs besides; it starts from that of BoardSim whenever that has changed
+    // cargo adds to the lock file what the crate needs besides; it starts from that of Mintsy whenever that has changed
     let lock = read("Cargo.lock")?;
-    let base = place.join("Cargo.lock.of-boardsim");
+    let base = place.join("Cargo.lock.of-mintsy");
     if std::fs::read_to_string(&base).ok().as_ref() != Some(&lock) || !place.join("Cargo.lock").is_file() {
         write(&place.join("Cargo.lock"), &lock)?;
         write(&base, &lock)?;
@@ -82,7 +82,7 @@ pub(crate) fn prepare(sources: &[&Source], program: &Path) -> Result<Workshop> {
     Ok(Workshop { place, target: own.join("target"), alone: Some(alone) })
 }
 
-/// Each version of `BoardSim` compiles anew. The last one before this may still be in use.
+/// Each version of `Mintsy` compiles anew. The last one before this may still be in use.
 fn forget_old_versions(all: &Path, own: &Path) {
     let items = std::fs::read_dir(all).into_iter().flatten().flatten().map(|item| item.path());
     let is_version = |path: &PathBuf| path.join(".used").is_file() && path != own;
@@ -111,7 +111,7 @@ pub(crate) fn same_versions(place: &Path, program: &Path) -> Result<()> {
         return Ok(());
     }
     Err(format!(
-        "it asks for another version of one of {} than BoardSim has: write `serde_json.workspace = true`",
+        "it asks for another version of one of {} than Mintsy has: write `serde_json.workspace = true`",
         SHARED.join(", ")
     ))
 }

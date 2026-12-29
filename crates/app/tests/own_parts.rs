@@ -52,15 +52,15 @@ struct Computer(PathBuf);
 impl Computer {
     fn new(root: &Path, name: &str) -> Self {
         let home = root.join(name);
-        fs::create_dir_all(home.join(".config/boardsim")).unwrap();
+        fs::create_dir_all(home.join(".config/mintsy")).unwrap();
         fs::DirBuilder::new().mode(0o700).create(home.join("run")).unwrap();
         // the boards of a test have no business on the USB of this computer
-        fs::write(home.join(".config/boardsim/settings.toml"), "[simulation]\nusb = false\n").unwrap();
+        fs::write(home.join(".config/mintsy/settings.toml"), "[simulation]\nusb = false\n").unwrap();
         Self(home)
     }
     fn asks(&self, folder: &Path, words: &[&str]) -> Result<Value, String> {
-        let mut command = common::boardsim(&self.0, words);
-        command.current_dir(folder).arg("--json").env("BOARDSIM_SESSIONS", self.0.join("run")).env_remove("BOARDSIM_LIBRARY");
+        let mut command = common::mintsy(&self.0, words);
+        command.current_dir(folder).arg("--json").env("MINTSY_SESSIONS", self.0.join("run")).env_remove("MINTSY_LIBRARY");
         let output = command.output().unwrap();
         let said = String::from_utf8(output.stdout).unwrap();
         // what is judged and found wanting ends with an error too, and with its answer
@@ -70,7 +70,7 @@ impl Computer {
         self.asks(folder, words).unwrap_or_else(|why| panic!("{words:?}: {why}"))
     }
     fn library(&self) -> PathBuf {
-        self.0.join(".config/boardsim/library")
+        self.0.join(".config/mintsy/library")
     }
 }
 impl Drop for Computer {
@@ -92,7 +92,7 @@ fn filled(text: &str) -> String {
 
 #[test]
 fn a_project_is_complete_wherever_it_goes() {
-    let root = std::env::temp_dir().join(format!("boardsim-travel-{}", std::process::id()));
+    let root = std::env::temp_dir().join(format!("mintsy-travel-{}", std::process::id()));
     let _ = fs::remove_dir_all(&root);
     let (kicad, elsewhere) = (root.join("kicad"), root.join("elsewhere"));
     [&kicad, &elsewhere].iter().for_each(|folder| fs::create_dir_all(folder).unwrap());
@@ -190,14 +190,14 @@ fn a_project_is_complete_wherever_it_goes() {
 /// A test that forgets to name a folder is told so, and nothing of whoever runs it is read or written.
 #[test]
 fn a_test_cannot_use_the_folders_of_who_runs_it() {
-    let home = std::env::temp_dir().join(format!("boardsim-nobody-{}", std::process::id()));
+    let home = std::env::temp_dir().join(format!("mintsy-nobody-{}", std::process::id()));
     fs::create_dir_all(&home).unwrap();
-    let mut command = common::boardsim(&home, &["config"]);
+    let mut command = common::mintsy(&home, &["config"]);
     // as somebody would write it who does not know: a home folder is no reason to go on
-    command.env_remove("BOARDSIM_APART").env("HOME", &home);
+    command.env_remove("MINTSY_APART").env("HOME", &home);
     let output = command.output().unwrap();
     let said = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert!(!output.status.success() && said.contains("give it a folder of its own in BOARDSIM_APART"), "{said}");
-    assert!(common::boardsim(&home, &["config"]).output().unwrap().status.success());
+    assert!(!output.status.success() && said.contains("give it a folder of its own in MINTSY_APART"), "{said}");
+    assert!(common::mintsy(&home, &["config"]).output().unwrap().status.success());
     fs::remove_dir_all(&home).unwrap();
 }

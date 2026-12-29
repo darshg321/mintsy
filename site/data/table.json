@@ -1657,7 +1657,7 @@
      "type": "string"
     },
     "into": {
-     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "description": "the library folder that is meant; ~/.config/mintsy/library otherwise",
      "type": "string"
     },
     "model": {
@@ -1680,7 +1680,7 @@
    "additionalProperties": false,
    "properties": {
     "into": {
-     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "description": "the library folder that is meant; ~/.config/mintsy/library otherwise",
      "type": "string"
     },
     "what": {
@@ -1706,7 +1706,7 @@
      "type": "string"
     },
     "into": {
-     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "description": "the library folder that is meant; ~/.config/mintsy/library otherwise",
      "type": "string"
     },
     "text": {
@@ -1776,7 +1776,7 @@
      "type": "string"
     },
     "into": {
-     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "description": "the library folder that is meant; ~/.config/mintsy/library otherwise",
      "type": "string"
     },
     "what": {
@@ -1802,7 +1802,7 @@
      "type": "boolean"
     },
     "into": {
-     "description": "the library folder that is meant; ~/.config/boardsim/library otherwise",
+     "description": "the library folder that is meant; ~/.config/mintsy/library otherwise",
      "type": "string"
     },
     "what": {

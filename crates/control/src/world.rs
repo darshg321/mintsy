@@ -770,7 +770,7 @@ mod tests {
         let node = |part: &str, pin: u8| format!("(node (ref \"{part}\") (pin \"{pin}\") (pintype \"passive\"))");
         let net =
             |name: &str, pin: u8| format!("(net (code \"{pin}\") (name \"{name}\") {} {})", node("SW1", pin), node("SW2", pin));
-        let file = std::env::temp_dir().join(format!("boardsim-{name}-{}.net", std::process::id()));
+        let file = std::env::temp_dir().join(format!("mintsy-{name}-{}.net", std::process::id()));
         let parts = [part("SW1"), part("SW2")].concat();
         std::fs::write(&file, format!("(export (version \"E\") (components {parts}) (nets {} {}))", net("/A", 1), net("GND", 2)))
             .unwrap();

@@ -8,7 +8,7 @@
 	)
 	(paper "A4")
 	(title_block
-		(title "boardsim demo")
+		(title "Mintsy demo")
 		(date "2026-12-28")
 		(rev "1")
 	)
@@ -11746,7 +11746,7 @@
 			)
 		)
 	)
-	(gr_text "boardsim demo"
+	(gr_text "Mintsy demo"
 		(at 127.6 73.2 0)
 		(layer "F.SilkS")
 		(uuid "67e48c08-aa99-53c8-a160-39331e968f3b")

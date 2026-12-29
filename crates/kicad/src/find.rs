@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn finds_the_project_behind_every_path() {
-        let dir = std::env::temp_dir().join(format!("boardsim-find-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("mintsy-find-{}", std::process::id()));
         let file = |name: &str| {
             let path = dir.join(name);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();

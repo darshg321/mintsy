@@ -7,7 +7,7 @@ use std::process::{Child, ExitStatus, Stdio};
 use std::time::{Duration, Instant};
 
 fn hold(path: &str) -> Child {
-    let mut command = common::boardsim(&std::env::temp_dir(), &["hold-port", path, "9600", "0", "0"]);
+    let mut command = common::mintsy(&std::env::temp_dir(), &["hold-port", path, "9600", "0", "0"]);
     command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
     command.spawn().unwrap()
 }
@@ -78,7 +78,7 @@ fn it_ends_when_nobody_listens_and_says_why_it_cannot_open() {
     assert!(String::from_utf8_lossy(&output.stderr).contains("/dev/ttyNotThere: No such file"));
 }
 
-/// Two readers of one port would each get a part of what comes. A flasher that is started while a terminal of boardsim has the port
+/// Two readers of one port would each get a part of what comes. A flasher that is started while a terminal of Mintsy has the port
 /// gets it alone, also when it was there first.
 #[test]
 fn another_program_gets_the_port() {

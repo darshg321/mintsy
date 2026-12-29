@@ -294,7 +294,7 @@ mod tests {
     struct Folder(PathBuf);
     impl Folder {
         fn new(name: &str) -> Self {
-            let folder = host::temp_dir().join(format!("boardsim-pieces-{name}-{}", host::process_id()));
+            let folder = host::temp_dir().join(format!("mintsy-pieces-{name}-{}", host::process_id()));
             std::fs::create_dir_all(&folder).unwrap();
             Self(folder)
         }

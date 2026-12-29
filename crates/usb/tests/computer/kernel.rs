@@ -1,5 +1,5 @@
 //! The drivers of this computer's kernel against the simulated chips, through its virtual USB port. Skipped where the setup
-//! has not been done (`boardsim setup usb`). Only files of devices on that port are touched.
+//! has not been done (`mintsy setup usb`). Only files of devices on that port are touched.
 use crate::bench::{ICEPROG, MS, board, drive, part};
 use board::Fabric;
 use library::Library;
@@ -18,7 +18,7 @@ use usb::vhci::{Cables, Hub, serve};
 /// names the socket on which the programs give the board orders, a line each: "plug" and "unplug" for the first cable, "hang", "go on" and "pull" for
 /// the program of `U8`, or a part,
 /// whose files are the answer.
-const ORDERS: &str = "BOARDSIM_KERNEL_TEST";
+const ORDERS: &str = "MINTSY_KERNEL_TEST";
 
 /// An FT2232H (`U6`) and a CP2102 (`U7`) with their data lines tied together, and a virtual serial port (`U8`).
 fn bench() -> Fabric {
@@ -179,11 +179,11 @@ fn together(name: &str, programs: fn(Desk)) {
         }
     };
     // one at a time on this computer: the port has eight places
-    let lock = File::create(std::env::temp_dir().join("boardsim-vhci.lock")).expect("lock file");
+    let lock = File::create(std::env::temp_dir().join("mintsy-vhci.lock")).expect("lock file");
     lock.lock().expect("lock");
     let mut fabric = bench();
     let mut cables = Cables::new(hub, &mut fabric, ["U2", "U6", "U7", "U8"]);
-    let path = std::env::temp_dir().join(format!("boardsim-kernel-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("mintsy-kernel-{}", std::process::id()));
     let listener = UnixListener::bind(&path).expect("socket");
     let mut worker = Command::new(std::env::current_exe().expect("this test"));
     worker.args([name, "--exact", "--nocapture", "--include-ignored"]).env(ORDERS, &path);

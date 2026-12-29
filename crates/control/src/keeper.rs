@@ -184,7 +184,7 @@ fn keep_program(project: &Project, processor: &str, from: &Path, pieces: &[Piece
     copy
 }
 fn write_image(processor: &str, pieces: &[Piece]) -> Result<PathBuf, String> {
-    let folder = host::temp_dir().join(format!("boardsim-image-{}-{}", host::process_id(), project::plain(processor)));
+    let folder = host::temp_dir().join(format!("mintsy-image-{}-{}", host::process_id(), project::plain(processor)));
     let image = folder.join(pieces::name(pieces));
     let failed = |error: std::io::Error| format!("{}: {error}", image.display());
     host::fs::create_dir_all(&folder).map_err(failed)?;

@@ -2,7 +2,7 @@
  {
   "name": "load",
   "about": "Switch a board on, with its project; says what is simulated, what the library lacks and what is wrong",
-  "usage": "boardsim load BOARD [--project PROJECT] [--temporary] [--faults FAULTS]... [--physics PHYSICS] [--blank] [--name NAME] [--paused] [--no_usb]",
+  "usage": "mintsy load BOARD [--project PROJECT] [--temporary] [--faults FAULTS]... [--physics PHYSICS] [--blank] [--name NAME] [--paused] [--no_usb]",
   "arguments": [
    [
     "board",
@@ -45,13 +45,13 @@
  {
   "name": "sessions",
   "about": "List the boards that are running on this computer",
-  "usage": "boardsim sessions",
+  "usage": "mintsy sessions",
   "arguments": []
  },
  {
   "name": "use",
   "about": "Choose the running board that the next commands are for",
-  "usage": "boardsim use NAME",
+  "usage": "mintsy use NAME",
   "arguments": [
    [
     "name",
@@ -62,7 +62,7 @@
  {
   "name": "stop",
   "about": "Switch a running board off for good",
-  "usage": "boardsim stop [--name NAME]",
+  "usage": "mintsy stop [--name NAME]",
   "arguments": [
    [
     "name",
@@ -73,13 +73,13 @@
  {
   "name": "projects",
   "about": "List the known projects: the folders that keep all about a board, with when and how they ran last",
-  "usage": "boardsim projects",
+  "usage": "mintsy projects",
   "arguments": []
  },
  {
   "name": "project plan",
   "about": "Say which folder would become the project of a board, without making anything",
-  "usage": "boardsim project plan BOARD FOLDER [--name NAME]",
+  "usage": "mintsy project plan BOARD FOLDER [--name NAME]",
   "arguments": [
    [
     "board",
@@ -98,7 +98,7 @@
  {
   "name": "project new",
   "about": "Make the project of a board without switching it on; the KiCad files are only read",
-  "usage": "boardsim project new BOARD FOLDER [--name NAME]",
+  "usage": "mintsy project new BOARD FOLDER [--name NAME]",
   "arguments": [
    [
     "board",
@@ -117,7 +117,7 @@
  {
   "name": "project rename",
   "about": "Give a project and its folder another name",
-  "usage": "boardsim project rename NAME TO",
+  "usage": "mintsy project rename NAME TO",
   "arguments": [
    [
     "name",
@@ -132,7 +132,7 @@
  {
   "name": "project move",
   "about": "Move a project, also to another disk",
-  "usage": "boardsim project move NAME FOLDER",
+  "usage": "mintsy project move NAME FOLDER",
   "arguments": [
    [
     "name",
@@ -147,7 +147,7 @@
  {
   "name": "project copy",
   "about": "Copy a project with all that is in it",
-  "usage": "boardsim project copy NAME FOLDER",
+  "usage": "mintsy project copy NAME FOLDER",
   "arguments": [
    [
     "name",
@@ -162,7 +162,7 @@
  {
   "name": "project delete",
   "about": "Put a project into the trash",
-  "usage": "boardsim project delete NAME",
+  "usage": "mintsy project delete NAME",
   "arguments": [
    [
     "name",
@@ -173,7 +173,7 @@
  {
   "name": "project forget",
   "about": "Take a project off the list; its folder stays as it is",
-  "usage": "boardsim project forget NAME",
+  "usage": "mintsy project forget NAME",
   "arguments": [
    [
     "name",
@@ -184,7 +184,7 @@
  {
   "name": "project view",
   "about": "What the app remembers about how the running board was looked at",
-  "usage": "boardsim project view [--set SET]...",
+  "usage": "mintsy project view [--set SET]...",
   "arguments": [
    [
     "set",
@@ -195,7 +195,7 @@
  {
   "name": "runs",
   "about": "When a board was on, for how long, and what was wrong then; newest first",
-  "usage": "boardsim runs [--board BOARD]",
+  "usage": "mintsy runs [--board BOARD]",
   "arguments": [
    [
     "board",
@@ -206,7 +206,7 @@
  {
   "name": "recordings",
   "about": "What was recorded: logic, voltages, screens, sound, serial ports; newest first, with their files",
-  "usage": "boardsim recordings [--board BOARD]",
+  "usage": "mintsy recordings [--board BOARD]",
   "arguments": [
    [
     "board",
@@ -217,7 +217,7 @@
  {
   "name": "recording",
   "about": "One earlier recording of levels or voltages, in full",
-  "usage": "boardsim recording NAME [--board BOARD]",
+  "usage": "mintsy recording NAME [--board BOARD]",
   "arguments": [
    [
     "name",
@@ -232,7 +232,7 @@
  {
   "name": "check",
   "about": "Look a board over without its programs: parts missing in the library, supplies, wiring, copper against schematic",
-  "usage": "boardsim check BOARD [--faults FAULTS]... [--full]",
+  "usage": "mintsy check BOARD [--faults FAULTS]... [--full]",
   "arguments": [
    [
     "board",
@@ -251,7 +251,7 @@
  {
   "name": "test",
   "about": "Run a board with its programs for a while and judge it: supplies, processors, what they print, findings",
-  "usage": "boardsim test BOARD [--faults FAULTS]... [--physics PHYSICS] [--seconds SECONDS]",
+  "usage": "mintsy test BOARD [--faults FAULTS]... [--physics PHYSICS] [--seconds SECONDS]",
   "arguments": [
    [
     "board",
@@ -274,7 +274,7 @@
  {
   "name": "review",
   "about": "Judge the layout: can a maker make it and at what extra cost, what matters on this board and what of the usual advice does not, each with the number that decides",
-  "usage": "boardsim review [--board BOARD] [--maker MAKER] [--faults FAULTS]... [--area AREA]... [--amps AMPS]... [--report REPORT] [--full]",
+  "usage": "mintsy review [--board BOARD] [--maker MAKER] [--faults FAULTS]... [--area AREA]... [--amps AMPS]... [--report REPORT] [--full]",
   "arguments": [
    [
     "board",
@@ -309,13 +309,13 @@
  {
   "name": "makers",
   "about": "Makers of boards whose limits are known",
-  "usage": "boardsim makers",
+  "usage": "mintsy makers",
   "arguments": []
  },
  {
   "name": "exec",
   "about": "Run a program on this computer, like a flasher or a script, with a board plugged in: the running one, or one of its own; it finds no real devices",
-  "usage": "boardsim exec [--board BOARD] PROGRAM... [--background] [--after AFTER] [--blank] [--real_time] [--faults FAULTS]... [--physics PHYSICS] [--from FROM]...",
+  "usage": "mintsy exec [--board BOARD] PROGRAM... [--background] [--after AFTER] [--blank] [--real_time] [--faults FAULTS]... [--physics PHYSICS] [--from FROM]...",
   "arguments": [
    [
     "board",
@@ -358,7 +358,7 @@
  {
   "name": "exec read",
   "about": "What the program that `exec` started has printed since the last read, and how it ended",
-  "usage": "boardsim exec read [--seconds SECONDS] [--until UNTIL]",
+  "usage": "mintsy exec read [--seconds SECONDS] [--until UNTIL]",
   "arguments": [
    [
     "seconds",
@@ -373,13 +373,13 @@
  {
   "name": "exec stop",
   "about": "End that program, as Ctrl-C does",
-  "usage": "boardsim exec stop",
+  "usage": "mintsy exec stop",
   "arguments": []
  },
  {
   "name": "board",
   "about": "What is on the board: parts, plugs, programs, supplies, ports, screens, and what the library lacks",
-  "usage": "boardsim board [--full]",
+  "usage": "mintsy board [--full]",
   "arguments": [
    [
     "full",
@@ -390,7 +390,7 @@
  {
   "name": "state",
   "about": "How it is doing now: time, processors, supplies, LEDs, serial ports, findings",
-  "usage": "boardsim state [--full]",
+  "usage": "mintsy state [--full]",
   "arguments": [
    [
     "full",
@@ -401,7 +401,7 @@
  {
   "name": "findings",
   "about": "What is wrong, worst first",
-  "usage": "boardsim findings [--all] [--about ABOUT]",
+  "usage": "mintsy findings [--all] [--about ABOUT]",
   "arguments": [
    [
     "all",
@@ -416,7 +416,7 @@
  {
   "name": "part",
   "about": "Everything about one part: state, settings, pins with nets and voltages, library entry",
-  "usage": "boardsim part PART",
+  "usage": "mintsy part PART",
   "arguments": [
    [
     "part",
@@ -427,7 +427,7 @@
  {
   "name": "nets",
   "about": "List nets with their voltages",
-  "usage": "boardsim nets [--like LIKE]",
+  "usage": "mintsy nets [--like LIKE]",
   "arguments": [
    [
     "like",
@@ -438,7 +438,7 @@
  {
   "name": "net",
   "about": "One net: voltage and every pin on it",
-  "usage": "boardsim net NET",
+  "usage": "mintsy net NET",
   "arguments": [
    [
     "net",
@@ -449,7 +449,7 @@
  {
   "name": "measure",
   "about": "Multimeter: voltage at a net, with the current at a pin, or everything about a part with its power and temperature",
-  "usage": "boardsim measure AT [--against AGAINST]",
+  "usage": "mintsy measure AT [--against AGAINST]",
   "arguments": [
    [
     "at",
@@ -464,7 +464,7 @@
  {
   "name": "consumption",
   "about": "Where the power goes: what supplies deliver, which parts take most and get warm, how long a battery lasts",
-  "usage": "boardsim consumption [--seconds SECONDS] [--full]",
+  "usage": "mintsy consumption [--seconds SECONDS] [--full]",
   "arguments": [
    [
     "seconds",
@@ -479,7 +479,7 @@
  {
   "name": "run",
   "about": "Let time pass: for some seconds, or on and on",
-  "usage": "boardsim run [--seconds SECONDS]",
+  "usage": "mintsy run [--seconds SECONDS]",
   "arguments": [
    [
     "seconds",
@@ -490,13 +490,13 @@
  {
   "name": "pause",
   "about": "Stop time",
-  "usage": "boardsim pause",
+  "usage": "mintsy pause",
   "arguments": []
  },
  {
   "name": "step",
   "about": "Let a short time pass while paused",
-  "usage": "boardsim step [--seconds SECONDS]",
+  "usage": "mintsy step [--seconds SECONDS]",
   "arguments": [
    [
     "seconds",
@@ -507,7 +507,7 @@
  {
   "name": "speed",
   "about": "How fast time passes while running",
-  "usage": "boardsim speed TO",
+  "usage": "mintsy speed TO",
   "arguments": [
    [
     "to",
@@ -518,7 +518,7 @@
  {
   "name": "reset",
   "about": "Switch the board on again from the start; memories keep what they hold",
-  "usage": "boardsim reset [--as_new]",
+  "usage": "mintsy reset [--as_new]",
   "arguments": [
    [
     "as_new",
@@ -529,7 +529,7 @@
  {
   "name": "power",
   "about": "Take all supplies away, give them back, or both one after the other; memories keep their contents",
-  "usage": "boardsim power TO",
+  "usage": "mintsy power TO",
   "arguments": [
    [
     "to",
@@ -540,7 +540,7 @@
  {
   "name": "settings",
   "about": "What can be changed about parts: buttons, supplies, what sensors feel, plugs",
-  "usage": "boardsim settings [--part PART]",
+  "usage": "mintsy settings [--part PART]",
   "arguments": [
    [
     "part",
@@ -551,7 +551,7 @@
  {
   "name": "set",
   "about": "Change a setting of a part",
-  "usage": "boardsim set PART KEY VALUE",
+  "usage": "mintsy set PART KEY VALUE",
   "arguments": [
    [
     "part",
@@ -570,13 +570,13 @@
  {
   "name": "controls",
   "about": "What a hand can do on the board: buttons, switches, knobs and plugs, with their state",
-  "usage": "boardsim controls",
+  "usage": "mintsy controls",
   "arguments": []
  },
  {
   "name": "press",
   "about": "Press a push button and let it go; says what changed meanwhile and afterwards",
-  "usage": "boardsim press PART [--ms MS] [--react REACT]",
+  "usage": "mintsy press PART [--ms MS] [--react REACT]",
   "arguments": [
    [
     "part",
@@ -595,7 +595,7 @@
  {
   "name": "hold",
   "about": "Press a push button and keep it down until `release`, for example to press another one meanwhile",
-  "usage": "boardsim hold PART [--react REACT] [--least LEAST]",
+  "usage": "mintsy hold PART [--react REACT] [--least LEAST]",
   "arguments": [
    [
     "part",
@@ -614,7 +614,7 @@
  {
   "name": "release",
   "about": "Let a held button go",
-  "usage": "boardsim release PART [--react REACT] [--least LEAST]",
+  "usage": "mintsy release PART [--react REACT] [--least LEAST]",
   "arguments": [
    [
     "part",
@@ -633,7 +633,7 @@
  {
   "name": "switch",
   "about": "Move a switch, jumper or knob, which stays there",
-  "usage": "boardsim switch PART [--position POSITION] [--react REACT]",
+  "usage": "mintsy switch PART [--position POSITION] [--react REACT]",
   "arguments": [
    [
     "part",
@@ -652,7 +652,7 @@
  {
   "name": "plug",
   "about": "Put a cable, supply, battery, card or module into its connector while the board runs; with `model`, something new",
-  "usage": "boardsim plug PART [--model MODEL] [--at AT] [--wires WIRES]... [--params PARAMS]... [--called CALLED] [--react REACT]",
+  "usage": "mintsy plug PART [--model MODEL] [--at AT] [--wires WIRES]... [--params PARAMS]... [--called CALLED] [--react REACT]",
   "arguments": [
    [
     "part",
@@ -687,7 +687,7 @@
  {
   "name": "unplug",
   "about": "Pull a cable, battery, card or module out of its connector while the board runs",
-  "usage": "boardsim unplug PART [--remove] [--react REACT]",
+  "usage": "mintsy unplug PART [--remove] [--react REACT]",
   "arguments": [
    [
     "part",
@@ -706,7 +706,7 @@
  {
   "name": "plugs",
   "about": "What is plugged in or fits, and what else there is to plug in",
-  "usage": "boardsim plugs [--at AT] [--model MODEL] [--full]",
+  "usage": "mintsy plugs [--at AT] [--model MODEL] [--full]",
   "arguments": [
    [
     "at",
@@ -725,7 +725,7 @@
  {
   "name": "fault",
   "about": "Break something, and switch the board on again with it",
-  "usage": "boardsim fault FAULT",
+  "usage": "mintsy fault FAULT",
   "arguments": [
    [
     "fault",
@@ -736,13 +736,13 @@
  {
   "name": "faults",
   "about": "What has been broken",
-  "usage": "boardsim faults",
+  "usage": "mintsy faults",
   "arguments": []
  },
  {
   "name": "repair",
   "about": "Undo a fault and switch the board on again",
-  "usage": "boardsim repair [--fault FAULT]",
+  "usage": "mintsy repair [--fault FAULT]",
   "arguments": [
    [
     "fault",
@@ -753,7 +753,7 @@
  {
   "name": "value",
   "about": "Say what a part is where the drawing does not, like the frequency of a crystal, and switch the board on again; the KiCad files stay as they are",
-  "usage": "boardsim value PART [--value VALUE] [--figures FIGURES]... [--fitted] [--as_drawn]",
+  "usage": "mintsy value PART [--value VALUE] [--figures FIGURES]... [--fitted] [--as_drawn]",
   "arguments": [
    [
     "part",
@@ -780,7 +780,7 @@
  {
   "name": "physics",
   "about": "Whether the copper of the layout takes part: edges that take time, ring and couple, supplies that sag",
-  "usage": "boardsim physics [--level LEVEL]",
+  "usage": "mintsy physics [--level LEVEL]",
   "arguments": [
    [
     "level",
@@ -791,7 +791,7 @@
  {
   "name": "spectrum",
   "about": "What the board radiates while it runs, wire by wire, against the limits for homes at 3 m",
-  "usage": "boardsim spectrum [--ms MS] [--all]",
+  "usage": "mintsy spectrum [--ms MS] [--all]",
   "arguments": [
    [
     "ms",
@@ -806,7 +806,7 @@
  {
   "name": "strike",
   "about": "A discharge of static electricity into a wire that leads to a contact, and where it gets to",
-  "usage": "boardsim strike NET [--kv KV]",
+  "usage": "mintsy strike NET [--kv KV]",
   "arguments": [
    [
     "net",
@@ -821,7 +821,7 @@
  {
   "name": "field",
   "about": "Puts the board into the field of a transmitter, like a phone beside it, and shows what its wires pick up",
-  "usage": "boardsim field [--volts_per_metre VOLTS_PER_METRE] [--mhz MHZ]",
+  "usage": "mintsy field [--volts_per_metre VOLTS_PER_METRE] [--mhz MHZ]",
   "arguments": [
    [
     "volts_per_metre",
@@ -836,7 +836,7 @@
  {
   "name": "compare",
   "about": "Runs the board afresh with ideal wires and with the copper of its layout, and shows what only one of them finds",
-  "usage": "boardsim compare [--ms MS] [--do DO]",
+  "usage": "mintsy compare [--ms MS] [--do DO]",
   "arguments": [
    [
     "ms",
@@ -851,7 +851,7 @@
  {
   "name": "edge",
   "about": "How an edge on a net arrives at each pin and at the wires beside it",
-  "usage": "boardsim edge NET [--way WAY] [--volts]",
+  "usage": "mintsy edge NET [--way WAY] [--volts]",
   "arguments": [
    [
     "net",
@@ -870,7 +870,7 @@
  {
   "name": "program",
   "about": "Give a processor another program and switch the board on again",
-  "usage": "boardsim program PROCESSOR FILE... [--into INTO] [--offset OFFSET] [--over OVER] [--pins PINS]... [--plan]",
+  "usage": "mintsy program PROCESSOR FILE... [--into INTO] [--offset OFFSET] [--over OVER] [--pins PINS]... [--plan]",
   "arguments": [
    [
     "processor",
@@ -905,7 +905,7 @@
  {
   "name": "memory",
   "about": "Read a memory chip or card, or save it to a file",
-  "usage": "boardsim memory PART [--offset OFFSET] [--length LENGTH] [--file FILE]",
+  "usage": "mintsy memory PART [--offset OFFSET] [--length LENGTH] [--file FILE]",
   "arguments": [
    [
     "part",
@@ -928,37 +928,37 @@
  {
   "name": "usb",
   "about": "USB devices of the board that a computer sees, with their serial ports",
-  "usage": "boardsim usb",
+  "usage": "mintsy usb",
   "arguments": []
  },
  {
   "name": "usb connect",
   "about": "Plug all USB devices of the board into this computer, also keyboards, mice, disks and network adapters, which do not come by themselves like the others",
-  "usage": "boardsim usb connect",
+  "usage": "mintsy usb connect",
   "arguments": []
  },
  {
   "name": "usb disconnect",
   "about": "Take them out again, for as long as this board runs; the serial ports are then for the commands here",
-  "usage": "boardsim usb disconnect",
+  "usage": "mintsy usb disconnect",
   "arguments": []
  },
  {
   "name": "setup usb",
   "about": "What an administrator has to allow once for `usb connect`, as commands to run; nothing is run",
-  "usage": "boardsim setup usb",
+  "usage": "mintsy setup usb",
   "arguments": []
  },
  {
   "name": "serial list",
   "about": "Serial ports of the board",
-  "usage": "boardsim serial list",
+  "usage": "mintsy serial list",
   "arguments": []
  },
  {
   "name": "serial read",
   "about": "What a serial port received since the last read",
-  "usage": "boardsim serial read [--port PORT] [--seconds SECONDS] [--until UNTIL]",
+  "usage": "mintsy serial read [--port PORT] [--seconds SECONDS] [--until UNTIL]",
   "arguments": [
    [
     "port",
@@ -977,7 +977,7 @@
  {
   "name": "serial write",
   "about": "Send a line to the board",
-  "usage": "boardsim serial write TEXT [--port PORT] [--raw] [--end END]",
+  "usage": "mintsy serial write TEXT [--port PORT] [--raw] [--end END]",
   "arguments": [
    [
     "text",
@@ -1000,7 +1000,7 @@
  {
   "name": "serial open",
   "about": "Open a serial port, which can reset some boards, or change its speed",
-  "usage": "boardsim serial open [--port PORT] [--baud BAUD]",
+  "usage": "mintsy serial open [--port PORT] [--baud BAUD]",
   "arguments": [
    [
     "port",
@@ -1015,7 +1015,7 @@
  {
   "name": "serial close",
   "about": "Close a serial port",
-  "usage": "boardsim serial close [--port PORT]",
+  "usage": "mintsy serial close [--port PORT]",
   "arguments": [
    [
     "port",
@@ -1026,7 +1026,7 @@
  {
   "name": "capture",
   "about": "Logic analyser: edges, frequencies and decoded bytes of nets",
-  "usage": "boardsim capture NETS... [--seconds SECONDS] [--file FILE] [--keep] [--full]",
+  "usage": "mintsy capture NETS... [--seconds SECONDS] [--file FILE] [--keep] [--full]",
   "arguments": [
    [
     "nets",
@@ -1053,7 +1053,7 @@
  {
   "name": "scope",
   "about": "Oscilloscope: voltages of nets over time",
-  "usage": "boardsim scope NETS... [--seconds SECONDS] [--samples SAMPLES] [--keep] [--full]",
+  "usage": "mintsy scope NETS... [--seconds SECONDS] [--samples SAMPLES] [--keep] [--full]",
   "arguments": [
    [
     "nets",
@@ -1080,7 +1080,7 @@
  {
   "name": "screen",
   "about": "Picture on a display or monitor",
-  "usage": "boardsim screen [--part PART] [--file FILE] [--keep] [--data]",
+  "usage": "mintsy screen [--part PART] [--file FILE] [--keep] [--data]",
   "arguments": [
    [
     "part",
@@ -1103,7 +1103,7 @@
  {
   "name": "sound",
   "about": "Listen to a speaker",
-  "usage": "boardsim sound [--part PART] [--seconds SECONDS] [--file FILE] [--keep] [--data]",
+  "usage": "mintsy sound [--part PART] [--seconds SECONDS] [--file FILE] [--keep] [--data]",
   "arguments": [
    [
     "part",
@@ -1130,7 +1130,7 @@
  {
   "name": "config",
   "about": "What is set in this program: everything, or one setting; with a value, sets it",
-  "usage": "boardsim config [--key KEY] [--value VALUE] [--reset]",
+  "usage": "mintsy config [--key KEY] [--value VALUE] [--reset]",
   "arguments": [
    [
     "key",
@@ -1149,7 +1149,7 @@
  {
   "name": "parts list",
   "about": "Everything in the parts library",
-  "usage": "boardsim parts list [--category CATEGORY]",
+  "usage": "mintsy parts list [--category CATEGORY]",
   "arguments": [
    [
     "category",
@@ -1160,7 +1160,7 @@
  {
   "name": "parts search",
   "about": "Find library entries by name, part number or description",
-  "usage": "boardsim parts search TEXT",
+  "usage": "mintsy parts search TEXT",
   "arguments": [
    [
     "text",
@@ -1171,7 +1171,7 @@
  {
   "name": "parts show",
   "about": "One library entry: datasheet, figures, what is not simulated",
-  "usage": "boardsim parts show ENTRY",
+  "usage": "mintsy parts show ENTRY",
   "arguments": [
    [
     "entry",
@@ -1182,7 +1182,7 @@
  {
   "name": "parts new",
   "about": "Add a part: an entry made from its symbol on a board, and with a new name at `model` a crate that simulates it, with a working example",
-  "usage": "boardsim parts new [--part PART] [--board BOARD] [--model MODEL] [--example EXAMPLE] [--into INTO]",
+  "usage": "mintsy parts new [--part PART] [--board BOARD] [--model MODEL] [--example EXAMPLE] [--into INTO]",
   "arguments": [
    [
     "part",
@@ -1202,14 +1202,14 @@
    ],
    [
     "into",
-    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+    "the library folder that is meant; ~/.config/mintsy/library otherwise"
    ]
   ]
  },
  {
   "name": "parts check",
   "about": "Say what is wrong and what is missing in entries; compiles their models, runs their tests, and tries each part on a bench",
-  "usage": "boardsim parts check [--what WHAT]... [--into INTO]",
+  "usage": "mintsy parts check [--what WHAT]... [--into INTO]",
   "arguments": [
    [
     "what",
@@ -1217,14 +1217,14 @@
    ],
    [
     "into",
-    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+    "the library folder that is meant; ~/.config/mintsy/library otherwise"
    ]
   ]
  },
  {
   "name": "parts edit",
   "about": "The text of an entry, with what is wrong and what is missing in it; with `text`, writes it first",
-  "usage": "boardsim parts edit ENTRY [--text TEXT] [--into INTO]",
+  "usage": "mintsy parts edit ENTRY [--text TEXT] [--into INTO]",
   "arguments": [
    [
     "entry",
@@ -1236,14 +1236,14 @@
    ],
    [
     "into",
-    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+    "the library folder that is meant; ~/.config/mintsy/library otherwise"
    ]
   ]
  },
  {
   "name": "parts models",
   "about": "What can simulate a part, with pins and the figures an entry has to give",
-  "usage": "boardsim parts models [--like LIKE] [--part PART] [--board BOARD]",
+  "usage": "mintsy parts models [--like LIKE] [--part PART] [--board BOARD]",
   "arguments": [
    [
     "like",
@@ -1262,7 +1262,7 @@
  {
   "name": "parts guide",
   "about": "Short reference for whoever writes an entry, a model or its test: every key, what a chip can hear and do, the test bench",
-  "usage": "boardsim parts guide ABOUT",
+  "usage": "mintsy parts guide ABOUT",
   "arguments": [
    [
     "about",
@@ -1273,7 +1273,7 @@
  {
   "name": "parts fetch",
   "about": "Get datasheets from their links; one that is not the document an entry was written from is refused",
-  "usage": "boardsim parts fetch [--what WHAT]... [--file FILE] [--into INTO]",
+  "usage": "mintsy parts fetch [--what WHAT]... [--file FILE] [--into INTO]",
   "arguments": [
    [
     "what",
@@ -1285,14 +1285,14 @@
    ],
    [
     "into",
-    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+    "the library folder that is meant; ~/.config/mintsy/library otherwise"
    ]
   ]
  },
  {
   "name": "parts verify",
   "about": "Compare entries with their datasheets: document, page, quote and value; says what somebody has to check by eye",
-  "usage": "boardsim parts verify [--what WHAT]... [--full] [--into INTO]",
+  "usage": "mintsy parts verify [--what WHAT]... [--full] [--into INTO]",
   "arguments": [
    [
     "what",
@@ -1304,14 +1304,14 @@
    ],
    [
     "into",
-    "the library folder that is meant; ~/.config/boardsim/library otherwise"
+    "the library folder that is meant; ~/.config/mintsy/library otherwise"
    ]
   ]
  },
  {
   "name": "parts build",
   "about": "Compile the models of parts that have code of their own; a program that came ready built has them",
-  "usage": "boardsim parts build [--what WHAT]...",
+  "usage": "mintsy parts build [--what WHAT]...",
   "arguments": [
    [
     "what",
@@ -1322,7 +1322,7 @@
  {
   "name": "parts missing",
   "about": "Parts of a board that the library does not have, or only roughly",
-  "usage": "boardsim parts missing BOARD",
+  "usage": "mintsy parts missing BOARD",
   "arguments": [
    [
     "board",

@@ -104,7 +104,7 @@ mod tests {
     /// Four boards at a time, two of them the same: nothing is made twice, and nothing at the same time as something else.
     #[test]
     fn boards_that_start_together_do_not_fill_the_memory() {
-        let folder = std::env::temp_dir().join(format!("boardsim-store-{}", std::process::id()));
+        let folder = std::env::temp_dir().join(format!("mintsy-store-{}", std::process::id()));
         let (made, busy) = (AtomicU32::new(0), AtomicU32::new(0));
         let make = || {
             assert_eq!(busy.fetch_add(1, Ordering::SeqCst), 0, "two at once");

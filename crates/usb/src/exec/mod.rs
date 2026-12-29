@@ -1,4 +1,4 @@
-//! Runs a real program with the simulated board plugged in: `boardsim exec`.
+//! Runs a real program with the simulated board plugged in: `mintsy exec`.
 //!
 //! The program is not changed and needs no library of ours. It gets a `/dev` and a `/sys` of its own in which the only
 //! USB devices and serial ports are the simulated ones (`files`), and the kernel hands us those of its system calls that
