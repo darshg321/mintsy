@@ -4,11 +4,11 @@ use crate::chipdb::{self, Device};
 use crate::config::{Config, Event};
 use crate::design::Design;
 use crate::figures::Figures;
-use crate::pins::{self, BANK_2, PLL, Pins, Port, SPI_VCC, VCC, VPP, WEAK_OHMS};
+use crate::pins::{BANK_2, PLL, Pins, Port, SPI_VCC, VCC, VPP, WEAK_OHMS};
 use crate::user::User;
 use board::{Fabric, Level, Ns, PartId, PartSpec, PinEvent, PinId, Processor};
+use fpga::pins::Inbox;
 use serde_json::{Value, json};
-use std::collections::VecDeque;
 use std::rc::Rc;
 
 /// How often supplies are looked at that did not cross a logic threshold.
@@ -38,10 +38,7 @@ pub struct Ice40 {
     /// Without its supplies since then.
     dark_since: Ns,
     pub(crate) figures: Figures,
-    events: Vec<PinEvent>,
-    /// Events whose time has not come, in the order of their time: another processor is ahead, or bytes that somebody handed
-    /// over in one piece arrive bit by bit.
-    later: VecDeque<PinEvent>,
+    inbox: Inbox,
     comment: String,
     pub(crate) failure: Option<String>,
 }
@@ -74,8 +71,7 @@ impl Ice40 {
             powered: false,
             dark_since: 0,
             figures,
-            events: Vec::new(),
-            later: VecDeque::new(),
+            inbox: Inbox::default(),
             comment: String::new(),
             failure: None,
         };
@@ -102,7 +98,7 @@ impl Ice40 {
         if powered != self.powered {
             self.powered = powered;
             self.dark_since = self.now;
-            if let Some(core) = self.pins.supply_pin(VCC) {
+            if let Some(core) = self.pins.supplies.pins(VCC).next() {
                 board.load(core, if powered { self.figures.static_amps } else { 0.0 });
             }
             if powered {
@@ -118,7 +114,7 @@ impl Ice40 {
             }
         }
         if let Some(user) = &mut self.user {
-            user.clocks.pll_power = !self.pins.has_supply(PLL) || self.pins.supply(PLL) >= self.figures.core[0];
+            user.clocks.pll_power = !self.pins.supplies.has(PLL) || self.pins.supplies.volts(PLL) >= self.figures.core[0];
         }
         if !powered && self.now - self.dark_since >= PATIENCE {
             self.report_no_power(board);
@@ -129,8 +125,7 @@ impl Ice40 {
 
     /// The supply that keeps the chip in its power-on reset.
     pub(crate) fn weak_supply(&self) -> Option<usize> {
-        let watched = POWER_ON.iter().zip(&self.figures.power_on);
-        watched.map(|(supply, volts)| (*supply, *volts)).find(|(supply, volts)| self.pins.supply(*supply) < *volts).map(|w| w.0)
+        self.pins.supplies.first_below(POWER_ON.into_iter().zip(self.figures.power_on.iter().copied()))
     }
 
     /// CRESET low, or no supply, holds the chip; when it is let go the select pin decides who is the master.
@@ -200,7 +195,7 @@ impl Ice40 {
             }
         };
         if let Some(cdone) = self.pins.cdone {
-            board.drive(cdone, self.pins.supply(SPI_VCC), WEAK_OHMS);
+            board.drive(cdone, self.pins.supplies.volts(SPI_VCC), WEAK_OHMS);
         }
         self.comment.clone_from(&image.comment);
         self.failure = None;
@@ -211,18 +206,9 @@ impl Ice40 {
     // ---- running -------------------------------------------------------------------------------------------------
     /// Takes in what the board did.
     fn hear(&mut self, board: &mut Fabric) {
-        while board.has_events(self.part) {
-            let mut events = std::mem::take(&mut self.events);
-            board.swap_events(self.part, &mut events);
-            for event in &events {
-                if event.at() > self.now {
-                    let place = self.later.partition_point(|other| other.at() <= event.at());
-                    self.later.insert(place, *event);
-                } else {
-                    self.take(event, board);
-                }
-            }
-            self.events = events;
+        while let Some(events) = self.inbox.read(board, self.part, self.now) {
+            events.iter().for_each(|event| self.take(event, board));
+            self.inbox.give_back(events);
         }
     }
 
@@ -240,7 +226,7 @@ impl Ice40 {
                     }
                 } else if Some(pin) == self.pins.creset {
                     self.look_at_reset(level, board);
-                } else if self.pins.is_supply(pin) {
+                } else if self.pins.supplies.is_one(pin) {
                     self.look_after_supplies(board);
                 }
             }
@@ -292,7 +278,7 @@ impl Ice40 {
         self.hear(board);
         while self.now < until {
             let mut stop = until.min(self.check_at);
-            for due in [board.next_event(), self.later.front().map(PinEvent::at), self.config.due(), self.floats_at] {
+            for due in [board.next_event(), self.inbox.next(), self.config.due(), self.floats_at] {
                 stop = due.map_or(stop, |due| stop.min(due));
             }
             let reached = match &mut self.user {
@@ -305,7 +291,7 @@ impl Ice40 {
             self.now = reached;
             board.advance_to(reached);
             self.show(board);
-            while let Some(event) = self.later.pop_front_if(|event| event.at() <= reached) {
+            while let Some(event) = self.inbox.due(reached) {
                 self.take(&event, board);
             }
             self.hear(board);
@@ -346,14 +332,7 @@ impl Processor for Ice40 {
         json!({
             "name": format!("iCE40 {}", self.device.name), "state": state, "time_ns": self.now,
             "cdone": self.user.is_some() || self.loaded.is_some(), "attempts": self.config.attempts,
-            "design": design, "trouble": self.failure, "supplies": self.supplies(),
+            "design": design, "trouble": self.failure, "supplies": self.pins.supplies.status(),
         })
-    }
-}
-
-impl Ice40 {
-    fn supplies(&self) -> Value {
-        let known = pins::SUPPLIES.iter().enumerate().filter(|(index, _)| self.pins.has_supply(*index));
-        known.map(|(index, name)| ((*name).to_string(), json!((self.pins.supply(index) * 1e3).round() / 1e3))).collect()
     }
 }

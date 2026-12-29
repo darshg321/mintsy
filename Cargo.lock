@@ -1416,6 +1416,7 @@ name = "fpga"
 version = "0.2.1"
 dependencies = [
  "board",
+ "serde_json",
 ]
 
 [[package]]

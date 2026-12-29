@@ -5,7 +5,8 @@ use crate::chip::Ice40;
 use crate::config::Failure;
 use crate::design::Design;
 use crate::pins::{PLL, Port, SPI_VCC, SUPPLIES, VCC, VPP};
-use board::{Fabric, Kind, PinId, Severity, Story};
+use board::{Fabric, Kind, Severity, Story};
+use fpga::reports;
 
 /// Special cells that work here.
 const KNOWN_CELLS: [&str; 3] = ["PLL", "RGBA_DRV", "WARMBOOT"];
@@ -15,45 +16,34 @@ fn range([low, high]: [f64; 2]) -> String {
 }
 
 impl Ice40 {
-    /// Volts at a supply, for the evidence.
-    fn with_supply(&self, story: Story, supply: usize) -> Story {
-        story.volts(SUPPLIES[supply], Some(self.pins.supply(supply)))
-    }
-    /// A pin and what it is wired to.
-    fn with_pin(story: Story, board: &Fabric, pin: Option<PinId>) -> Story {
-        let Some(pin) = pin else { return story };
-        let net = board.net_of(pin).map_or_else(|| "not connected".to_string(), |net| format!("on {}", board.net_name(net)));
-        story.shows(board.pin_label(pin), net)
-    }
-
     // ---- supplies and reset ----------------------------------------------------------------------------------
     pub(crate) fn report_no_power(&self, board: &mut Fabric) {
-        let Some(supply) = self.weak_supply() else { return };
-        board.report(Severity::Error, Kind::Silent, &[&self.name], || {
-            self.with_supply(Story::new(format!("{} does not start: a supply is missing or too low", self.name)), supply)
-        });
+        if let Some(supply) = self.weak_supply() {
+            reports::no_power(board, &self.name, &self.pins.supplies, supply);
+        }
     }
     pub(crate) fn judge_supplies(&self, board: &mut Fabric) {
-        let core = self.pins.supply(VCC);
+        let core = self.pins.supplies.volts(VCC);
         let [low, high] = self.figures.core;
         if !(low..=high).contains(&core) {
             board.report(Severity::Warning, Kind::Power, &[&self.name, SUPPLIES[VCC]], || {
                 let story = Story::new(format!("the core supply of {} is outside of its range", self.name));
-                self.with_supply(story, VCC).shows("range", range([low, high]))
+                reports::with_supply(story, &self.pins.supplies, VCC).shows("range", range([low, high]))
             });
         }
-        if self.pins.supply(VPP) < self.figures.vpp_min {
+        if self.pins.supplies.volts(VPP) < self.figures.vpp_min {
             board.report(Severity::Warning, Kind::Power, &[&self.name, SUPPLIES[VPP]], || {
                 let sentence =
                     format!("the supply {} of {} is too low for its flash port and oscillators", SUPPLIES[VPP], self.name);
-                self.with_supply(Story::new(sentence), VPP).shows("needs", format!("{} V", self.figures.vpp_min))
+                reports::with_supply(Story::new(sentence), &self.pins.supplies, VPP)
+                    .shows("needs", format!("{} V", self.figures.vpp_min))
             });
         }
     }
     pub(crate) fn report_open_reset(&self, board: &mut Fabric) {
         let pin = self.pins.creset;
         let story = Story::new(format!("the reset input of {} floats, so the chip may reset itself at any time", self.name));
-        let story = Self::with_pin(story, board, pin);
+        let story = reports::with_pin(story, board, pin);
         board.report(Severity::Error, Kind::Level, &[&self.name], || story);
     }
 
@@ -75,8 +65,7 @@ impl Ice40 {
     pub(crate) fn explain(&mut self, failure: &Failure, board: &mut Fabric) {
         let Failure { fault, bytes, master, first } = failure;
         let name = &self.name;
-        // no fault of the board, if it is the flash that says so
-        let is_empty = *master && board.spi_answered() && !first.is_empty() && first.iter().all(|byte| *byte == 0xFF);
+        let is_empty = *master && reports::is_empty_flash(board, first);
         let sentence = if is_empty {
             format!("{name} stays unconfigured: it finds no bitstream in its flash, only FF, as in an empty one")
         } else if *master {
@@ -84,16 +73,12 @@ impl Ice40 {
         } else {
             format!("{name} stays unconfigured: it cannot use the bitstream that it was sent")
         };
-        let first: Vec<String> = first.iter().map(|byte| format!("{byte:02X}")).collect();
-        let mut story = Story::new(sentence)
-            .shows("first bytes", first.join(" "))
-            .shows("bytes read", bytes.to_string())
-            .shows("problem", fault.to_string());
+        let mut story = reports::with_bytes(Story::new(sentence), first, *bytes, &fault.to_string());
         for port in [Port::Clock, Port::Select, Port::Output, Port::Input] {
-            story = Self::with_pin(story, board, self.pins.port(port));
+            story = reports::with_pin(story, board, self.pins.port(port));
         }
         self.failure = Some(story.sentence.clone());
-        let story = self.with_supply(story, SPI_VCC);
+        let story = reports::with_supply(story, &self.pins.supplies, SPI_VCC);
         let kind = if is_empty { Kind::Program } else { Kind::Silent };
         board.report(Severity::Error, kind, &[name, "bitstream"], || story);
     }
@@ -109,7 +94,7 @@ impl Ice40 {
     pub(crate) fn report_design(&self, design: &Design, image: &Bitstream, board: &mut Fabric) {
         let name = &self.name;
         for trouble in &design.troubles {
-            board.report(Severity::Warning, trouble.kind, &[name, trouble.about], || format!("{name}: {}", trouble.message));
+            reports::trouble(board, name, trouble.kind, trouble.about, &trouble.message);
         }
         for port in design.specials.iter().filter(|port| !KNOWN_CELLS.contains(&port.cell.kind)) {
             let block = format!("SB_{}", port.cell.kind);
@@ -123,9 +108,7 @@ impl Ice40 {
             });
         }
         if design.engine.oscillates() {
-            board.report(Severity::Warning, Kind::Program, &[name, "gates"], || {
-                format!("gates of the design in {name} drive each other in a circle and never settle")
-            });
+            reports::never_settles(board, name);
         }
     }
     /// When the pads have come alive, and once more a little later.
@@ -136,7 +119,7 @@ impl Ice40 {
             board.report(Severity::Warning, kind, &[name, "PLL"], || format!("{name}: {text}"));
         }
         if user.clocks.has_pll() && !user.clocks.pll_power {
-            let volts = self.pins.supply(PLL);
+            let volts = self.pins.supplies.volts(PLL);
             board.report(Severity::Error, Kind::Power, &[name, SUPPLIES[PLL]], || {
                 Story::new(format!("the PLL that the design in {name} uses has no supply")).volts(SUPPLIES[PLL], Some(volts))
             });
@@ -145,31 +128,17 @@ impl Ice40 {
     pub(crate) fn report_dead_banks(&self, board: &mut Fabric) {
         let Some(user) = &self.user else { return };
         for (place, _) in user.used().filter(|(place, pad)| (pad.is_output || pad.is_input) && !self.pins.is_fed(*place)) {
-            let (label, bank) = (board.pin_label(self.pins.pads[place].pin), self.pins.bank_name(place));
-            board.report(Severity::Error, Kind::Power, &[&self.name, bank], || {
-                let sentence = format!("the design in {} uses pins whose supply {bank} is missing", self.name);
-                Story::new(sentence).shows("pin", label)
-            });
+            reports::dead_bank(board, &self.name, self.pins.pads[place].pin, self.pins.bank_name(place));
         }
     }
     /// What a real board leaves to chance: inputs that nobody drives, and a PLL without a clock.
     pub(crate) fn report_open_inputs(&self, board: &mut Fabric) {
         let Some(user) = &self.user else { return };
         for (place, _) in user.used().filter(|(_, pad)| pad.is_input && !pad.is_output && pad.pull_up.is_none()) {
-            let pin = self.pins.pads[place].pin;
-            if board.volts(pin).is_none() && board.clock(pin).is_none() {
-                let label = board.pin_label(pin);
-                let net = board.net_of(pin).map_or_else(|| label.clone(), |net| board.net_name(net).to_owned());
-                board.report(Severity::Info, Kind::Level, &[&self.name, &net], || {
-                    format!("the design in {} reads {label}, which floats: it may read as anything", self.name)
-                });
-            }
+            reports::open_input(board, &self.name, self.pins.pads[place].pin);
         }
         if user.clocks.lacks_reference(&user.design.engine) {
-            // the clock may come later
-            board.report(Severity::Warning, Kind::Silent, &[&self.name, "PLL"], || {
-                format!("the PLL in {} does not run: no clock arrives at its reference input", self.name)
-            });
+            reports::no_reference(board, &self.name);
         }
     }
 }
