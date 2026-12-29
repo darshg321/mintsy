@@ -134,7 +134,8 @@ fn run(model: &models::Model, rule: &Rule, usual: f64) -> Result<Trial, String> 
     let mut nets: Vec<String> = parts.iter().flat_map(|part| &part.pins).filter_map(|pin| pin.net.clone()).collect();
     nets.sort();
     nets.dedup();
-    let spec = BoardSpec { name: "trial".into(), processors: vec![BENCH.into()], nets, parts, faults: Vec::new() };
+    let mut spec = BoardSpec { name: "trial".into(), processors: vec![BENCH.into()], nets, parts, faults: Vec::new() };
+    board::needs::fit(&mut spec);
     let mut fabric = Fabric::new(&spec, crate::model).map_err(|error| error.to_string())?;
     let at = |fabric: &Fabric, net: &str| -> Option<PinId> { fabric.pin_of(*fabric.processors().first()?, net) };
     let drive = |fabric: &mut Fabric, net: &str, volts: f64| {

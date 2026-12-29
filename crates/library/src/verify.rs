@@ -112,6 +112,32 @@ impl Verifier {
             functions.extend(own.functions.clone());
             part(&format!("match[{number}]."), &own.rules, &own.package, &functions);
         }
+        let own = |(number, own): (usize, &'_ crate::entry::Match)| (format!("match[{number}]."), own.capacitor.clone());
+        let lists = std::iter::once((String::new(), entry.capacitor.clone())).chain(entry.matches.iter().enumerate().map(own));
+        for (at, capacitors) in lists {
+            for (number, one) in capacitors.iter().enumerate() {
+                // the same range of resistance and distance would need units of their own: those are for the eye
+                let sizes: Vec<f64> =
+                    [Some(one.uf).filter(|uf| *uf > 0.0), one.left_uf, one.uf_max].into_iter().flatten().collect();
+                let judge = |quotes: &[String]| match compare("size_uf", &serde_json::json!(sizes), quotes) {
+                    Says::TheSame if one.ohms.is_some() || one.mm.is_some() => {
+                        Says::Unclear("the range of the series resistance or the distance".to_owned())
+                    }
+                    says => says,
+                };
+                facts.push(self.fact(entry, roots, format!("{at}capacitor[{number}]"), &one.cite(), &judge));
+                if let Some(page) = one.close {
+                    let mut says = |word: &str| {
+                        let quote = [word.to_owned()];
+                        let cite = Cite { page: Some(page), quote: &quote, ..one.cite() };
+                        let cite = Cite { derived: "", ..cite };
+                        self.fact(entry, roots, format!("{at}capacitor[{number}].close"), &cite, &|_| Says::TheSame)
+                    };
+                    let found = ["close", "near", "short"].map(&mut says);
+                    facts.extend(found.into_iter().min_by_key(|fact| fact.verdict));
+                }
+            }
+        }
         let own = |(number, own): (usize, &'_ crate::entry::Match)| (format!("match[{number}]."), own.cell.clone());
         for (at, cells) in std::iter::once((String::new(), entry.cell.clone())).chain(entry.matches.iter().enumerate().map(own)) {
             for (number, cell) in cells.iter().enumerate() {

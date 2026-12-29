@@ -32,10 +32,15 @@ pub struct Project {
     /// "2026-12-28 01:15"
     used: String,
     errors: Option<u64>,
+    /// The name of its session, which can be one of another program.
     running: Option<String>,
     trouble: Option<String>,
 }
 impl Project {
+    /// A board that another program runs without a project.
+    fn is_only_running(&self) -> bool {
+        self.folder.is_empty()
+    }
     fn read(line: &Value) -> Self {
         let text = |key: &str| line[key].as_str().map(str::to_owned);
         let run = &line["last_run"];
@@ -57,8 +62,6 @@ struct Loading {
     asked: Asked,
     path: String,
     since: Instant,
-    /// A board of another program is being switched off, to be loaded here.
-    is_stopping: bool,
     /// What the window showed when this was asked for. By the time of the answer it can show the new board already.
     before: Option<String>,
 }
@@ -69,7 +72,8 @@ pub struct Start {
     pub is_open: bool,
     /// Used last first.
     pub projects: Vec<Project>,
-    listing: Option<Asked>,
+    /// The projects, and the boards that run on this computer.
+    listing: Option<(Asked, Asked)>,
     /// The list has to be asked for again.
     is_old: bool,
     /// Something lay over the page that may have changed the list.
@@ -82,8 +86,6 @@ pub struct Start {
     failed: Option<String>,
     /// Boards that come with the program.
     examples: Vec<(String, PathBuf)>,
-    /// The board that runs in another program: path, and the name of its session.
-    elsewhere: Option<(String, String)>,
     /// The file dialog of the system is open.
     asked: Option<Asked>,
     pub question: Option<Question>,
@@ -98,12 +100,18 @@ impl Start {
     }
     /// `more`: what `load` is told besides the board.
     pub fn load(&mut self, link: &Link, path: &str, more: Value, before: Option<String>) {
-        (self.failed, self.elsewhere, self.question) = (None, None, None);
+        (self.failed, self.question) = (None, None);
         crate::link::forget_work();
         let path = expand(path.trim()).to_string_lossy().into_owned();
         let mut given = more;
         given["board"] = json!(path);
-        self.loading = Some(Loading { asked: link.ask("load", given), path, since: Instant::now(), is_stopping: false, before });
+        self.loading = Some(Loading { asked: link.ask("load", given), path, since: Instant::now(), before });
+    }
+    /// Shows a board that another program runs, without a project of it.
+    fn join(&mut self, link: &Link, name: &str, before: Option<String>) {
+        self.failed = None;
+        let asked = link.ask("use", json!({ "name": name }));
+        self.loading = Some(Loading { asked, path: String::new(), since: Instant::now(), before });
     }
     pub const fn is_loading(&self) -> bool {
         self.loading.is_some()
@@ -112,7 +120,11 @@ impl Start {
     pub fn others<'a>(&'a self, board: Option<&Arc<Board>>) -> impl Iterator<Item = &'a Project> {
         let own = board.and_then(|board| board.project.clone());
         let is_other = move |project: &&Project| own.as_ref().is_none_or(|own| own.as_path() != Path::new(&project.folder));
-        self.projects.iter().filter(|project| project.trouble.is_none()).filter(is_other)
+        self.projects.iter().filter(|project| project.trouble.is_none() && !project.is_only_running()).filter(is_other)
+    }
+    /// Names of the boards that run, whoever has switched them on.
+    pub fn running(&self) -> impl Iterator<Item = &str> {
+        self.projects.iter().filter_map(|project| project.running.as_deref())
     }
     pub fn fail(&mut self, error: String) {
         (self.failed, self.is_open) = (Some(error), true);
@@ -149,43 +161,51 @@ pub fn catch_up(app: &mut App) {
             Err(error) => app.start.failed = Some(error),
         }
     }
-    if let Some(answer) = app.start.listing.as_ref().and_then(Asked::take) {
-        app.start.listing = None;
-        match answer {
+    if let Some((projects, running)) = app.start.listing.take_if(|(projects, running)| projects.is_there() && running.is_there())
+    {
+        match projects.take().unwrap_or(Ok(Value::Null)) {
             Ok(list) => {
                 app.start.projects = list["projects"].as_array().into_iter().flatten().map(Project::read).collect();
+                let running = running.take().and_then(Result::ok).unwrap_or_default();
+                let others = without_project(&app.link, &app.start.projects, &running);
+                app.start.projects.splice(0..0, others);
             }
             Err(error) => app.start.failed = Some(error),
         }
     }
+    if app.link.boards_changed(app.start.is_open || app.board.is_none()) {
+        app.start.is_old = true;
+    }
     if app.start.is_old && app.start.listing.is_none() {
         app.start.is_old = false;
-        app.start.listing = Some(app.link.ask("projects", json!({})));
+        app.start.listing = Some((app.link.ask("projects", json!({})), app.link.ask("sessions", json!({}))));
     }
 }
+/// Boards that other programs run and keep nothing of.
+fn without_project(link: &Link, projects: &[Project], sessions: &Value) -> Vec<Project> {
+    let sessions = sessions["sessions"].as_array().into_iter().flatten().filter(|session| session["trouble"].is_null());
+    let names = sessions.filter_map(|session| session["name"].as_str());
+    let is_new = |name: &&str| !link.has(name) && projects.iter().all(|project| project.running.as_deref() != Some(name));
+    names.filter(is_new).map(|name| Project::read(&json!({ "name": name, "running": name }))).collect()
+}
+/// What is good to know about a board that a terminal or an agent has switched on.
+pub const ELSEWHERE: &str = "Another program runs this board, a terminal or an agent. You both see and do the same, and it goes on when this window is closed.";
+
 fn loaded(app: &mut App, loading: Loading, answer: Result<Value, String>) {
-    let Loading { path, is_stopping, before, .. } = loading;
+    let Loading { path, before, .. } = loading;
     match answer {
-        Ok(_) if is_stopping => app.start.load(&app.link, &path, json!({}), before),
-        Ok(board) if board["attached"] == true && board["name"] != before.as_deref().unwrap_or_default() => {
-            let session = board["name"].as_str().unwrap_or_default().to_owned();
-            app.start.elsewhere = Some((path, session));
-            // the one that is here stays the one that commands are for
-            if let Some(own) = before {
-                app.tell("use", json!({ "name": own }));
-            }
-            app.start.is_open = true;
-        }
         Ok(board) => {
             // the window shows one board, and what nobody sees should not go on running
-            let name = board["name"].as_str().unwrap_or_default();
+            let name = board["name"].as_str().or(board["current"].as_str()).unwrap_or_default();
             let others =
                 if host::IN_BROWSER { before.into_iter().filter(|old| old != name).collect() } else { app.link.others(name) };
             for old in others {
                 app.tell("stop", json!({ "name": old }));
             }
-            // whoever opens again what is open wants it as its files are now: they were changed in KiCad, or dropped on the page once more
-            if board["attached"] == true {
+            if !app.link.has(name) {
+                app.say(ELSEWHERE);
+            } else if board["attached"] == true {
+                // whoever opens again what is open wants it as its files are now: they were changed in KiCad, or dropped on the page once more
                 app.tell("reset", json!({}));
             }
             app.start.from = path;
@@ -226,8 +246,8 @@ enum Wish {
     Pick,
     Show(PathBuf),
     Form(&'static str, String),
-    /// The board of another program is to be switched off and loaded here.
-    TakeOver,
+    /// A board of another program that has no project.
+    Join(String),
 }
 
 pub fn show(app: &mut App, ui: &mut Ui) {
@@ -277,24 +297,21 @@ pub fn show(app: &mut App, ui: &mut Ui) {
         }
         Some(Wish::Show(folder)) => app.link.show_in_files(&folder),
         Some(Wish::Form(command, name)) => app.palette = Some(Palette::form(command).with("name", &name)),
-        Some(Wish::TakeOver) => {
-            if let Some((path, session)) = app.start.elsewhere.take() {
-                let asked = app.link.ask("stop", json!({ "name": session }));
-                app.start.loading = Some(Loading { asked, path, since: Instant::now(), is_stopping: true, before: app.shown() });
-            }
-        }
+        Some(Wish::Join(name)) => app.start.join(&app.link, &name, app.shown()),
     }
 }
 
 /// Files can be dropped anywhere on the window.
 pub fn drops(app: &mut App, ui: &Ui) {
-    let (hovers, dropped) = ui
-        .input(|input| (!input.raw.hovered_files.is_empty(), input.raw.dropped_files.first().map(|file| file.path().to_owned())));
+    let (hovers, dropped) = ui.input(|input| {
+        let dropped: Vec<PathBuf> = input.raw.dropped_files.iter().map(|file| file.path().to_owned()).collect();
+        (!input.raw.hovered_files.is_empty(), dropped)
+    });
     if hovers {
         let room = ui.content_rect().shrink(8.0);
         ui.painter().rect_stroke(room, 6.0, Stroke::new(2.0, theme::of(ui).accent), StrokeKind::Inside);
     }
-    if let Some(path) = dropped.filter(|path| !app.start.is_loading() && !app.offer_program(path)) {
+    if let Some(path) = dropped.first().filter(|_| !app.start.is_loading() && !app.offer_programs(&dropped)) {
         app.load(&path.to_string_lossy());
     }
 }
@@ -396,15 +413,6 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
             ui.add(egui::Label::new(crate::glance::sentence(failed)).wrap().selectable(true));
         });
     }
-    if let Some((_, session)) = &app.start.elsewhere {
-        ui.add_space(4.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.label(format!("{session} runs already in another program, a terminal or an agent."));
-            if ui.add(Button::new("Switch it off there and open it here")).clicked() {
-                wish = Some(Wish::TakeOver);
-            }
-        });
-    }
     #[cfg(target_arch = "wasm32")]
     {
         ui.add_space(18.0);
@@ -441,6 +449,8 @@ fn page(app: &mut App, ui: &mut Ui) -> Option<Wish> {
     });
     wish
 }
+
+const ONLY_RUNNING: &str = "In another program, a terminal or an agent, which keeps nothing of it";
 
 /// A project in the list: its picture, what it is called and where it is, and how it was the last time.
 fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
@@ -484,13 +494,17 @@ fn line(app: &mut App, ui: &mut Ui, project: &Project) -> Option<Wish> {
             let used = dim(ui, &project.used).font(theme::small());
             ui.label(used);
             ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
-                let text = project.trouble.clone().unwrap_or_else(|| short_path(&project.folder));
+                let about = || if project.is_only_running() { ONLY_RUNNING.to_owned() } else { short_path(&project.folder) };
+                let text = project.trouble.clone().unwrap_or_else(about);
                 let text = RichText::new(text).color(if project.trouble.is_some() { c.warning } else { c.dim });
                 cut_label(ui, text);
             });
         });
     });
     icons::focus_ring(ui, &response);
+    if project.is_only_running() {
+        return response.clicked().then(|| Wish::Join(project.name.clone()));
+    }
     response.context_menu(|ui| {
         ui.set_min_width(230.0);
         let mut entry = |ui: &mut Ui, says: &str, does: Wish| {

@@ -27,6 +27,20 @@ vin_max = { value = 5.5, page = 6, source = "electrical characteristics", quote 
 amps_max = { value = 0.36, page = 6, source = "electrical characteristics, output current limit, lowest", quote = "ILIM Output current limit 360 700 mA" }
 quiescent_ua = { value = 34, page = 6, source = "electrical characteristics, ground pin current, typical", quote = "IGND Ground pin current IOUT = 0 mA 34 60 µA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 0
+page = 1
+source = "description"
+quote = "to ensure stability without an input or output capacitor"
+
+[[capacitor]]
+at = "IN"
+uf = 0
+page = 1
+source = "description"
+quote = "to ensure stability without an input or output capacitor"
+
 [[package]]
 footprint = ["*X2SON*", "*DQN*"]
 pads = { 1 = "OUT", 2 = "GND", 3 = "EN", 4 = "IN", 5 = "GND" }

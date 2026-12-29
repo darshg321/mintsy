@@ -776,3 +776,17 @@ fn a_wire_to_a_part_that_is_not_fitted_is_no_loose_end() {
     };
     assert_eq!((ends(vec![buffer("/LAMP"), led]), ends(vec![buffer("/LAMP")])), (0, 1));
 }
+
+/// What the data sheet of the part in the symbol asks for says nothing about the part that is really there.
+#[test]
+fn a_stand_in_does_not_lend_what_it_needs() {
+    let pads: Pads = &[("1", "GND", "GND"), ("2", "VO", "+3V3"), ("3", "VI", "+5V")];
+    let footprint = "Package_TO_SOT_SMD:SOT-223-3_TabPin2";
+    let needs = |value: &str| {
+        let found = identified(&part("U1", value, "Regulator_Linear:AMS1117-3.3", footprint, pads));
+        let chip = found.part.unwrap_or_else(|| panic!("{value}"));
+        (chip.model.clone(), board::needs::Need::of(&chip).len())
+    };
+    assert_eq!(needs("AMS1117-3.3"), ("Ldo".to_owned(), 1));
+    assert_eq!(needs("AP7361C"), ("Ldo".to_owned(), 0));
+}

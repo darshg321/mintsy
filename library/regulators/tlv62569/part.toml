@@ -38,6 +38,24 @@ amps_max = { value = 3.0, page = 5, source = "electrical characteristics, high-s
 quiescent_ua = { value = 35, page = 4, source = "electrical characteristics, not switching", quote = "Quiescent current into VIN pin Not switching 35 uA" }
 source_nh = { value = 280, page = 12, source = "figure 18, read from the plot", quote = "Load Step 0.8 A to 2 A, 1A/µs slew rate", derived = "0.2 V for 1.2 A with 10 uF: (V / I)^2 * C" }
 
+[[capacitor]]
+at = "coil"
+uf = 10
+close = 13
+without = "fails"
+page = 10
+source = "8.2.2.5 input and output capacitor selection"
+quote = "The TLV62569 is designed to operate with an output capacitor of 10 µF to 47 µF"
+
+[[capacitor]]
+at = "VIN"
+uf = 4.7
+close = 13
+without = "fails"
+page = 10
+source = "8.2.2.5 input and output capacitor selection"
+quote = ["The input capacitor is the low impedance energy source for the converter that helps provide stable operation", "4.7-μF input capacitance is sufficient"]
+
 [[package]]
 footprint = ["", "*SOT-23-5*", "*SOT23-5*"]
 page = 3

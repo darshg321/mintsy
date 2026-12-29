@@ -20,7 +20,8 @@ FB = ["VFB", "VSENSE", "FEEDBACK"]
 EN = ["ENA", "ON", "CE", "SHDN"]
 VIN = ["IN", "PVIN", "AVIN"]
 GND = ["PGND", "AGND", "GNDPAD"]
-NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+BST = ["BOOT", "VBST", "CB", "BS", "CBOOT"]
+NC = ["SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
 vref = { value = 1.221, page = 5, source = "section 5.5, typical", quote = "FB voltage TJ = 25°C 1.202 1.221 1.239 V" }
@@ -38,12 +39,31 @@ duty_max = { value = 0.89, page = 5, source = "section 5.5, typical", quote = "M
 amps_max = { value = 5.0, page = 5, source = "section 5.5, high-side peak current limit, typical", quote = "High-side peak current limit 4.0 5.0 6.0 A" }
 quiescent_ua = { value = 2000, page = 5, source = "section 5.5, not switching, typical", quote = "VIN quiescent current Non-switching, VSENSE = 2V, PH pin open 2 4.4 mA" }
 
+[[capacitor]]
+at = "VIN"
+uf = 10
+close = 3
+smaller = true
+without = "fails"
+page = 13
+source = "7.2.1.2.3 input capacitors"
+quote = ["The TPS5430 requires an input decoupling capacitor", "The recommended value for the decoupling capacitor, C1, is 10μF", "a smaller value decoupling capacitor can be used"]
+
+[[capacitor]]
+at = "BST"
+to = "SW"
+uf = 0.01
+without = "fails"
+page = 3
+source = "table 4-1, BOOT"
+quote = "Connect 0.01μF low ESR capacitor from BOOT pin to PH pin"
+
 [[package]]
 footprint = ["", "*SO*8*", "*SOIC-8*"]
 page = 3
 source = "table 4-1, and figure 4-1 for the numbers; pad 9 is the exposed pad"
 quote = ["Boost capacitor ... BOOT 1", "NC 2, 3", "VSENSE 4", "On and off control. ... ENA 5", "GND 6", "Input supply voltage. ... VIN 7", "PH 8"]
-pads = { 1 = "NC", 2 = "NC", 3 = "NC", 4 = "FB", 5 = "EN", 6 = "GND", 7 = "VIN", 8 = "SW", 9 = "GND" }
+pads = { 1 = "BST", 2 = "NC", 3 = "NC", 4 = "FB", 5 = "EN", 6 = "GND", 7 = "VIN", 8 = "SW", 9 = "GND" }
 
 [[match]]
 when = [{ id = ["TPS5430*"] }]

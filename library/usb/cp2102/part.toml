@@ -55,6 +55,13 @@ vbus_volts_max = { value = 5.8, page = 5, source = "table 1, any I/O pin", quote
 vbus_volts = { value = 1.8, page = 13, source = "table 8, typical; from 1.0 V to 4.0 V", quote = "VBUS Detection Input Threshold 1.0 1.8 4.0 V" }
 pull_up_ohms = { value = 130000, page = 5, source = "table 3, input leakage current, typical, at 3.3 V", quote = "Input Leakage Current — 25 50 µA", derived = "3.3 V / 25 µA" }
 
+[[capacitor]]
+at = "VREGIN"
+uf = 1
+page = 13
+source = "note below table 8"
+quote = "0.1 µF in parallel with 1.0 µF) be provided on the REGIN input"
+
 [[package]]
 footprint = ["*QFN-28*", "*MLP-28*", "*QFN28*"]
 page = 6

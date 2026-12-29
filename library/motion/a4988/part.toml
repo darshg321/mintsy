@@ -37,6 +37,32 @@ shutdown_hysteresis_c = { value = 15, page = 4, source = "electrical characteris
 pull_down_ohms = { value = 100000, page = 7, source = "microstep select; that of MS2 has 50 kΩ", quote = "MS3 pins have a 100 kΩ pull-down resistance" }
 microsteps = { value = [1, 2, 4, 8, 1, 1, 1, 16], page = 6, source = "table 1, by MS3, MS2 and MS1; three of the eight are not in it", quote = ["L L L Full Step", "H L L Half Step", "L H L Quarter Step", "H H L Eighth Step", "H H H Sixteenth Step"], derived = "full step 1, half step 2, and so on; 1 where the table says nothing" }
 
+[[capacitor]]
+at = "CP1"
+to = "CP2"
+uf = 0.1
+without = "fails"
+page = 9
+source = "charge pump"
+quote = "A 0.1 µF ceramic capacitor should be connected between CP1 and CP2"
+
+[[capacitor]]
+at = "VCP"
+to = "VM"
+uf = 0.1
+without = "fails"
+page = 9
+source = "charge pump"
+quote = "a 0.1 µF ceramic capacitor is required between VCP and VBB"
+
+[[capacitor]]
+at = "VREG"
+uf = 0.22
+without = "fails"
+page = 10
+source = "VREG"
+quote = "The VREG pin must be decoupled with a 0.22 µF ceramic capacitor to ground"
+
 [[package]]
 footprint = ["*QFN-28*"]
 page = 18

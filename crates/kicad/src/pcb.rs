@@ -140,14 +140,37 @@ impl Pcb {
         Netlist { notes, ..Netlist::assemble(components, nets) }
     }
 
-    /// Tells the parts what is marked at the pads of their footprints.
+    /// Tells the parts what is marked at the pads of their footprints, and where these are.
     pub fn mark(&self, netlist: &mut Netlist) {
-        for part in self.parts.iter().filter(|part| part.marks.is_some()) {
+        for part in self.parts.iter().filter(|part| part.marks.is_some() || !part.places.is_empty()) {
             if let Some(component) = netlist.components.iter_mut().find(|component| component.reference == part.reference) {
                 component.marks.clone_from(&part.marks);
+                component.places.clone_from(&part.places);
             }
         }
     }
+}
+
+/// More pads than a button or a small connector has: their places say nothing that is asked for.
+const FEW_PADS: usize = 8;
+
+/// The place of each pad with a number; of several with the same one the middle.
+fn places(footprint: Node) -> BTreeMap<String, (f64, f64)> {
+    let mut found: BTreeMap<String, Vec<(f64, f64)>> = BTreeMap::new();
+    for pad in footprint.children("pad") {
+        let place = pad.child("at").and_then(|at| Some((at.number(0)?, at.number(1)?)));
+        if let (Some(number), Some(place)) = (pad.arg(0).filter(|number| !number.is_empty()), place) {
+            found.entry(number.to_owned()).or_default().push(place);
+        }
+    }
+    if found.len() > FEW_PADS {
+        return BTreeMap::new();
+    }
+    let middle = |all: Vec<(f64, f64)>| {
+        let count = all.len() as f64;
+        (all.iter().map(|place| place.0).sum::<f64>() / count, all.iter().map(|place| place.1).sum::<f64>() / count)
+    };
+    found.into_iter().map(|(number, all)| (number, middle(all))).collect()
 }
 
 /// Where a footprint sits.
@@ -291,6 +314,7 @@ impl Reader {
             fields: fields.map(|(name, text)| (name.to_owned(), text.to_owned())).collect(),
             fitted: !words.any(|word| word == "dnp"),
             marks: arrow::of_footprint(node),
+            places: places(node),
             ..Component::default()
         });
         let first = pcb.items.len();

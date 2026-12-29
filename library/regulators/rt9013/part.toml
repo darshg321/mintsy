@@ -34,6 +34,23 @@ enable_volts = { value = 1.6, page = 4, source = "electrical characteristics, EN
 disable_volts = { value = 0.6, page = 4, source = "electrical characteristics, EN threshold", quote = "Logic-Low VIL 0 -- 0.6" }
 quiescent_ua = { value = 25, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current (Note 5) IQ VEN = 5V, IOUT = 0mA -- 25 50 μA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+without = "oscillates"
+page = 8
+source = "applications information"
+quote = "Using a ceramic capacitor whose value is at least 1μF with ESR is > 5mΩ on the RT9013 output ensures stability"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+mm = 12.7
+without = "fails"
+page = 8
+source = "applications information"
+quote = ["Using a capacitor whose value is > 1μF/X7R on the RT9013 input", "The input capacitor must be located a distance of not more than 0.5 inch from the input pin of the IC"]
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
 page = 2

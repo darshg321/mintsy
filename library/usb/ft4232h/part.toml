@@ -74,6 +74,14 @@ pull_up_ohms = { value = 75000, page = 26, source = "table 5.3, input pull-up, t
 supply_vregin_ua = { value = 70000, page = 25, source = "table 5.2, core supply current Icc1, normal operation, typical", quote = "Icc1 --- 70 --- mA" }
 supply_vphy_ua = { value = 30000, page = 26, source = "PHY operating supply current, high speed, typical", quote = "Iccphy --- 30 60 mA" }
 
+[[capacitor]]
+at = "VREGOUT"
+uf = 3.3
+without = "fails"
+page = 28
+source = "6.1"
+quote = "This requires a minimum of a 3.3uF filter capacitor"
+
 [[package]]
 footprint = ["*LQFP-64*", "*LQFP64*", "*QFN-64*", "*QFN64*"]
 page = 8

@@ -52,6 +52,14 @@ control_bus = { value = ["TXLED", "RXLED", "TXDEN", "", "", "", "", ""], page = 
 pull_up_ohms = { value = 200000, page = 8, source = "table 1, note", quote = "these pins are pulled to VCCIO via internal 200kΩ resistors" }
 supply_vregin_ua = { value = 15000, page = 16, source = "table 6, Icc1, normal operation, typical", quote = "Icc1 Operating Supply Current - 15 - mA Normal Operation" }
 
+[[capacitor]]
+at = "VREGOUT"
+uf = 0.1
+without = "fails"
+page = 8
+source = "table 3.2, 3V3OUT"
+quote = "This pin should be decoupled to ground using a 100nF capacitor"
+
 [[package]]
 footprint = ["*SSOP-28*"]
 page = 8

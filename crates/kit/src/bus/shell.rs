@@ -5,7 +5,8 @@
 //! Chips with commands instead leave `FRAMING` alone and get the bytes one by one.
 use crate::electrical::Appetite;
 use board::{
-    Branch, Ctx, Figures, I2cTarget, Kind, Level, Model, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget, Story,
+    Branch, Ctx, Figures, I2cTarget, Kind, Level, Model, Mount, Ns, Part, PartSpec, PinId, Screen, Setting, Severity, SpiTarget,
+    Story,
 };
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
@@ -121,6 +122,9 @@ pub trait Device {
     }
     fn set(&mut self, io: &mut Io, key: &str, value: &Value) -> Result<(), String>;
     fn screen(&mut self) -> Option<&Screen> {
+        None
+    }
+    fn mount(&self) -> Option<Mount> {
         None
     }
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
@@ -548,6 +552,9 @@ impl<D: Device> Part for Shell<D> {
     }
     fn screen(&mut self) -> Option<&Screen> {
         self.device.screen()
+    }
+    fn mount(&self) -> Option<Mount> {
+        self.device.mount()
     }
     fn contents(&mut self) -> Option<&mut Vec<u8>> {
         self.device.contents()

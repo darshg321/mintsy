@@ -29,5 +29,21 @@ amps_max = { value = 0.5, page = 11, source = "electrical characteristics, maxim
 quiescent_ua = { value = 30, page = 11, source = "electrical characteristics, ground pin current, typical", quote = "Ground Pin Current IQ No load +25°C 30 40" }
 discharge_ohms = { value = 260, page = 11, source = "electrical characteristics, discharge transistor", quote = "+25°C 260" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+without = "fails"
+page = 1
+source = "general description"
+quote = ["The device is designed to work with a 1-µ F input and", "a 1-µ F output ceramic capacitor"]
+
+[[capacitor]]
+at = "IN"
+uf = 1
+without = "fails"
+page = 5
+source = "pin description, IN"
+quote = "Bypass with a 1μF capacitor to GND"
+
 [[match]]
 when = [{ id = ["RS3236-{volts}Y*"] }]

@@ -443,6 +443,55 @@ fn a_document_is_taken_only_if_it_is_the_right_one() {
     assert_eq!(sheet(String::new()).accept(&from, &to), Ok(hash));
 }
 
+/// Whatever makes a supply says which capacitors it needs, or why nobody knows.
+#[test]
+fn regulators_say_which_capacitors_they_need() {
+    /// Their data sheets show capacitors in pictures only, without a word about the size.
+    const SILENT: [&str; 1] = ["tp4056"];
+    const MAKE_SUPPLIES: [&str; 6] = ["Ldo", "Buck", "BuckSw", "Boost", "LinearCharger", "PowerPathCharger"];
+    linked::register();
+    let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
+    let mut known = 0;
+    for head in library.heads().filter(|head| !head.generic) {
+        let entry = library.entry(&head.id).unwrap();
+        if !MAKE_SUPPLIES.contains(&entry.model.as_str()) {
+            continue;
+        }
+        let own = entry.defaults().contains_key(board::needs::PARAM);
+        assert_eq!(own, !SILENT.contains(&head.id.as_str()), "{}: `[[capacitor]]`", head.id);
+        known += usize::from(own);
+        // the output is what oscillates; one that needs none there says 0
+        let is_output = |at: &str| ["OUT", "VOUT", "BAT", board::needs::BEHIND_COIL].contains(&at);
+        let is_told = entry.capacitor.iter().any(|own| is_output(&own.at));
+        // TI computes that of these four from ripple and load steps, and the TP4054 is stable with the battery alone
+        let is_computed = ["tps5430", "tps54331", "tps54560", "tpsm84209", "tp4054"].contains(&head.id.as_str());
+        assert!(is_told || !own || is_computed, "{} says nothing about its output", head.id);
+    }
+    assert!(known >= 37, "{known}");
+}
+
+#[test]
+fn capacitors_of_an_entry_are_checked() {
+    let with = |lines: &str| GOOD.replacen("[[package]]", &format!("[[capacitor]]\n{lines}\nsource = \"7.1\"\n\n[[package]]"), 1);
+    let entry = read_text(&with("at = \"OUT\"\nuf = 1\nleft_uf = 0.47\nwithout = \"oscillates\"")).unwrap();
+    let params = entry.defaults();
+    let need: board::needs::Need = serde_json::from_value(params["capacitors"][0].clone()).unwrap();
+    assert_eq!(
+        (need.at.as_str(), need.uf, need.left_uf, need.without),
+        ("OUT", 1.0, Some(0.47), board::needs::Without::Oscillates)
+    );
+    for (lines, says) in [
+        ("at = \"VCAP\"\nuf = 1", "has no pin VCAP"),
+        ("at = \"coil\"\nuf = 1", "has no pin coil"),
+        ("at = \"OUT\"\nuf = -1", "capacitance"),
+        ("at = \"OUT\"\nuf = 1\nleft_uf = 2", "capacitance"),
+        ("at = \"OUT\"\nuf = 1\nwithout = \"explodes\"", "explodes"),
+    ] {
+        let why = read_text(&with(lines)).err().unwrap_or_else(|| panic!("{lines} was accepted"));
+        assert!(why.contains(says), "{lines}: {why}");
+    }
+}
+
 #[test]
 fn a_dead_link_is_said_and_leads_to_the_archive() {
     let sheet = |gone: &str| Datasheet {
@@ -461,4 +510,34 @@ fn a_dead_link_is_said_and_leads_to_the_archive() {
     assert!(read_text(&GOOD.replace("title = \"DS1\"", &marked("2026-12-28"))).is_ok());
     let text = complaint("title = \"DS1\"", &marked("last week"));
     assert!(text.contains("datasheet[0].gone: is not a day"), "{text}");
+}
+
+/// Where the documents are on this computer, no entry quotes what does not stand there. An entry whose document is missing is left out.
+#[test]
+fn every_quote_stands_in_its_datasheet() {
+    linked::register();
+    let library = Library::built_in().unwrap_or_else(|why| panic!("{why}"));
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library");
+    if !root.join("datasheets").is_dir() || std::process::Command::new("pdftotext").arg("-v").output().is_err() {
+        println!("skipped: no datasheets here, or nothing to read them with");
+        return;
+    }
+    let ids: Vec<String> = library.heads().filter(|head| !head.user).map(|head| head.id.clone()).collect();
+    let wrong = |ids: &[String]| -> Vec<String> {
+        let mut verifier = verify::Verifier::default();
+        let mut found = Vec::new();
+        for id in ids {
+            let verified = verifier.verify(library.entry(id).unwrap(), std::slice::from_ref(&root));
+            let bad = verified.facts.iter().filter(|fact| fact.verdict == verify::Verdict::Wrong);
+            found.extend(bad.map(|fact| format!("{id} {}: {}", fact.what, fact.why)));
+        }
+        found
+    };
+    // most of the time goes to a program that reads the pages, so several do it at once
+    let parts: Vec<&[String]> = ids.chunks(ids.len().div_ceil(8)).collect();
+    let wrong: Vec<String> = std::thread::scope(|scope| {
+        let threads: Vec<_> = parts.into_iter().map(|part| scope.spawn(move || wrong(part))).collect();
+        threads.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
+    });
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }

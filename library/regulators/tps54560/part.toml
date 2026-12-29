@@ -25,7 +25,8 @@ FB = ["VFB", "VSENSE", "FEEDBACK"]
 EN = ["ENA"]
 VIN = ["IN", "PVIN"]
 GND = ["PGND", "AGND", "GNDPAD", "EP", "PAD"]
-NC = ["BOOT", "COMP", "RT/CLK", "RT", "CLK"]
+BST = ["BOOT", "VBST", "CB", "BS", "CBOOT"]
+NC = ["COMP", "RT/CLK", "RT", "CLK"]
 
 [rules]
 vref = { value = 0.8, page = 5, source = "section 6.5, typical", quote = "Voltage reference 0.792 0.8 0.808 V" }
@@ -40,9 +41,28 @@ en_float = { value = true, page = 3, source = "pin functions", quote = "Float to
 amps_max = { value = 7.9, page = 5, source = "section 6.5, current limit threshold, typical", quote = "All VIN and temperatures, Open Loop (1) 6.3 7.9 9.5" }
 quiescent_ua = { value = 146, page = 5, source = "section 6.5, not switching, typical", quote = "Operating: nonswitching supply current FB = 0.9 V, TA = 25°C 146 175" }
 
+[[capacitor]]
+at = "VIN"
+uf = 3
+left_uf = 3
+without = "fails"
+page = 27
+source = "8.2.2.6 input capacitor"
+quote = "requires a high quality ceramic type X5R or X7R input decoupling capacitor with at least 3 μF of effective capacitance"
+
+[[capacitor]]
+at = "BST"
+to = "SW"
+uf = 0.1
+without = "fails"
+page = 12
+source = "7.3.8 low dropout operation and bootstrap voltage"
+quote = "The recommended value of the BOOT capacitor is 0.1 μF"
+derived = "page 3: a bootstrap capacitor is required between BOOT and SW"
+
 [[package]]
 footprint = ["", "*SO*8*", "*PDSO*8*", "*SOIC-8*"]
-pads = { 1 = "NC", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
+pads = { 1 = "BST", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
 
 [[match]]
 when = [{ id = ["TPS54560*"] }]

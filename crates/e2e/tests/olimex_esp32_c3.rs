@@ -136,11 +136,22 @@ fn esptool_puts_another_program_on_the_running_board() {
     }
     let Some(session) = on(&[]) else { return };
     session.run(2.0);
+    let program = || session.ask("board", &json!({}))["programs"]["U3"].as_str().unwrap().to_owned();
+    assert!(program().ends_with(".bin"), "{}", program());
+    if esptool(&session, &["erase-flash"]).is_none() {
+        return;
+    }
+    session.run(1.0);
+    assert!(session.has_finding("program", "U3"), "there is no program any more");
+    assert!(program().starts_with("nothing: erased at"), "{}", program());
     let mut words = vec!["write-flash"];
     words.extend(files.iter().flat_map(|(at, file)| [*at, file.to_str().unwrap()]));
     let Some(written) = esptool(&session, &words) else { return };
     assert_eq!(written.matches("Hash of data verified").count(), 3, "{written}");
-    session.run(1.0);
+    session.run(1.5);
+    assert!(program().starts_with("written by another program at"), "{}", program());
+    let over = session.ask("findings", &json!({ "about": "U3" }))["over"].clone();
+    assert!(over[0]["message"].as_str().unwrap().contains("no bootloader") && over[0]["until"].is_number(), "{over}");
     assert_eq!(session.led("LED1"), "off");
     session.ask("hold", &json!({ "part": "BUT1" }));
     session.run(0.1);

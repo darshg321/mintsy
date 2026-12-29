@@ -37,6 +37,26 @@ idle_amps = { value = 0.0000209, page = 5, source = "section 6.5, IQ into VIN an
 [params]
 pass_through = true
 
+[[capacitor]]
+at = "VOUT"
+uf = 4
+left_uf = 4
+uf_max = 1000
+without = "oscillates"
+page = 14
+source = "8.2.2.3 output capacitor selection"
+quote = ["ceramic output capacitor in the range of 4-μF to 1000-μF effective capacitance", "If the output capacitor is below the range, the boost regulator can potentially become unstable"]
+
+[[capacitor]]
+at = "VIN"
+uf = 1
+left_uf = 1
+close = 15
+without = "fails"
+page = 4
+source = "6.3, effective input capacitance"
+quote = "Effective input capacitance range 1.0 4.7"
+
 [[package]]
 footprint = ["*SOT-563*", "*DRL*"]
 page = 3

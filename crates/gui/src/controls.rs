@@ -190,7 +190,13 @@ pub fn groups(board: &Board) -> Vec<Group> {
     let mut groups = Vec::new();
     for part in board.spec.parts.iter().filter(|part| board.control(&part.reference).is_none()) {
         let mut own = Vec::new();
-        for setting in board.settings.get(&part.reference).into_iter().flatten().filter(|setting| setting.key != "connected") {
+        for setting in board
+            .settings
+            .get(&part.reference)
+            .into_iter()
+            .flatten()
+            .filter(|setting| !["connected", "turned"].contains(&setting.key.as_str()))
+        {
             if !AROUND.contains(&setting.key.as_str()) {
                 own.push((setting.clone(), vec![part.reference.clone()]));
             } else if let Some((known, parts)) = shared.iter_mut().find(|(known, _)| known.key == setting.key) {

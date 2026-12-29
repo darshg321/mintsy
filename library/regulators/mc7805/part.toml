@@ -22,5 +22,21 @@ vin_abs = { value = 35.0, page = 1, source = "maximum ratings", quote = "Input V
 amps_max = { value = 2.2, page = 3, source = "electrical characteristics, peak output current, typical", quote = "Peak Output Current (TJ = 25°C) Imax − 2.2 − − 2.2 − A" }
 quiescent_ua = { value = 3200, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current IB − 3.2 8.0 − 3.2 6.5 mA" }
 
+[[capacitor]]
+at = "IN"
+uf = 0.33
+close = 19
+page = 19
+source = "applications information, design considerations"
+quote = "A 0.33 mF or larger tantalum, mylar, or other capacitor having low internal impedance at high frequencies should be chosen"
+derived = "the file writes µ as m; page 1: required if the regulator is far from the filter of the supply"
+
+[[capacitor]]
+at = "OUT"
+uf = 0
+page = 1
+source = "standard application"
+quote = "CO is not needed for stability; however, it does improve transient response"
+
 [[match]]
 when = [{ id = ["L7805*", "LM7805*", "MC7805*", "UA7805*", "KA7805*"] }]

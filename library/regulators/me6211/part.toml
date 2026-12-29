@@ -31,6 +31,22 @@ enable_volts = { value = 1.0, page = 8, source = "ME6211C33, CE high voltage", q
 disable_volts = { value = 0.5, page = 9, source = "ME6211C33, CE low voltage", quote = "CE “Low” Voltage VCEL Shut down 0.5 V" }
 quiescent_ua = { value = 60, page = 8, source = "ME6211C33, supply current", quote = "Supply Current ISS VIN= VOUT+1V 60 μA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+smaller = true
+page = 6
+source = "electrical characteristics, all of them are given with it"
+quote = "CIN=CL=1uF"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+smaller = true
+page = 6
+source = "electrical characteristics, all of them are given with it"
+quote = "CIN=CL=1uF"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
 page = 4

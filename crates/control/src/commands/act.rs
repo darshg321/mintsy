@@ -1,6 +1,7 @@
 //! Changes to the board and around it: settings, faults, programs and memories.
 use super::Answer;
 use crate::args::Args;
+use crate::pieces;
 use crate::world::{Plan, World};
 use board::{Program, Setting};
 use host::fs::File;
@@ -14,7 +15,7 @@ type Result<T = Answer> = std::result::Result<T, String>;
 
 /// The settings of a part with their present values.
 pub fn offered(world: &mut World, part: &str) -> Vec<Value> {
-    let settings = world.board().settings(part);
+    let settings = world.settings_of(part);
     if settings.is_empty() {
         return Vec::new();
     }
@@ -52,7 +53,7 @@ pub fn set(world: &mut World, args: &Args) -> Result {
     let key = args.must("key");
     let value = args.value("value").cloned().unwrap_or_default();
     if let Err(error) = world.set(&part, key, value) {
-        let known: Vec<&str> = world.board().settings(&part).iter().map(|setting| setting.key).collect();
+        let known: Vec<&str> = world.settings_of(&part).iter().map(|setting| setting.key).collect();
         return Err(match known[..] {
             _ if !error.contains("no setting") => format!("{part}: {error}"),
             [] => format!("{part}: nothing can be changed there"),
@@ -154,9 +155,16 @@ pub fn program(world: &mut World, args: &Args) -> Result {
         };
         return Err(format!("{processor} runs no program; {who}"));
     }
-    let file = host::fs::absolute(PathBuf::from(args.must("file"))).map_err(|error| error.to_string())?;
-    if !host::fs::exists(&file) {
-        return Err(format!("there is no {}", file.display()));
+    let given = args.texts("file");
+    for file in given.iter().map(|text| PathBuf::from(pieces::split(text).1)) {
+        if !host::fs::exists(&file) {
+            return Err(format!("there is no {}", file.display()));
+        }
+    }
+    let pieces = pieces::gather(&given)?;
+    if args.flag("plan") {
+        let files = if pieces.is_empty() { json!([{ "file": given.first() }]) } else { pieces::told(&pieces) };
+        return Ok(Answer::Now(json!({ "processor": processor, "files": files })));
     }
     if args.text("into").is_some() && args.text("over").is_some() {
         return Err("`into` and `over` are two ways to the same end; choose one".into());
@@ -172,6 +180,8 @@ pub fn program(world: &mut World, args: &Args) -> Result {
     } else {
         old
     };
+    let file =
+        if pieces.is_empty() { given.first().map_or_default(PathBuf::from) } else { world.keep_image(&processor, &pieces)? };
     let program = Program {
         processor: processor.clone(),
         file,

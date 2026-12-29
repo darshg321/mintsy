@@ -19,6 +19,7 @@ mod heat;
 pub mod maker;
 mod making;
 mod mechanics;
+mod needs;
 mod numbers;
 mod pieces;
 mod protection;
@@ -37,7 +38,7 @@ pub use buses::PULL_UPS;
 pub use currents::{Counted, Open};
 pub use maker::Maker;
 pub use report::{html, markdown, text};
-pub use run::{Disturbed, Field, Run, Sag, Seen};
+pub use run::{Disturbed, Fault, Field, Run, Sag, Seen};
 
 use kicad::layout::Point;
 use serde::Serialize;
@@ -331,7 +332,7 @@ impl Remark {
         let title = self.title.rsplit_once(": ").filter(|(_, tail)| is_count(tail)).map_or(self.title.as_str(), |(head, _)| head);
         let mut letters = title.chars();
         // names of layers and parts keep their capitals
-        let is_name = title.chars().nth(1).is_some_and(char::is_uppercase);
+        let is_name = title.chars().nth(1).is_some_and(|c| c.is_uppercase() || c.is_ascii_digit());
         let small = letters.next().map_or_else(String::new, |first| first.to_lowercase().chain(letters).collect());
         let title = if is_name { title.to_owned() } else { small };
         let names = self.places.first().map(|place| if place.parts.is_empty() { &place.nets } else { &place.parts });
@@ -442,8 +443,9 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
     let lines = physics::line::Lines::new(&copper);
     let numbers = numbers::Numbers::new(board, &lines, &copper);
     // each of these solves the copper for its question, which takes a while on large boards
-    let rules: [(&[Area], Look); 12] = [
+    let rules: [(&[Area], Look); 13] = [
         (&[Area::Heat], heat::look),
+        (&[Area::Supplies], needs::look),
         (&[Area::Supplies], decoupling::look),
         (&[Area::Supplies], advice::supplies),
         (&[Area::Supplies], converters::look),
@@ -460,14 +462,15 @@ pub fn review(board: &Board, maker: &Maker, wish: &Wish) -> Review {
         look(&numbers, &mut remarks);
     }
     let open = if any(&[Area::Heat, Area::Supplies]) { numbers.open() } else { Vec::new() };
-    evidence::apply(board, &open, &mut remarks);
+    evidence::apply(&numbers, &open, &mut remarks);
+    evidence::faults(board, &mut remarks);
     remarks.retain(|remark| wants(remark.area));
     remarks.sort_by_key(|remark| (remark.verdict, remark.area));
     Review {
         board: board.name.clone(),
         maker: maker.name.clone(),
-        decision: decide(&remarks, &open, wish),
-        headline: headline(&remarks, &open, wish),
+        decision: decide(board, &remarks, &open, wish),
+        headline: headline(board, &remarks, &open, wish),
         facts: board.facts(),
         remarks,
         assumed: board
@@ -524,10 +527,10 @@ pub fn offers(board: &Board, makers: &[Maker]) -> Vec<Offer> {
 }
 
 /// "Do not order it like this: narrowest gap between nets: 0.01 mm at U11.1 (SCL, SDA)".
-fn headline(remarks: &[Remark], open: &[Open], wish: &Wish) -> String {
+fn headline(board: &Board, remarks: &[Remark], open: &[Open], wish: &Wish) -> String {
     /// More are read below.
     const NAMED: usize = 3;
-    let decision = decide(remarks, open, wish);
+    let decision = decide(board, remarks, open, wish);
     let wanted = if decision == Decision::DoNotOrder { Verdict::Serious } else { Verdict::Worth };
     let own: Vec<&Remark> = remarks.iter().filter(|remark| remark.verdict == wanted).collect();
     let mut points: Vec<String> = own.iter().take(NAMED).map(|remark| remark.short()).collect();
@@ -540,13 +543,24 @@ fn headline(remarks: &[Remark], open: &[Open], wish: &Wish) -> String {
         return format!("Only looked at {}: {found}", areas.join(", "));
     }
     if decision == Decision::Unsure {
+        if !open.iter().any(|own| !own.is_plug) {
+            return format!("{}: nothing supplied the board when it was tried", decision.title());
+        }
         let parts = few(open.iter().filter(|own| !own.is_plug && !own.passes_on).map(|own| own.part.clone()).collect());
         return format!("{}: nobody knows the current of {parts}", decision.title());
     }
     if points.is_empty() { decision.title().to_owned() } else { format!("{}: {}", decision.title(), points.join("; ")) }
 }
 
-fn decide(remarks: &[Remark], open: &[Open], wish: &Wish) -> Decision {
+/// Whether the board has been switched on. One without a chip need not be.
+fn was_tried(board: &Board) -> bool {
+    let has_chips = || {
+        board.fitted().any(|(index, _)| matches!(board.circuit.classes[index], circuit::Class::Chip | circuit::Class::Processor))
+    };
+    board.run.as_ref().is_some_and(|run| run.has_supply) || !has_chips()
+}
+
+fn decide(board: &Board, remarks: &[Remark], open: &[Open], wish: &Wish) -> Decision {
     // a rough number alone does not stop an order
     if remarks.iter().any(|remark| remark.verdict == Verdict::Serious && remark.sure < Sure::Rough) {
         Decision::DoNotOrder
@@ -554,7 +568,7 @@ fn decide(remarks: &[Remark], open: &[Open], wish: &Wish) -> Decision {
         Decision::Partial
     } else if remarks.iter().any(|remark| remark.verdict <= Verdict::Worth) {
         Decision::WithRisks
-    } else if open.iter().any(|own| !own.is_plug) {
+    } else if open.iter().any(|own| !own.is_plug) || !was_tried(board) {
         Decision::Unsure
     } else {
         Decision::Ready
@@ -613,6 +627,21 @@ fn not_judged(board: &Board, wish: &Wish) -> Vec<String> {
         open.push(
             "what the board is for: loads and cables that are not plugged in, the case around it, laws it has to meet".to_owned(),
         );
+    }
+    let wants = |area: Area| wish.areas.is_empty() || wish.areas.contains(&area);
+    let radios = radio::unknown(board);
+    if wants(Area::Radio) && !radios.is_empty() {
+        open.push(format!(
+            "whether these antennas have the room that they need, because their footprints do not mark it: {}",
+            few(radios)
+        ));
+    }
+    let volts = protection::unknown_volts(board);
+    if wants(Area::Voltage) && !volts.is_empty() {
+        open.push(format!("the distance to copper whose voltage nobody knows: {}", few(volts)));
+    }
+    if !was_tried(board) {
+        open.push("whether the board starts: nothing supplied it when it was tried".to_owned());
     }
     if board.run.as_ref().is_none_or(|run| !run.with_programs) {
         open.push(

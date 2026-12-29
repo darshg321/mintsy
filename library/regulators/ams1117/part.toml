@@ -28,6 +28,15 @@ vin_abs = { value = 15.0, page = 2, source = "absolute maximum ratings", quote =
 amps_max = { value = 1.1, page = 3, source = "electrical characteristics, current limit, typical", quote = "Current Limit ... (VIN - VOUT) = 1.5V 900 1,100 1,500 mA" }
 quiescent_ua = { value = 5000, page = 3, source = "electrical characteristics, typical", quote = "Quiescent Current AMS1117-1.5/-1.8/-2.5/- 5 11 mA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 22
+smaller = true
+without = "oscillates"
+page = 4
+source = "application hints, stability"
+quote = ["requires the use of an output capacitor as part of the device frequency compensation", "The addition of 22µF solid tantalum on the output will ensure stability for all operating conditions", "Without bypassing the adjustment terminal smaller capacitors can be used"]
+
 [[package]]
 footprint = ["*SOT-223*", "*SOT223*"]
 page = 1

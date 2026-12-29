@@ -95,7 +95,7 @@ pub const MODELS: &[Model] = &[
     Model { name: "Pnp", roles: &["B", "C", "E"], required: &["B", "C", "E"], ..CHIP },
     Model {
         name: "BuckSw",
-        roles: &["VIN", "SW", "FB", "EN", "GND", "NC"],
+        roles: &["VIN", "SW", "FB", "EN", "GND", "BST", "NC"],
         required: &["VIN", "SW", "FB", "GND"],
         supplies: &[("VIN", "GND")],
         outputs: &["SW"],

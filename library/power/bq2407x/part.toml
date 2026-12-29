@@ -44,6 +44,33 @@ volts = { value = 4.2, page = 13, source = "8.5, VBAT(REG), typical", quote = "(
 fast_from = { value = 3.0, page = 13, source = "8.5, VLOWV, typical", quote = "Pre-charge to fast-charge transition threshold VIN > VUVLO and VIN > VBAT + VIN(DT) 2.9 3 3.1 V" }
 recharge_drop = { value = 0.1, page = 13, source = "8.5, VRCH, typical", quote = "Recharge detection threshold VIN > VUVLO and VIN > VBAT + VIN(DT) V 140mV 100mV 60mV" }
 
+[[capacitor]]
+at = "IN"
+uf = 1
+uf_max = 10
+without = "fails"
+page = 8
+source = "pin functions, IN"
+quote = "Connect bypass capacitor 1 μF to 10 μF to VSS"
+
+[[capacitor]]
+at = "BAT"
+uf = 4.7
+uf_max = 47
+without = "fails"
+page = 8
+source = "pin functions, BAT"
+quote = "Bypass BAT to VSS with a 4.7-μF to 47-μF ceramic capacitor"
+
+[[capacitor]]
+at = "OUT"
+uf = 4.7
+close = 40
+without = "fails"
+page = 8
+source = "pin functions, OUT"
+quote = "Bypass OUT to VSS with a 4.7-μF to 47-μF ceramic capacitor"
+
 [[package]]
 footprint = ["*QFN-16*", "*RGT*"]
 page = 8

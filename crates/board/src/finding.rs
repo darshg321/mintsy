@@ -116,10 +116,18 @@ pub struct Finding {
     /// References of the parts it is about.
     pub parts: Vec<String>,
     pub nets: Vec<String>,
+    /// Single pins, like "U2 pin 5 (SDI)", when it is about these and not about the whole part.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<String>,
     /// One plain sentence for someone holding the board.
     pub message: String,
     pub evidence: Vec<Evidence>,
     pub first_ns: Ns,
+    /// When it showed itself the last time.
+    pub last_ns: Ns,
+    /// It was so until then: something was changed, and it has not come back since. `None` while it is so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub over_ns: Option<Ns>,
     pub count: u64,
     /// Place in the list of the finding that explains this one: a dead supply explains the silent chips behind it.
     pub cause: Option<usize>,
@@ -135,9 +143,12 @@ impl Finding {
             severity,
             parts: list(parts),
             nets: list(nets),
+            pins: Vec::new(),
             message: sentence,
             evidence,
             first_ns: 0,
+            last_ns: 0,
+            over_ns: None,
             count: 1,
             cause: None,
         }
@@ -145,12 +156,21 @@ impl Finding {
     /// What is wrong where, in the fewest words: "conflict U1 U3 /SDA".
     pub fn brief(&self) -> String {
         let names = self.parts.iter().chain(&self.nets).map(String::as_str);
-        std::iter::once(self.kind.name()).chain(names).collect::<Vec<_>>().join(" ")
+        let what = crate::needs::is_about(self).then_some("capacitor");
+        std::iter::once(self.kind.name()).chain(names).chain(what).collect::<Vec<_>>().join(" ")
     }
     /// The sentence and what was measured.
     pub fn text(&self) -> String {
         let shown: Vec<String> = self.evidence.iter().map(|e| format!("{}: {}", e.what, e.shows)).collect();
         if shown.is_empty() { self.message.clone() } else { format!("{} ({})", self.message, shown.join(", ")) }
+    }
+    /// It is so now, as far as anybody knows.
+    pub fn is_open(&self) -> bool {
+        self.over_ns.is_none()
+    }
+    /// The firmware has met something that boardsim cannot do. That says nothing about the board.
+    pub fn is_limit(&self) -> bool {
+        self.kind == Kind::Library && self.severity == Severity::Info && self.first_ns > 0
     }
     pub fn is_about(&self, name: &str) -> bool {
         self.parts.iter().chain(&self.nets).any(|own| own == name)
@@ -175,7 +195,9 @@ impl Core {
             }
         }
         let mut finding = Finding::new(severity, kind, &parts, &nets, story);
-        finding.first_ns = self.now;
+        let is_pin = |name: &&&str| name.split_once(" pin ").is_some_and(|(part, _)| is_part(part));
+        finding.pins = refs.iter().filter(is_pin).map(|name| (*name).to_owned()).collect();
+        (finding.first_ns, finding.last_ns) = (self.now, self.now);
         finding
     }
 }

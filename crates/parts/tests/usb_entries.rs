@@ -55,7 +55,8 @@ impl Bench {
         nets.dedup();
         let probes: Vec<(&str, &str)> = nets.iter().map(|net| (net.as_str(), net.as_str())).collect();
         parts.push(part("MCU", "Mcu", &json!({}), &probes));
-        let spec = BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] };
+        let mut spec = BoardSpec { name: "bench".into(), processors: vec!["MCU".into()], nets, parts, faults: vec![] };
+        board::needs::fit(&mut spec);
         let mut bench = Self { fabric: Fabric::new(&spec, linked::model).expect("board builds"), name };
         bench.drive("GND", 0.0, 0.05);
         let own_regulator = |rail: &str| match rail {

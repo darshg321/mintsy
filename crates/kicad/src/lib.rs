@@ -26,6 +26,7 @@ mod plugin;
 mod saved;
 mod sch;
 mod sexpr;
+pub mod shape;
 pub mod sheets;
 mod values;
 mod wiring;
@@ -221,7 +222,11 @@ pub fn load_with(path: &Path, source: Source, changes: &Changes) -> Result<Loade
 pub fn components(path: &Path) -> Result<Vec<Component>> {
     let harness = Harness::load(path)?;
     if host::fs::is_file(&harness.schematic) {
-        return Ok(Netlist::load_variant(&harness.schematic, harness.variant.as_deref())?.components);
+        let mut netlist = Netlist::load_variant(&harness.schematic, harness.variant.as_deref())?;
+        if host::fs::is_file(&harness.pcb) {
+            pcb::Pcb::load(&harness.pcb)?.mark(&mut netlist);
+        }
+        return Ok(netlist.components);
     }
     Ok(pcb::Pcb::load(&harness.pcb)?.netlist().components)
 }
@@ -361,6 +366,7 @@ fn build(
         if let Some(change) = harness.overrides.get(&component.reference) {
             override_part(&mut identified, change, revalued).with_context(|| format!("[parts.{}]", component.reference))?;
         }
+        identified.findings.extend(identified.part.as_ref().and_then(shape::always_joined));
         for pin in &component.pins {
             kinds.insert((component.reference.clone(), pin.number.clone()), pin.kind.clone());
         }

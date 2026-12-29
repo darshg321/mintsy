@@ -98,6 +98,14 @@ fn after(changes: &[(f64, bool)], rise: f64) -> Vec<(Ns, bool)> {
 }
 
 impl Wires {
+    /// What arrives late or twice is told once until somebody changes something.
+    pub fn tell_again(&mut self) {
+        for course in self.ways.iter_mut().flat_map(|way| [&mut way.up, &mut way.down]) {
+            course.bent.iter_mut().for_each(|bent| bent.told = false);
+            course.hits.iter_mut().for_each(|hit| hit.told = false);
+        }
+        self.grounds.iter_mut().flatten().for_each(|ground| ground.told = false);
+    }
     pub fn is_on(&self) -> bool {
         self.copper.is_some()
     }

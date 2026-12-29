@@ -2,6 +2,7 @@
 //! model can be called while it holds `&mut Core`.
 use crate::clock::{Clock, Running};
 use crate::ears::Ear;
+use crate::over::{Habit, Hand, Life};
 use crate::paths::{Join, Paths};
 use crate::play::Play;
 use crate::probe::Probes;
@@ -130,6 +131,13 @@ pub(crate) struct PartInfo {
     pub ran: bool,
     /// And it has lost it again.
     pub lost: bool,
+    /// Since when it is on.
+    pub life: Life,
+    /// Somebody has pulled this plug out.
+    pub out: bool,
+    /// A computer writes its program now, and how often one has done so.
+    pub loads: bool,
+    pub loaded: u32,
     pub electrical: bool,
     pub timing: Timing,
     /// The fastest I2C clock that its entry names, in hertz.
@@ -163,6 +171,8 @@ pub(crate) struct Core {
     pub lacking: Vec<Option<Ns>>,
     /// Parts that do nothing here, though they do on the real board.
     pub unknown: Vec<crate::unknown::Unknown>,
+    /// Capacitors that data sheets ask for, until they have been looked at.
+    pub asked: Vec<crate::needs::Asked>,
     /// Who needs a supply without saying so, sorted by net.
     pub takers: Vec<crate::takers::Taker>,
     /// I2C buses whose pull-ups have been looked at: the lines, the speed, and what pulled each of them then.
@@ -186,6 +196,9 @@ pub(crate) struct Core {
     pub findings: Vec<Finding>,
     /// For each finding the nets of the single pins it is about.
     pub found_at: Vec<Vec<u32>>,
+    /// And how it shows itself.
+    pub habits: Vec<Habit>,
+    pub hand: Hand,
     /// Keyed by a hash of code and refs, so that counting a repeat allocates nothing.
     finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
     /// Nets to look at for electrical abuse once everything has settled.
@@ -260,6 +273,7 @@ impl Core {
             depths: Vec::new(),
             lacking: Vec::new(),
             unknown: Vec::new(),
+            asked: Vec::new(),
             takers: Vec::new(),
             judged_pulls: Vec::new(),
             joins: Vec::new(),
@@ -274,6 +288,8 @@ impl Core {
             timer_sequence: 0,
             findings: Vec::new(),
             found_at: Vec::new(),
+            habits: Vec::new(),
+            hand: Hand::default(),
             finding_index: HashMap::default(),
             suspects: Vec::new(),
             later: Vec::new(),
@@ -416,19 +432,23 @@ impl Core {
 
     // ---- findings and trace ----------------------------------------------------------------------------------
     pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
-        if self.known(severity, kind, refs) {
+        // right before a change only what is known already is asked for: two outputs that meet for a moment are no finding
+        if self.known(severity, kind, refs) || self.hand.before && self.index_of(kind, refs).is_none() {
             return;
         }
         let finding = self.finding(severity, kind, refs, story().into());
         let pins = self.nets_at_pins(refs);
         match self.finding_index.entry(finding_key(kind, refs)) {
-            // it got worse
+            // it got worse, or is told anew
             Entry::Occupied(entry) => {
-                let old = &mut self.findings[*entry.get()];
-                *old = Finding { first_ns: old.first_ns, count: old.count + 1, ..finding };
+                let index = *entry.get();
+                self.note_again(index);
+                let old = &mut self.findings[index];
+                *old = Finding { first_ns: old.first_ns, count: old.count, ..finding };
             }
             Entry::Vacant(entry) => {
                 entry.insert(self.findings.len());
+                self.note_first(&finding, self.now == 0 && !self.hand.asking);
                 self.findings.push(finding);
                 self.found_at.push(pins);
             }
@@ -437,13 +457,19 @@ impl Core {
     }
     /// The same was reported before and only has to be counted. Spares making a long story.
     pub fn known(&mut self, severity: Severity, kind: Kind, refs: &[&str]) -> bool {
-        let old = self.finding_index.get(&finding_key(kind, refs)).map(|index| &mut self.findings[*index]);
-        let known = old.filter(|old| old.severity >= severity);
-        if let Some(old) = known {
-            old.count += 1;
-            return true;
+        let is_same = |index: &usize| {
+            let old = &self.findings[*index];
+            old.severity >= severity && old.is_open() && !self.is_from_before(*index)
+        };
+        match self.index_of(kind, refs).filter(is_same) {
+            Some(index) => self.note_again(index),
+            // after a change it is told anew: what stands in it may be another thing now
+            None => return false,
         }
-        false
+        true
+    }
+    pub(crate) fn index_of(&self, kind: Kind, refs: &[&str]) -> Option<usize> {
+        self.finding_index.get(&finding_key(kind, refs)).copied()
     }
     pub fn trace_net(&mut self, net: u32) {
         let Some(entry) = self.nets.get_mut(net as usize) else { return };

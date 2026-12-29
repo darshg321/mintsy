@@ -27,6 +27,23 @@ volts_abs = { value = 6.0, page = 5, source = "section 6.1", quote = "Voltage on
 enable_volts = { value = 1.45, page = 8, source = "section 6.7, threshold, rising, typical", quote = "Threshold Input rising 1 1.45 2 V" }
 discharge = { value = 470.0, page = 7, source = "section 6.6, output pulldown resistance, typical", quote = "Output pulldown resistance(2) VIN = VOUT = 5 V, disabled TPS20xxC 400 470 600 Ω" }
 
+[[capacitor]]
+at = "IN"
+uf = 0.1
+close = 18
+without = "fails"
+page = 18
+source = "input and output capacitance"
+quote = "0.1-µF or greater ceramic bypass capacitor between IN and GND"
+
+[[capacitor]]
+at = "OUT"
+uf = 10
+close = 22
+page = 22
+source = "layout guidelines"
+quote = "Place at least 10-µF low ESR ceramic capacitor near the OUT and GND pins"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*"]
 page = 4

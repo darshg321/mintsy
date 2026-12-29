@@ -3,6 +3,7 @@
 use crate::check::OPEN;
 use crate::models::{self, Model};
 use crate::store::PART;
+use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
@@ -18,6 +19,8 @@ pub struct Unknown {
     /// Everything else that is written at the symbol, by name.
     pub fields: Vec<(String, String)>,
     pub pads: Vec<Pad>,
+    /// What the nets and the footprint say about the pads, for models whose pins no symbol names: name of the model, pad -> its pin.
+    pub drawn: BTreeMap<String, BTreeMap<String, String>>,
 }
 #[derive(Debug, Clone, Default)]
 pub struct Pad {
@@ -204,6 +207,24 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
         ));
     }
 
+    if row.is_some_and(|row| row.roles.iter().any(|role| ["OUT", "VOUT", "SW", "BAT"].contains(role)) && !row.supplies.is_empty())
+    {
+        line(format_args!(
+            "\n# Capacitors that the data sheet asks for. Many regulators oscillate without; uf = 0 if it says that none is needed."
+        ));
+        line(format_args!("# [[capacitor]]"));
+        line(format_args!(
+            "# at = \"OUT\"                             # a pin, or \"coil\" for the output behind the coil at SW"
+        ));
+        line(format_args!("# uf = 1.0                               # the smallest that will do"));
+        line(format_args!(
+            "# without = \"oscillates\"                 # or \"fails\": it is required; leave it out if it is only advised"
+        ));
+        line(format_args!("# page = 1"));
+        line(format_args!("# source = \"?\""));
+        line(format_args!("# quote = \"?\""));
+    }
+
     if is_logic {
         line(format_args!(
             "\n# The function table; `parts guide entry` explains the letters. One [[cell]] for each kind of gate in the chip."
@@ -229,7 +250,9 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
     line(format_args!("[package.pads]"));
     for pad in &part.pads {
         let own = role(&pad.name);
+        let drawn = row.and_then(|row| part.drawn.get(row.name)?.get(&pad.number)).cloned();
         let known = match row {
+            Some(_) if drawn.is_some() => drawn,
             Some(row) if row.roles.is_empty() => Some(pad.number.clone()),
             Some(row) => known_role(row, &own),
             None => Some(new_role(part, pad)),
@@ -237,6 +260,9 @@ pub fn text(part: &Unknown, model: Option<Wanted>) -> String {
         let note =
             [pad.name.as_str(), pad.kind.as_str()].into_iter().filter(|text| !text.is_empty()).collect::<Vec<_>>().join(", ");
         line(format_args!("{} = {:<16} # symbol: {note}", quoted(&pad.number), quoted(known.as_deref().unwrap_or(OPEN))));
+    }
+    if row.is_some_and(|row| row.name == "Switch") && part.pads.len() > 2 {
+        line(format_args!("# Pads that are one piece of metal get the same name: 1 is one side of the contact, 2 the other."));
     }
     if let Some(row) = row.filter(|row| !row.roles.is_empty() && row.roles.len() <= 60) {
         line(format_args!("# {} has the pins {}", row.name, row.roles.join(", ")));
@@ -263,6 +289,10 @@ fn known_role(model: &Model, own: &str) -> Option<String> {
         &["OUT", "VOUT"],
         &["EN", "CE", "SHDN", "ENABLE"],
         &["EP", "PAD", "EPAD", "THERMAL"],
+        &["DP", "D+", "USB_DP", "USB_D+", "D_P", "DP1", "DP2"],
+        &["DM", "D-", "DN", "USB_DM", "USB_DN", "USB_D-", "D_N", "DN1", "DN2"],
+        &["VBUS", "VUSB"],
+        &["SHIELD", "SHELL", "CHASSIS"],
     ];
     let family = SAME.iter().find(|family| family.contains(&own))?;
     family.iter().find(|name| is(name)).map(|name| (*name).to_owned())

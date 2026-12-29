@@ -37,6 +37,24 @@ VSSA = ["VSSA*"]
 "VREF-" = ["VREFN"]
 NRST = ["RST", "RESET"]
 
+[[capacitor]]
+at = "VCAP_1"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 66
+source = "table 16; one of 4.7 µF where there is only one such pin"
+quote = "2.2 µF"
+
+[[capacitor]]
+at = "VCAP_2"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 66
+source = "table 16; one of 4.7 µF where there is only one such pin"
+quote = "2.2 µF"
+
 [[match]]
 when = [{ id = ["*STM32F411CC*", "*STM32F411RC*", "*STM32F411VC*"] }]
 params = { flash_kib = 256 }

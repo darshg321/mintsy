@@ -23,8 +23,11 @@ fn tries(members: usize) -> usize {
 
 /// Capacitance of a chip itself between supply and ground, all its pins together, in farads. Large processors have more.
 const DIE: f64 = 1e-9;
-/// A regulator holds its voltage behind this much; it takes microseconds to follow.
-const SOURCE: Member = Member::Source { ohms: 0.02, henry: 200e-9 };
+/// A regulator holds its voltage behind this much; it takes microseconds to follow. Slow ones have a figure of their own.
+const SOURCE_OHMS: f64 = 0.02;
+const SOURCE_HENRY: f64 = 200e-9;
+/// After this time a usual regulator has taken over.
+const SETTLED: f64 = 20e-6;
 
 /// A supply with its members in the order of the rail.
 struct Supply {
@@ -81,8 +84,9 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
     let Some(supplies) = numbers.supplies() else { return };
     let mut dips: Vec<Dip> = Vec::new();
     let (mut idle, mut all): (Vec<usize>, usize) = (Vec::new(), 0);
-    // supplies with a part whose current nobody knows
-    let mut open: Vec<usize> = Vec::new();
+    // supplies with a part whose current nobody knows, or whose regulator may not hold them
+    let mut open = 0;
+    let mut judged: Vec<String> = Vec::new();
     for (id, net) in board.circuit.nets.iter().enumerate().filter(|(_, net)| net.role == Role::Supply) {
         let Some(volts) = net.volts.map(f64::abs).filter(|volts| *volts > 0.5) else { continue };
         let Some(placed) = members(numbers, id, volts) else { continue };
@@ -102,12 +106,23 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         let own = worst(numbers, &supply);
         // where only regulators take from it nothing jumps
         let Some(deepest) = own.iter().map(|dip| dip.volts).reduce(f64::max).filter(|dip| *dip > 0.0) else { continue };
-        // a dip that the known currents make is one; that there is none says nothing while others are not known
-        if numbers.demand(id).is_open() {
-            open.push(id);
+        // a dip that the known currents make is one; that there is none says nothing while others are not known, or while the regulator
+        // itself lacks what it needs
+        let is_held = numbers.is_held(id);
+        // those of which nobody knows what they need are named together
+        if let Some(part) = numbers.lacking_at(id) {
+            let (name, part) = (&board.layout.nets[id], board.part_name(&board.layout.parts[part]));
+            numbers
+                .silent
+                .borrow_mut()
+                .push(format!("whether {name} holds its voltage, while {part} lacks a capacitor that it needs"));
+        }
+        if numbers.demand(id).is_open() || !is_held {
+            open += 1;
             dips.extend(own.into_iter().filter(|dip| dip.share > ALLOWED));
             continue;
         }
+        judged.push(crate::circuit::plain(&board.layout.nets[id]).to_owned());
         // which capacitors could be left out without anybody noticing
         let capacitors = supply.there.iter().enumerate().filter(|(_, own)| {
             let own = &supply.placed[**own];
@@ -129,8 +144,11 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         return;
     }
     dips.sort_by(|a, b| b.share.total_cmp(&a.share));
-    jumps(numbers, &dips, open.len(), out);
-    spare(numbers, &idle, all, dips[0].share, out);
+    jumps(numbers, &dips, (open, judged), out);
+    // nobody shall take out capacitors, or stop adding some, while a regulator lacks its own
+    if numbers.held().lacking.is_empty() {
+        spare(numbers, &idle, all, dips[0].share, out);
+    }
 }
 
 /// Whether a capacitor stands at the input or output of a converter or regulator, which needs it to work, whatever the chips draw: every one
@@ -162,6 +180,13 @@ fn back(numbers: &Numbers, pad: usize) -> Option<usize> {
     grounds.min_by(|a, b| layout.pads[*a].at.distance(own.at).total_cmp(&layout.pads[*b].at.distance(own.at)))
 }
 
+/// What the entry of a regulator says about its speed, or that of a usual one.
+fn held_by(numbers: &Numbers, source: usize) -> Member {
+    let board = numbers.board;
+    let part = board.layout.part_of(&board.layout.pads[source]);
+    Member::Source { ohms: SOURCE_OHMS, henry: board.circuit.value(part, "source_nh").map_or(SOURCE_HENRY, |nh| nh * 1e-9) }
+}
+
 /// Everything between a supply and the ground that has a part in it: the source, the capacitors, the chips.
 fn members(numbers: &Numbers, net: NetId, volts: f64) -> Option<Vec<Placed>> {
     let board = numbers.board;
@@ -175,8 +200,11 @@ fn members(numbers: &Numbers, net: NetId, volts: f64) -> Option<Vec<Placed>> {
         let grounds = numbers.ground.map(|ground| &board.circuit.nets[ground].pads)?;
         grounds.iter().copied().min_by(|a, b| layout.pads[*a].at.distance(at).total_cmp(&layout.pads[*b].at.distance(at)))
     };
-    let mut placed =
-        vec![Placed { supply: source, ground: back(numbers, source).or_else(|| nearest_ground(source))?, member: SOURCE }];
+    let mut placed = vec![Placed {
+        supply: source,
+        ground: back(numbers, source).or_else(|| nearest_ground(source))?,
+        member: held_by(numbers, source),
+    }];
     for pad in pads.iter().copied().filter(|pad| *pad != source) {
         let part = layout.part_of(&layout.pads[pad]);
         let Some(ground) = back(numbers, pad).filter(|_| part.is_fitted) else { continue };
@@ -270,10 +298,20 @@ fn worst(numbers: &Numbers, supply: &Supply) -> Vec<Dip> {
             supply.rail.advance(&mut state, RISE / f64::from(PARTS));
             see(&state);
         }
+        // a slow regulator swings with the capacitors: a quarter of that is where the voltage is lowest
+        let (mut henry, mut farad) = (0.0, 0.0);
+        for own in &supply.there {
+            match supply.placed[*own].member {
+                Member::Source { henry: own, .. } => henry = own,
+                Member::Capacitor { farad: own, .. } => farad += own,
+                Member::Load { .. } => {}
+            }
+        }
+        let end = SETTLED.max(2.0 * f64::sqrt(henry * farad));
         // evenly in the logarithm up to where the regulator has taken over
         let mut step = RISE / 8.0;
         let mut time = 0.0;
-        while time < 20e-6 {
+        while time < end {
             supply.rail.advance(&mut state, step);
             time += step;
             step *= 1.12;
@@ -284,7 +322,8 @@ fn worst(numbers: &Numbers, supply: &Supply) -> Vec<Dip> {
     dips
 }
 
-fn jumps(numbers: &Numbers, dips: &[Dip], open: usize, out: &mut Vec<Remark>) {
+/// `open`: supplies that could not be judged; `judged`: the names of the others.
+fn jumps(numbers: &Numbers, dips: &[Dip], (open, judged): (usize, Vec<String>), out: &mut Vec<Remark>) {
     let board = numbers.board;
     let (sure, basis) = numbers.basis();
     let place = |dip: &Dip| {
@@ -299,7 +338,8 @@ fn jumps(numbers: &Numbers, dips: &[Dip], open: usize, out: &mut Vec<Remark>) {
     let deep = dips.iter().filter(|dip| dip.share > ALLOWED).count();
     let (verdict, title) = match (deep, dips[0].share > 2.0 * ALLOWED) {
         (0, _) if open > 0 => {
-            (Verdict::Fine, "The chips keep their supply when their current jumps, where all currents are known".to_owned())
+            // named, so that nobody takes it for a word about the others
+            (Verdict::Fine, format!("The chips at {} keep their supply when their current jumps", crate::few(judged)))
         }
         (0, _) => (Verdict::Fine, "The chips keep their supply when their current jumps".to_owned()),
         (_, true) => (Verdict::Worth, format!("Chips whose supply dips when their current jumps: {deep}")),
@@ -336,8 +376,8 @@ fn spare(numbers: &Numbers, idle: &[usize], all: usize, deepest: f64, out: &mut 
     let place = |pad: &usize| crate::making::place(numbers.board, layout.pads[*pad].part);
     let title = format!("Capacitors at the supplies that change nothing by themselves: {} of {all} tried", idle.len());
     let why = "A capacitor for every supply pin, and a large one for every chip, is a rule of thumb from boards without planes. Here each of \
-               these can be missing without a supply dipping visibly deeper. They do no harm; do not add more, and do not bend traces to \
-               bring them closer. Those that a regulator needs, and those at supplies with unknown currents, were not tried.";
+               these can be missing without a supply dipping visibly deeper. They do no harm; more of them at these supplies would change nothing, \
+               and there is no need to bend traces to bring them closer. Those that a regulator needs, and those at supplies with unknown currents, were not tried.";
     out.push(
         Remark::new("spare-capacitors", Area::Supplies, Verdict::NotHere, title, why)
             .found("deepest dip with all of them", (deepest * 1000.0).round() / 10.0, "%")

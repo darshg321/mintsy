@@ -427,7 +427,7 @@ impl Max3421e {
             Ok(Some(kind)) => kind,
             Ok(None) => {
                 let name = &self.reference;
-                ctx.report(Severity::Warning, board::Kind::Library, &[name], || {
+                ctx.report(Severity::Info, board::Kind::Library, &[name], || {
                     format!("{name} starts an isochronous transfer. Those are not simulated: it fails")
                 });
                 return self.finish(ctx, HR_BAD_REQUEST);

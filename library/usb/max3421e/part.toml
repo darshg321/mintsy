@@ -36,6 +36,32 @@ supply_amps = { value = 0.0087, page = 11, source = "electrical characteristics,
 revision = { value = 19, page = 8, source = "table 2, register map, R18", quote = "R18 REVISION 0 0 0 1 0 0 1 1 R", derived = "0b00010011" }
 supply_vl_ua = { value = 2350, page = 11, source = "electrical characteristics, VL supply current, typical", quote = "VL Supply Current IL 2.35 10 mA" }
 
+[[capacitor]]
+at = "VCC"
+uf = 1
+close = 6
+without = "fails"
+page = 6
+source = "pin description, VCC"
+quote = "Bypass VCC to ground with a 1.0µF ceramic capacitor as close to the VCC pin as possible"
+
+[[capacitor]]
+at = "VL"
+uf = 0.1
+close = 5
+without = "fails"
+page = 5
+source = "pin description, VL"
+quote = "Bypass VL to ground with a 0.1µF capacitor as close to VL as possible"
+
+[[capacitor]]
+at = "VBCOMP"
+uf = 1
+without = "fails"
+page = 6
+source = "pin description, VBCOMP"
+quote = "Bypass VBCOMP to ground with a 1.0µF ceramic capacitor"
+
 [[package]]
 footprint = ["*QFN-32*", "*QFP-32*"]
 page = 5

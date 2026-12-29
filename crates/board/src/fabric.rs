@@ -165,6 +165,7 @@ impl Fabric {
     pub fn new(spec: &BoardSpec, models: ModelFactory) -> Result<Self, String> {
         let net_ids: HashMap<&str, u32> = spec.nets.iter().enumerate().map(|(i, n)| (n.as_str(), i as u32)).collect();
         let mut core = Core::new();
+        core.asked = crate::needs::asked(spec);
         core.nets = spec
             .nets
             .iter()
@@ -276,6 +277,10 @@ impl Fabric {
                 powered: false,
                 ran: false,
                 lost: false,
+                life: crate::over::Life::default(),
+                out: false,
+                loads: false,
+                loaded: 0,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
                 timing: Timing::of(&part.params),
                 i2c_max_hz: part.params.get("i2c_max_hz").and_then(serde_json::Value::as_f64),
@@ -323,6 +328,7 @@ impl Fabric {
             fabric.update_power(index);
         }
         fabric.settle();
+        fabric.core.look_at_needs();
         fabric.core.lacking = vec![None; fabric.core.nets.len()];
         fabric.core.find_causes();
         Ok(fabric)
@@ -592,6 +598,10 @@ impl Fabric {
     pub fn pin_label(&self, pin: PinId) -> String {
         self.core.label(pin)
     }
+    /// How a finding about this pin names its place: the net, or the pin if it is open.
+    pub fn place_of(&self, pin: PinId) -> String {
+        self.core.place_of(pin)
+    }
     /// Sum of the capacitors directly between this pin's net and ground, in farads. 0 if there are none, e.g. at an
     /// STM32 `VCAP` pin whose capacitor is missing.
     pub fn capacitance_to_ground(&self, pin: PinId) -> f64 {
@@ -651,8 +661,18 @@ impl Fabric {
     pub fn set(&mut self, reference: &str, key: &str, value: &Value) -> Result<(), String> {
         let index = self.part(reference).ok_or_else(|| format!("no part {reference}"))?.0 as usize;
         let part = self.parts[index].as_mut().ok_or_else(|| format!("{reference} has no model"))?;
+        if !self.core.part_info[index].external {
+            let result = part.set(&mut Ctx { core: &mut self.core, part: PartId(index as u32) }, key, value);
+            self.settle();
+            return result;
+        }
+        self.before_change();
+        let part = self.parts[index].as_mut().ok_or_else(|| format!("{reference} has no model"))?;
         let result = part.set(&mut Ctx { core: &mut self.core, part: PartId(index as u32) }, key, value);
-        self.settle();
+        if let ("connected", Some(plugged), true) = (key, value.as_bool(), result.is_ok()) {
+            self.core.part_info[index].out = !plugged;
+        }
+        self.changed(PartId(index as u32));
         result
     }
     /// Pulls a plug-in out while everything runs, or puts it in. A model that knows how that is has a setting `connected`;
@@ -664,8 +684,10 @@ impl Fabric {
             return Err(format!("{reference} is soldered on"));
         }
         self.core.judged_pulls.clear();
+        self.before_change();
         self.move_plug(part, plugged)?;
-        self.settle();
+        self.core.part_info[index].out = !plugged;
+        self.changed(part);
         Ok(())
     }
     fn move_plug(&mut self, part: PartId, plugged: bool) -> Result<(), String> {
@@ -729,6 +751,11 @@ impl Fabric {
         let part = self.part(reference)?.0 as usize;
         self.parts[part].as_mut()?.screen()
     }
+    /// How the displays of the board lie on their modules, by part, as far as that is known.
+    pub fn mounts(&self) -> std::collections::BTreeMap<String, crate::Mount> {
+        let named = self.core.part_info.iter().zip(&self.parts);
+        named.filter_map(|(info, part)| Some((info.reference.clone(), part.as_ref()?.mount()?))).collect()
+    }
     /// The sound a part made since the last call.
     pub fn take_sound(&mut self, reference: &str) -> Vec<Sound> {
         let part = self.part(reference).and_then(|part| self.parts[part.0 as usize].as_mut());
@@ -742,6 +769,10 @@ impl Fabric {
     /// See `Ctx::report`.
     pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
         self.core.report(severity, kind, refs, story);
+    }
+    /// Something that a model has reported with these `refs` is not so any more.
+    pub fn settled(&mut self, kind: Kind, refs: &[&str]) {
+        self.core.settled(kind, refs);
     }
     pub fn findings(&self) -> &[Finding] {
         &self.core.findings

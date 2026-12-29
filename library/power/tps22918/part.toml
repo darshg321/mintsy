@@ -27,6 +27,15 @@ volts_max = { value = 5.5, page = 4, source = "section 6.3", quote = "VIN Input 
 volts_abs = { value = 6.0, page = 4, source = "section 6.1", quote = "VIN Input voltage –0.3 6 V" }
 enable_volts = { value = 0.75, page = 4, source = "section 6.3", quote = ["High-level input voltage, ON VIN = 1 V to 5.5 V 1 5.5 V", "Low-level input voltage, ON VIN = 1 V to 5.5 V 0 0.5 V"], derived = "between VIL, 0.5 V, and VIH, 1 V" }
 
+[[capacitor]]
+at = "IN"
+uf = 1
+close = 20
+smaller = true
+page = 20
+source = "power supply recommendations"
+quote = "ceramic capacitor of 1 µF may be sufficient"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*"]
 page = 3

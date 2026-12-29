@@ -28,5 +28,13 @@ vin_abs = { value = 15.0, page = 7, source = "table 1, absolute maximum ratings;
 amps_max = { value = 0.95, page = 12, source = "table 6, output current, typical", quote = "Output current Vin = 8.3 V, TJ = 25 °C 800 950 1300 mA" }
 quiescent_ua = { value = 5000, page = 12, source = "table 6, typical", quote = "Quiescent current Vin ≤ 15 V 5 10 mA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 10
+without = "oscillates"
+page = 1
+source = "description"
+quote = "Only a very common 10 µF minimum capacitor is needed for stability"
+
 [[match]]
 when = [{ id = ["LD1117S{volts}*", "LD1117DT{volts}*"] }]

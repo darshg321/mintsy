@@ -38,6 +38,22 @@ recharge_drop = { value = 0.147, page = 26, source = "product identification, op
 switch_ohms = { value = 0.35, page = 4, source = "DC characteristics, pass transistor, typical", quote = "ON-Resistance RDSON — 350 — m", derived = "350 mΩ; the text of the file has no ohm sign" }
 supply_amps = { value = 0.00051, page = 3, source = "DC characteristics, supply current while charging, typical", quote = "Supply Current ISS — 510 1500 µA Charging" }
 
+[[capacitor]]
+at = "BAT"
+uf = 4.7
+without = "oscillates"
+page = 11
+source = "3.2 battery charge control output"
+quote = "Bypass to VSS with a minimum of 4.7 µF to ensure loop stability when the battery is disconnected"
+
+[[capacitor]]
+at = "VCC"
+uf = 4.7
+without = "fails"
+page = 11
+source = "3.1 battery management input supply"
+quote = "Bypass to VSS with a minimum of 4.7 µF"
+
 [[package]]
 footprint = ["*SOT-23-5*"]
 page = 11

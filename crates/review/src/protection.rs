@@ -1,9 +1,9 @@
 //! What comes in from outside: static discharge at connectors, and voltages that need distance.
 use crate::circuit::{Class, Role, distance_for};
 use crate::pieces::What;
-use crate::{Area, Basis, Board, Place, Remark, Sure, Verdict};
+use crate::{Area, Basis, Board, Place, Remark, Sure, Verdict, few};
 use kicad::layout::{NetId, Part};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub fn look(board: &Board, out: &mut Vec<Remark>) {
     discharge(board, out);
@@ -16,6 +16,40 @@ fn is_touched(part: &Part) -> bool {
         ["USB", "HDMI", "DVI", "DSUB", "D-SUB", "DISPLAYPORT", "RJ45", "RJ12", "RJ11", "JACK", "AUDIO", "ETHERNET", "BNC", "SMA"];
     let name = format!("{} {}", part.footprint, part.value).to_uppercase();
     SOCKETS.iter().any(|word| name.contains(word))
+}
+
+/// The name of a data line of USB, on a net or a pin: "USB_D+", "/DP", "USB_DM1", "D-", "UDP". "DP" alone may be a display, but whatever has
+/// a cable there needs protection too.
+fn is_usb_line(name: &str) -> bool {
+    let name = crate::circuit::plain(name).to_uppercase();
+    // one line for each way round of a plug, or for each port
+    let bare = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
+    let words = || bare.split(|c: char| !c.is_ascii_alphanumeric() && !matches!(c, '+' | '-')).filter(|word| !word.is_empty());
+    let is_data = |word: &str| {
+        let word = word.trim_start_matches("USB").trim_start_matches(|c: char| c.is_ascii_digit() || c == '-');
+        matches!(
+            word,
+            "D+" | "D-" | "DP" | "DM" | "DN" | "UDP" | "UDM" | "UD+" | "UD-" | "HD+" | "HD-" | "HDP" | "HDM" | "DPLUS" | "DMINUS"
+        )
+    };
+    let last = words().next_back().unwrap_or_default();
+    // "USB_P" and "USB_N", "USB_D_P"
+    is_data(last) || (bare.contains("USB") && matches!(last, "P" | "N" | "+" | "-" | "USB+" | "USB-"))
+}
+
+/// Lines that carry the data of USB: by their own names, or by those of the pins on them.
+pub fn usb_lines(board: &Board) -> Vec<bool> {
+    let is_line = |(id, name): (usize, &String)| {
+        let net = &board.circuit.nets[id];
+        let by_pin = |pad: &usize| {
+            let own = &board.layout.pads[*pad];
+            // one pin among others called "D-" may be anything; the partner makes it USB
+            let pins = || board.layout.pads_of(own.part).iter().map(|pad| pad.function.as_str());
+            is_usb_line(&own.function) && pins().filter(|pin| is_usb_line(pin)).count() >= 2
+        };
+        net.role == Role::Signal && (is_usb_line(name) || net.pads.iter().any(by_pin))
+    };
+    board.layout.nets.iter().enumerate().map(is_line).collect()
 }
 
 /// The net and those behind small resistors, beads and chokes in series: a discharge goes through them all.
@@ -49,19 +83,26 @@ fn reached(board: &Board, from: NetId) -> Vec<NetId> {
 
 fn discharge(board: &Board, out: &mut Vec<Remark>) {
     let mut open: BTreeMap<usize, Vec<String>> = BTreeMap::new();
-    let mut guarded = 0;
-    for (index, part) in
-        board.fitted().filter(|(index, part)| board.circuit.classes[*index] == Class::Connector && is_touched(part))
-    {
+    let mut guarded: BTreeSet<usize> = BTreeSet::new();
+    let usb = usb_lines(board);
+    for (index, part) in board.fitted() {
+        let class = board.circuit.classes[index];
+        let is_socket = class == Class::Connector && is_touched(part);
         for pad in board.layout.pads_of(index) {
             let Some(net) = pad.net.filter(|net| board.circuit.nets[*net].role == Role::Signal) else { continue };
+            // whatever a cable for USB goes into: a socket that nobody recognises by its name, a header, pads. A test point is none
+            let is_plug = || usb[net] && matches!(class, Class::Connector | Class::Other) && part.pads > 1;
+            if !is_socket && !is_plug() {
+                continue;
+            }
             let reached = reached(board, net);
             let classes = || {
-                let pads = reached.iter().flat_map(|net| &board.circuit.nets[*net].pads);
-                pads.map(|pad| board.circuit.classes[board.layout.pads[*pad].part])
+                let parts = reached.iter().flat_map(|net| &board.circuit.nets[*net].pads).map(|pad| board.layout.pads[*pad].part);
+                // what is not fitted protects nothing
+                parts.filter(|part| board.layout.parts[*part].is_fitted).map(|part| board.circuit.classes[part])
             };
             if classes().any(|class| class == Class::Protector) {
-                guarded += 1;
+                guarded.insert(index);
             } else if classes().any(|class| matches!(class, Class::Chip | Class::Processor)) {
                 let names = open.entry(index).or_default();
                 let name = board.net(pad.net).unwrap_or_default();
@@ -70,7 +111,6 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
                 }
             }
         }
-        let _ = part;
     }
     let count: usize = open.values().map(Vec::len).sum();
     if count > 0 {
@@ -87,10 +127,25 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
             .places(places);
         remark.count = count;
         out.push(remark);
-    } else if guarded > 0 {
-        let why = "Each has an array or diodes against static discharge on its net.";
-        out.push(Remark::new("static-discharge", Area::Protection, Verdict::Fine, "The lines from sockets are protected", why));
+    } else if !guarded.is_empty() {
+        // named: a socket that nobody has recognised must not pass for a protected one
+        let names = few(guarded.iter().map(|part| board.part_name(&board.layout.parts[*part])).collect());
+        let title = format!("The lines from {names} are protected against static discharge");
+        let why = "Each that leads to a chip has an array or diodes against static discharge on its net.";
+        let places = guarded.iter().map(|part| crate::making::place(board, *part)).collect();
+        out.push(Remark::new("static-discharge", Area::Protection, Verdict::Fine, title, why).places(places));
     }
+}
+
+/// Supplies whose voltage neither a name nor the run tells.
+pub fn unknown_volts(board: &Board) -> Vec<String> {
+    let nets = board
+        .circuit
+        .nets
+        .iter()
+        .zip(&board.layout.nets)
+        .filter(|(net, _)| net.role == Role::Supply && net.volts.is_none() && !net.pads.is_empty());
+    nets.map(|(_, name)| crate::circuit::plain(name).to_owned()).collect()
 }
 
 /// Below this voltage no distance is asked for that a maker could not make anyway.
@@ -104,13 +159,20 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
         volts.iter().enumerate().filter_map(|(id, volts)| Some((id, (*volts)?.abs()))).max_by(|a, b| a.1.total_cmp(&b.1));
     let Some((id, highest)) = highest.filter(|(_, volts)| *volts > 0.0) else { return };
     let name = board.layout.nets[id].clone();
+    // a net that is called "HV" may have any voltage
+    let is_known = unknown_volts(board).is_empty();
     let source = "IPC-2221, table 6-1, columns B4 and A6";
     if highest <= QUIET {
         let asked = distance_for(highest, true);
         let why = format!(
             "The highest is {highest:.1} V ({name}), which asks for {asked} mm between bare pads; the maker's own limits are about that."
         );
-        let remark = Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, "The voltages are too low to need distance", why);
+        let title = if is_known {
+            "The voltages are too low to need distance"
+        } else {
+            "The voltages that are known are too low to need distance"
+        };
+        let remark = Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, title, why);
         out.push(remark.found("highest voltage", highest, "V").sure(Sure::Likely, Basis::Drawing).source(source));
         return;
     }
@@ -146,11 +208,29 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
             .places(near.iter().map(|(.., place)| place.clone()).collect())
     } else {
         let why = format!("The highest voltage is {highest:.1} V ({name}), and every gap to it is as wide as the standard asks.");
-        Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, "The gaps are wide enough for the voltages", why).found(
-            "highest voltage",
-            highest,
-            "V",
-        )
+        let title = if is_known {
+            "The gaps are wide enough for the voltages"
+        } else {
+            "The gaps are wide enough for the voltages that are known"
+        };
+        Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, title, why).found("highest voltage", highest, "V")
     };
     out.push(remark.sure(Sure::Likely, Basis::Drawing).source(source));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_usb_line;
+
+    #[test]
+    fn names_of_usb_lines() {
+        for name in
+            ["USB_D+", "/USB_D-", "D+", "DP1", "/usb/DM", "USB_DP", "USBDM", "USB_P", "USB1_N", "UDP", "GPIO19/USB_D-", "USB-D+"]
+        {
+            assert!(is_usb_line(name), "{name}");
+        }
+        for name in ["D1", "ADC", "SDP_RST", "LED+", "+3V3", "CAN_N", "USB_VBUS", "USB_CC1", "GND", "MD0", "SPEAKER_N", "D"] {
+            assert!(!is_usb_line(name), "{name}");
+        }
+    }
 }

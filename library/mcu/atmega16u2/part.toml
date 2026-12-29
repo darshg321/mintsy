@@ -26,6 +26,14 @@ run_ma = { value = [[8, 3, 4, 0.8], [16, 5, 13.5, 3.2]], page = 265, source = "s
 down_ua = { value = 5, page = 265, source = "power-down with the watchdog off", quote = "WDT disabled, regulator disabled,VCC = 3V 5 10" }
 speed = { value = [[2.7, 8], [4.5, 16]], page = 1, source = "operating voltages: volts, then the highest clock in MHz", quote = "8 MHz at 2.7V - Industrial range", derived = "corners of the safe operating area" }
 
+[[capacitor]]
+at = "UCAP"
+uf = 1
+without = "fails"
+page = 5
+source = "2.2.11 UCAP"
+quote = "Should be connected to an external capacitor (1μF)"
+
 [[package]]
 footprint = ["*TQFP-32*", "*TQFP32*", "*LQFP-32*", "*LQFP32*", "*QFP*32*"]
 page = 2

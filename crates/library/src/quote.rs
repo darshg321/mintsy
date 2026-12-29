@@ -171,6 +171,7 @@ fn read(quote: &str) -> Read {
 fn scale_of(name: &str) -> f64 {
     let ends = [
         ("_us", 1e-6),
+        ("_uf", 1e-6),
         ("_ms", 1e-3),
         ("_ns", 1e-9),
         ("_khz", 1e3),

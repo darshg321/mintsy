@@ -32,6 +32,26 @@ enable_volts = { value = 0.9, page = 6, source = "electrical characteristics, EN
 disable_volts = { value = 0.4, page = 6, source = "electrical characteristics, EN falling threshold", quote = "-- -- 0.4" }
 quiescent_ua = { value = 2, page = 6, source = "electrical characteristics, typical", quote = "Quiescent Current IQ ... 2 4" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+left_uf = 0.7
+close = 4
+without = "oscillates"
+page = 4
+source = "pin description, VOUT"
+quote = ["larger ceramic capacitor (0.7", "or greater effective capacitance) is required for stability"]
+derived = "1 µF; the file has no sign for µ"
+
+[[capacitor]]
+at = "IN"
+uf = 1
+close = 13
+page = 13
+source = "18 application information"
+quote = "or larger input capacitor and place it close to the IC's VIN and GND pins"
+derived = "1 µF; the file has no sign for µ"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOT*"]
 page = 4

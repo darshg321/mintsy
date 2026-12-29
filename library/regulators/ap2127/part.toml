@@ -30,6 +30,22 @@ amps_max = { value = 0.4, page = 5, source = "electrical characteristics, maximu
 enable_volts = { value = 1.5, page = 5, source = "electrical characteristics", quote = "Shutdown High Voltage Shutdown Input Voltage High 1.5 — — V" }
 quiescent_ua = { value = 60, page = 5, source = "electrical characteristics, typical", quote = "Quiescent Current VIN = VOUT +1V, IOUT = 0mA — 60 90 µA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+without = "oscillates"
+page = 12
+source = "application notes, output capacitor"
+quote = ["The output capacitor is required to stabilize", "low ESR 1µF or higher of X7R or X5R MLCC capacitor"]
+
+[[capacitor]]
+at = "IN"
+uf = 1
+close = 12
+page = 12
+source = "application notes, input capacitor"
+quote = "A 1µF ceramic capacitor is recommended to connect between VIN and GND pins"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-25*", "*TSOP-5*", "*TSOT*"]
 pads = { 1 = "IN", 2 = "GND", 3 = "EN", 4 = "NC", 5 = "OUT" }

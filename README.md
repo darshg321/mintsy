@@ -66,7 +66,8 @@ The board fills the window and is what you use. Everything else is closed until 
 - `Ctrl+B`, `Ctrl+J` and `Ctrl+Alt+B` open the docks at the left, below and at the right. `F1` opens the menu with all of this.
 - `Ctrl+,` opens the settings: theme, sizes, mouse, keys, speed, folders. `boardsim config` has the same.
 
-Closing the window switches the board off. While it is open, the commands below and AI agents use the same board.
+Closing the window switches the board off. While it is open, the commands below and AI agents use the same board. The other way round as well: a board that a terminal or an
+agent has switched on is on the start page, and the window shows it live. That one goes on when the window is closed.
 
 ## On a command line
 
@@ -78,6 +79,7 @@ Closing the window switches the board off. While it is open, the commands below 
     boardsim load BOARD                        # runs it in the background, for the commands below
     boardsim projects                          # those that are known; `project` new, rename, move, copy, delete
     boardsim program U1 firmware.bin
+    boardsim program U1 bootloader.bin partitions.bin 0x10000=app.bin    # several files become one image; or name the build folder
     boardsim findings                          # what is wrong, worst first
     boardsim serial read --until ready
     boardsim press SW2                         # also hold, release, switch

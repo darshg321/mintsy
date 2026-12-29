@@ -37,6 +37,24 @@ VSSA = ["VSSA*"]
 "VREF-" = ["VREFN"]
 NRST = ["RST", "RESET"]
 
+[[capacitor]]
+at = "VCAP_1"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 97
+source = "table 19"
+quote = ["Capacitance of external capacitor 2.2 µF", "ESR of external capacitor <2Ω"]
+
+[[capacitor]]
+at = "VCAP_2"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 97
+source = "table 19"
+quote = ["Capacitance of external capacitor 2.2 µF", "ESR of external capacitor <2Ω"]
+
 [[match]]
 when = [{ id = ["*STM32F427VE*", "*STM32F427ZE*", "*STM32F427IE*", "*STM32F427BE*", "*STM32F427NE*", "*STM32F427AE*", "*STM32F429VE*", "*STM32F429ZE*", "*STM32F429IE*", "*STM32F429BE*", "*STM32F429NE*", "*STM32F429AE*", "*STM32F437VE*", "*STM32F437ZE*", "*STM32F437IE*", "*STM32F437BE*", "*STM32F437NE*", "*STM32F437AE*", "*STM32F439VE*", "*STM32F439ZE*", "*STM32F439IE*", "*STM32F439BE*", "*STM32F439NE*", "*STM32F439AE*"] }]
 params = { flash_kib = 512 }

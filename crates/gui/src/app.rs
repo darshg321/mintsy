@@ -469,6 +469,9 @@ impl App {
             self.say(news);
         }
         if is_new {
+            if let Some(old) = self.board.as_ref().filter(|old| old.is_elsewhere && seen.board.is_none()) {
+                self.say(format!("{} has been switched off.", old.name));
+            }
             self.meet(seen.board.as_ref());
         }
         self.board = seen.board;
@@ -527,6 +530,7 @@ impl App {
         self.programs.typed.retain(|_, typed| !typed.is_empty());
         self.supplied.forget();
         self.power.forget();
+        self.start.refresh();
         if let Some(board) = board {
             if is_other {
                 self.look_again(board);
@@ -549,6 +553,12 @@ impl App {
         }
         // whoever types into a window over the others means that one
         let is_typing = self.palette.is_some() || self.settings.page.is_some();
+        let escapes = ctx.input(|input| input.key_pressed(egui::Key::Escape));
+        // a menu or a list lies over everything, so it goes first and alone
+        if escapes && egui::Popup::is_any_open(&ctx) {
+            egui::Popup::close_all(&ctx);
+            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        }
         if !is_typing || ctx.input(|input| input.key_pressed(egui::Key::Escape)) && !self.settings.waits_for_a_key() {
             for (action, down) in self.keys.take(&ctx) {
                 self.act(action, down);

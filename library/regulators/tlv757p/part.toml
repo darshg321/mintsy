@@ -34,6 +34,25 @@ discharge_ohms = { value = 95, page = 6, source = "section 5.5, version P", quot
 quiescent_ua = { value = 25, page = 5, source = "section 5.5, ground current, typical", quote = "TJ = 25°C 25 31" }
 source_nh = { value = 80, page = 8, source = "figure 5-9, read from the plot", quote = "1mA to 1A Load Transient", derived = "80 mV at 1 A/us with 1 uF: V / (dI/dt)" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+left_uf = 0.47
+close = 21
+without = "oscillates"
+page = 3
+source = "table 4-1, OUT"
+quote = ["A capacitor with a value of 1µF or larger is required from this pin to ground", "effective capacitance at the pin is greater than 0.47µF"]
+
+[[capacitor]]
+at = "IN"
+uf = 1
+close = 21
+without = "fails"
+page = 3
+source = "table 4-1, IN"
+quote = "A capacitor with a value of 1µF or larger is required from this pin to ground"
+
 [[package]]
 footprint = ["", "*SOT-23*", "*SOT23*", "*SOT-353*", "*SOT-25*", "*TSOT*"]
 page = 3

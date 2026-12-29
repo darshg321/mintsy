@@ -4,7 +4,7 @@ use crate::app::App;
 use crate::glance::{plain, volts};
 use crate::keys::{Action, DEEDS};
 use crate::link::Asked;
-use crate::live::{Board, Now, Weight};
+use crate::live::{Board, Now};
 use crate::stage::Thing;
 use crate::theme;
 use crate::widgets::{caption, cover, cut_label, dim, mono, row};
@@ -258,7 +258,7 @@ fn things(board: &Board, now: &Now) -> Vec<Hit> {
         .iter()
         .enumerate()
         .map(|(index, net)| hit(plain(net), volts(now.volts(index)), "net", Thing::Net(net.clone())));
-    let problems = now.problems.iter().filter(|problem| problem.weight > Weight::Note).filter_map(|problem| {
+    let problems = now.problems.iter().filter(|problem| problem.is_open()).filter_map(|problem| {
         let thing =
             problem.parts.first().map(|part| Thing::part(part)).or_else(|| problem.nets.first().cloned().map(Thing::Net))?;
         Some(hit(&problem.message, String::new(), "problem", thing))
@@ -355,7 +355,7 @@ fn is_question(command: &Command) -> bool {
 /// What was typed, as the kind of value that the argument wants.
 fn read(kind: Kind, typed: &str) -> Value {
     match kind {
-        Kind::Texts => typed.split([',', '\n']).map(str::trim).filter(|text| !text.is_empty()).collect(),
+        Kind::Texts | Kind::Files => typed.split([',', '\n']).map(str::trim).filter(|text| !text.is_empty()).collect(),
         Kind::Table if !typed.starts_with('{') => {
             let pairs = typed.split_whitespace().filter_map(|pair| pair.split_once('='));
             let value = |text: &str| if text.contains(',') { text.split(',').collect() } else { Kind::Any.read(text) };
@@ -411,7 +411,7 @@ impl Form {
                     }
                     let hint = match arg.kind {
                         Kind::Table => format!("NAME=VALUE NAME=VALUE. {}", arg.about),
-                        Kind::Texts => format!("several with commas. {}", arg.about),
+                        Kind::Texts | Kind::Files => format!("several with commas. {}", arg.about),
                         _ => arg.about.to_owned(),
                     };
                     let hint = plain_words(&hint);

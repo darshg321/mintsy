@@ -37,6 +37,23 @@ en_float = { value = false, page = 2, source = "pin description", quote = "Pull 
 amps_max = { value = 3.5, page = 4, source = "electrical characteristics, PFET current limit", quote = "PFET Current Limit ILIM 3.5 A" }
 quiescent_ua = { value = 55, page = 4, source = "electrical characteristics, IQ, typical", quote = "Quiescent Current IQ IOUT=0, 55" }
 
+[[capacitor]]
+at = "coil"
+uf = 22
+smaller = true
+page = 7
+source = "output capacitor COUT"
+quote = "it is recommended to use X5R or better grade ceramic capacitor with 6.3V rating and greater than 22µF capacitance"
+
+[[capacitor]]
+at = "VIN"
+uf = 10
+close = 7
+without = "fails"
+page = 2
+source = "pinout, IN"
+quote = "Decouple this pin to GND pin with at least 10µF ceramic cap"
+
 [[package]]
 footprint = ["", "*SOT-23-5*", "*SOT23-5*"]
 page = 2

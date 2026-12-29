@@ -53,18 +53,47 @@ impl Thing {
         let name = own.as_ref().map_or(model, |(_, rule, _)| rule.model.as_str());
         let row = models::need(name).map_err(|why| format!("{why}; `plugs` lists what there is"))?;
         let entry = own.as_ref().map(|(entry, ..)| *entry);
-        let functions = entry.or_else(|| library.of_model(name)).map(|entry| entry.functions.clone()).unwrap_or_default();
+        // the pins of its packages are what it has, whether the entry gives them other names or not
+        let pads: Vec<&String> =
+            own.iter().flat_map(|(_, rule, _)| &rule.package).flat_map(|package| package.pads.values()).collect();
+        let functions = entry.or_else(|| library.of_model(name)).map_or_default(|entry| entry.functions.clone());
         // a chip on a board of its own has only the contacts that have a name there
         let contacts = match entry {
+            Some(_) if !pads.is_empty() => {
+                let is_used = |role: &&&str| pads.iter().any(|pad| *pad == **role) && !matches!(**role, "EP" | "NC");
+                row.roles.iter().filter(is_used).map(|role| (*role).to_owned()).collect()
+            }
             Some(entry) if !entry.functions.is_empty() => {
                 row.roles.iter().filter(|role| entry.functions.contains_key(**role)).map(|role| (*role).to_owned()).collect()
             }
             _ => row.roles.iter().map(|role| (*role).to_owned()).collect(),
         };
         let gives_power = SUPPLIES.contains(&name) && !row.supplies.is_empty();
-        let mut figures = library.of_model(name).filter(|_| gives_power).map(library::Entry::defaults).unwrap_or_default();
+        let mut figures = library.of_model(name).filter(|_| gives_power).map_or_default(library::Entry::defaults);
         figures.retain(|name, _| ["volts", "amps_max"].contains(&name.as_str()));
         Ok(Self { contacts, functions, figures, gives_power })
+    }
+    /// The same without loading a model only to list it. `None` when nothing is known about its contacts then.
+    fn listed(library: &Library, model: &str) -> Option<Self> {
+        let part = library.part(model);
+        let entry = part.as_ref().map(|(entry, ..)| *entry).or_else(|| library.of_model(model))?;
+        let name = part.as_ref().map_or(entry.model.as_str(), |(_, rule, _)| rule.model.as_str());
+        let pads = part.iter().flat_map(|(_, rule, _)| &rule.package).flat_map(|package| package.pads.values());
+        let mut contacts: Vec<String> = pads.filter(|pad| !matches!(pad.as_str(), "EP" | "NC")).cloned().collect();
+        if contacts.is_empty() {
+            contacts = entry.functions.keys().cloned().collect();
+        }
+        if let Some(row) = models::known(name).filter(|_| contacts.is_empty()) {
+            contacts = row.roles.iter().map(|role| (*role).to_owned()).collect();
+        }
+        contacts.sort_unstable();
+        contacts.dedup();
+        (!contacts.is_empty()).then(|| Self {
+            contacts,
+            functions: entry.functions.clone(),
+            figures: Map::new(),
+            gives_power: false,
+        })
     }
     /// How well a contact and a name of a pin or net go together: 2 for the same word, 1 for one that means the same.
     fn likeness(&self, contact: &str, name: &str) -> u8 {
@@ -122,12 +151,51 @@ pub fn wires(world: &World, part: &str, model: &str) -> Result<BTreeMap<String, 
     Ok(wires)
 }
 
+/// What a contact is for, as far as its name says it.
+fn is_supply(contact: &str) -> bool {
+    ALIKE[..2].iter().any(|family| family.contains(&contact))
+}
+
+/// Its name or its net is that of a signal that modules have.
+fn is_signal(pin: &Pin) -> bool {
+    let mut names = ALIKE[2..].iter().flat_map(|family| family.iter());
+    names.any(|name| likeness(name, &pin.name).max(likeness(name, &pin.net)) == 2)
+}
+
+/// How well something goes into a connector.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+struct Fitness {
+    /// Contacts for signals that meet none, those that do counted backwards, so that the best comes first.
+    open: usize,
+    met: std::cmp::Reverse<usize>,
+}
+/// `None` when it does not belong there: it has a signal that the connector does not have at all, or no use for those that it has.
+fn fitness(contacts: &[String], met: &[Option<&Pin>], pins: &[Pin]) -> Option<Fitness> {
+    let signals = || contacts.iter().zip(met).filter(|(contact, _)| !is_supply(contact));
+    let (all, found) = (signals().count(), signals().filter(|(_, pin)| pin.is_some()).count());
+    let has_ground = contacts.iter().zip(met).all(|(contact, pin)| !ALIKE[0].contains(&contact.as_str()) || pin.is_some());
+    let wanted = pins.iter().filter(|pin| is_signal(pin)).count();
+    let has_signals = wanted > 0;
+    let belongs = match (has_signals, all) {
+        // a supply goes everywhere
+        (_, 0) => true,
+        (true, _) => found > 0 && (2 * found >= all || found >= wanted),
+        // the nets have names that say nothing: it goes by the number of pins
+        (false, _) => contacts.len() <= pins.len(),
+    };
+    (belongs && (has_ground || !has_signals)).then_some(Fitness {
+        open: if has_signals && all == 0 { usize::MAX } else { all - found },
+        met: std::cmp::Reverse(found),
+    })
+}
+
 /// The pins of a connector and what there is to plug in; with a model, which of its contacts would meet which pin.
-pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, String> {
+/// `full`: every sensor too, whether or not this connector is made for one.
+pub fn at(world: &World, part: &str, model: Option<&str>, full: bool) -> Result<Value, String> {
     let (part, pins) = pins_of(world, part)?;
     // what most connectors are for comes first
     let library = &world.loaded.library;
-    let mut things: Vec<(u8, &str, &str)> = library
+    let things: Vec<(u8, &str, &str)> = library
         .heads()
         .filter(|entry| entry.problem.is_none())
         .filter_map(|entry| match (entry.category.as_str(), entry.model.as_str()) {
@@ -136,16 +204,38 @@ pub fn at(world: &World, part: &str, model: Option<&str>) -> Result<Value, Strin
             ("modules", model) if entry.when.is_empty() => {
                 Some((if SUPPLIES.contains(&model) { 1 } else { 3 }, entry.name.as_str(), model))
             }
-            // displays that are sold on a board of their own go by the name of their entry
+            // displays and sensors that are sold on a board of their own go by the name of their entry
             ("displays", model) if entry.name != model => Some((2, entry.name.as_str(), entry.id.as_str())),
+            ("sensors", _) if !entry.generic => Some((2, entry.name.as_str(), entry.id.as_str())),
             _ => None,
         })
         .collect();
-    things.sort_unstable();
+    let is_sensor = |model: &str| library.head(model).is_some_and(|entry| entry.category == "sensors");
+    let mut fits = Vec::new();
+    let mut others = Vec::new();
+    for (rank, is, model) in things {
+        let own = Thing::listed(library, model);
+        let fitness = match &own {
+            Some(own) => fitness(&own.contacts, &meet(own, &pins), &pins),
+            // nothing speaks against it where nothing is known either
+            None => (!pins.iter().any(is_signal)).then_some(Fitness { open: 0, met: std::cmp::Reverse(0) }),
+        };
+        match fitness {
+            // of the many sensors only those that this connector is made for
+            Some(fitness) if !is_sensor(model) || fitness.met.0 > 1 => fits.push((fitness, rank, is, model)),
+            _ if is_sensor(model) && !full => {}
+            _ => others.push(json!({ "model": model, "is": is })),
+        }
+    }
+    fits.sort_unstable();
     let shown: Vec<Value> = pins.iter().map(|pin| json!({ "pin": pin.place, "name": pin.name, "net": pin.net })).collect();
     let mut result = json!({
-        "at": part, "pins": shown, "things": things.iter().map(|(_, is, model)| json!({ "model": model, "is": is })).collect::<Vec<_>>(),
+        "at": part, "pins": shown, "things": fits.iter().map(|(.., is, model)| json!({ "model": model, "is": is })).collect::<Vec<_>>(),
     });
+    if !others.is_empty() {
+        result["others"] = json!(others);
+        result["about_others"] = json!("their contacts are not on this connector: `plug` with `wires` says where they go");
+    }
     if let Some(model) = model {
         let thing = Thing::new(&world.loaded.library, model)?;
         let met = thing.contacts.iter().zip(meet(&thing, &pins));
@@ -176,5 +266,30 @@ mod tests {
         assert_eq!(met(&["NEG", "POS"]), [some("J1.1"), some("J1.2")]);
         assert_eq!(met(&["INT"]), [None]);
         assert_eq!(met(&["SCK", "SCL"]), [None, some("J1.3")], "the very name comes first, and a pin is used once");
+    }
+
+    #[test]
+    fn what_fits_the_nets_of_a_connector_comes_first() {
+        let pin =
+            |number: usize, net: &str| Pin { place: format!("J1.{number}"), name: format!("Pin_{number}"), net: net.into() };
+        let rank = |nets: &[&str], contacts: &[&str]| {
+            let pins: Vec<Pin> = nets.iter().enumerate().map(|(at, net)| pin(at + 1, net)).collect();
+            let contacts: Vec<String> = contacts.iter().map(|name| (*name).to_owned()).collect();
+            let thing = Thing { contacts, functions: BTreeMap::new(), figures: Map::new(), gives_power: false };
+            fitness(&thing.contacts, &meet(&thing, &pins), &pins)
+        };
+        let bus = ["+3.3V", "GND", "/SCL", "/SDA"];
+        let sensor = rank(&bus, &["VDD", "GND", "SCL", "SDA"]).unwrap();
+        let display = rank(&bus, &["VDD", "GND", "SCL", "SDA", "CS", "DC", "RES"]).unwrap();
+        let supply = rank(&bus, &["POS", "NEG"]).unwrap();
+        assert!(sensor < display && display < supply);
+        assert_eq!(rank(&bus, &["HEAT1", "HEAT2", "SENSE1", "SENSE2"]), None, "a heated bed");
+        assert_eq!(
+            rank(&bus, &["D0+", "D0-", "D1+", "D1-", "D2+", "D2-", "CK+", "CK-", "CEC", "HPD", "SDA", "GND"]),
+            None,
+            "a monitor"
+        );
+        // names that say nothing leave it open
+        assert!(rank(&["Net-(J1-Pad1)", "Net-(J1-Pad2)"], &["HEAT1", "HEAT2"]).is_some());
     }
 }

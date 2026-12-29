@@ -1,6 +1,7 @@
 //! A board as it was built, and as it is now. Made on the thread that follows the board; the window only reads it.
 use crate::picture::Picture;
 use crate::schematic::Drawn;
+use board::needs::asks_for_one;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
 use control::{Live, Terminal};
 use serde_json::{Map, Value, json};
@@ -33,6 +34,8 @@ pub struct Board {
     pub laid: bool,
     /// The folder of its project. A board that is only looked at has none.
     pub project: Option<PathBuf>,
+    /// Another program runs it: a terminal or an agent. It goes on without this window.
+    pub is_elsewhere: bool,
     /// How it was looked at the last time, from its `view.toml`.
     pub view: Map<String, Value>,
     /// The file that each processor runs.
@@ -87,6 +90,8 @@ pub struct Plug {
     pub is: String,
     pub model: String,
     pub at: Vec<String>,
+    /// Somebody has put it on the board, so it can be taken off again. Others belong to their connector.
+    pub is_removable: bool,
 }
 
 /// Parts that the library does not have, or only roughly.
@@ -159,6 +164,7 @@ impl Board {
             plugs: controls["plugs"].as_array().into_iter().flatten().map(read_plug).collect(),
             supplies: texts(&about["supplies"]).iter().filter_map(|net| nets.get(net)).copied().collect(),
             project: about["project"]["folder"].as_str().map(PathBuf::from),
+            is_elsewhere: false,
             view: about["view"].as_object().cloned().unwrap_or_default(),
             missing,
             roughly: lacks("roughly"),
@@ -245,7 +251,7 @@ fn read_control(value: &Value) -> Option<Control> {
 fn read_plug(value: &Value) -> Plug {
     let name = text(&value["plug"]);
     let is = Some(text(&value["is"])).filter(|is| !is.is_empty()).unwrap_or_else(|| name.clone());
-    Plug { is, model: text(&value["model"]), at: texts(&value["at"]), name }
+    Plug { is, model: text(&value["model"]), at: texts(&value["at"]), is_removable: value["removable"] == true, name }
 }
 
 // ---- now ----------------------------------------------------------------------------------------------------------------
@@ -292,6 +298,18 @@ pub struct Problem {
     pub cause: Option<usize>,
     /// Somebody has looked at it and does not want it counted for this board. It is still shown, as ignored.
     pub ignored: bool,
+    /// It was so until this time, in seconds: something was changed, and it has not come back since.
+    pub until: Option<f64>,
+}
+impl Problem {
+    /// About what boardsim cannot do, not about the board.
+    pub fn is_limit(&self) -> bool {
+        self.weight == Weight::Note && self.kind == "library" && self.until.is_none()
+    }
+    /// More than a note, and it is so now.
+    pub fn is_open(&self) -> bool {
+        self.weight > Weight::Note && self.until.is_none()
+    }
 }
 /// A voltage over time.
 #[derive(Debug, Clone, PartialEq)]
@@ -313,16 +331,21 @@ impl Lack {
     }
 }
 impl Problem {
-    /// The same problem as before, though what was measured may be different by now.
+    /// The same problem as before, though what was measured may be different by now. A capacitor that is missing is one of its own: the
+    /// part may have another problem at the same net, and who ignores the one has not seen the other.
     pub fn is_still(&self, other: &Self) -> bool {
         (&self.kind, &self.parts, &self.nets) == (&other.kind, &other.parts, &other.nets)
+            && asks_for_one(&self.message) == asks_for_one(&other.message)
     }
     /// For the list of those that are ignored.
     pub fn write(&self) -> Value {
         json!({ "kind": self.kind, "parts": self.parts, "nets": self.nets, "says": self.message })
     }
     pub fn is_written(&self, entry: &Value) -> bool {
-        entry["kind"] == self.kind.as_str() && texts(&entry["parts"]) == self.parts && texts(&entry["nets"]) == self.nets
+        entry["kind"] == self.kind.as_str()
+            && texts(&entry["parts"]) == self.parts
+            && texts(&entry["nets"]) == self.nets
+            && asks_for_one(&text(&entry["says"])) == asks_for_one(&self.message)
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -367,12 +390,12 @@ impl Now {
     }
     /// Findings that count: no small notes, and nothing that follows from another one.
     pub fn serious(&self) -> impl Iterator<Item = &Problem> {
-        self.problems.iter().filter(|problem| problem.weight > Weight::Note && problem.cause.is_none() && !problem.ignored)
+        self.problems.iter().filter(|problem| problem.is_open() && problem.cause.is_none() && !problem.ignored)
     }
     /// Those about a part or a net.
     pub fn problems_at<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a Problem> {
         let names = move |problem: &&Problem| problem.parts.iter().chain(&problem.nets).any(|other| other == name);
-        self.problems.iter().filter(|problem| problem.weight > Weight::Note && !problem.ignored).filter(names)
+        self.problems.iter().filter(|problem| problem.is_open() && !problem.ignored).filter(names)
     }
 
     /// Whether a window that shows the part `open` looks the same with both. Counters that nobody sees do not count.
@@ -505,6 +528,7 @@ fn problem(finding: &Value) -> Problem {
         courses: evidence.clone().filter_map(|e| course(&e["curve"])).collect(),
         evidence: evidence.map(|e| (text(&e["what"]), text(&e["shows"]))).collect(),
         ignored: false,
+        until: finding["over_ns"].as_f64().map(|ns| ns / 1e9),
         cause: finding["cause"].as_u64().and_then(|cause| usize::try_from(cause).ok()),
     }
 }
@@ -559,5 +583,11 @@ mod tests {
         let ignored = watcher.look(&live(1_000_000_000, &state(2)));
         assert_eq!((ignored.serious().count(), ignored.problems.len()), (0, 1));
         assert!(ignored.problems[0].ignored && !ignored.looks_like(&a, None));
+        // who ignores a missing capacitor has not seen the short at the same pin
+        let at = |message: &str| {
+            problem(&json!({ "kind": "power", "severity": "error", "parts": ["U1"], "nets": ["+3V3"], "message": message }))
+        };
+        let (lacks, short) = (at("U1 has no capacitor at +3V3 though its data sheet asks for one"), at("+3V3 is shorted"));
+        assert!(lacks.is_written(&lacks.write()) && !short.is_written(&lacks.write()) && !short.is_still(&lacks));
     }
 }

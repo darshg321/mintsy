@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 mod areas;
 mod limits;
 mod physics;
+mod praise;
 
 fn makers() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../library/makers")

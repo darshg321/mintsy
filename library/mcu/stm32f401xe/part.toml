@@ -36,6 +36,24 @@ VSSA = ["VSSA*"]
 "VREF-" = ["VREFN"]
 NRST = ["RST", "RESET"]
 
+[[capacitor]]
+at = "VCAP_1"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 62
+source = "table 16; one of 4.7 µF where there is only one such pin"
+quote = "Capacitance of external capacitor with available VCAP_1 and VCAP_2 pins 2.2 µF"
+
+[[capacitor]]
+at = "VCAP_2"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 62
+source = "table 16; one of 4.7 µF where there is only one such pin"
+quote = "Capacitance of external capacitor with available VCAP_1 and VCAP_2 pins 2.2 µF"
+
 [[match]]
 when = [{ id = ["*STM32F401CD*", "*STM32F401RD*", "*STM32F401VD*"] }]
 params = { flash_kib = 384 }

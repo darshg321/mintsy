@@ -17,6 +17,8 @@ pub struct Board {
     pub(crate) pieces: Pieces,
     pub(crate) circuit: Circuit,
     ties: Vec<Tie>,
+    /// Capacitors that the data sheets of its parts ask for, with those that are there.
+    pub(crate) asked: Vec<board::needs::Asked>,
     /// What happened while it ran, if it did.
     pub run: Option<Run>,
     /// Nets that the copper leaves in pieces, with the words of the comparison with the schematic.
@@ -76,6 +78,13 @@ impl Board {
                 part.is_fitted = false;
             }
         }
+        // the schematic says it too, and the board file only after somebody has carried it over
+        let left_out =
+            loaded.into_iter().flat_map(|loaded| &loaded.coverage).filter(|own| own.status == kicad::Status::NotFitted);
+        let left_out: BTreeSet<&str> = left_out.map(|own| own.reference.as_str()).collect();
+        for part in layout.parts.iter_mut().filter(|part| left_out.contains(part.reference.as_str())) {
+            part.is_fitted = false;
+        }
         let mut assumed = layout.notes.clone();
         let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
         let unfilled = unfilled.count();
@@ -88,12 +97,28 @@ impl Board {
         }
         let (pieces, circuit) = (Pieces::new(&layout), Circuit::new(&layout, loaded));
         let ties = ties::find(&layout, &circuit);
+        let mut asked = loaded.map_or_else(Vec::new, |loaded| board::needs::asked(&loaded.spec));
+        let is_there = |name: &str| layout.parts.iter().find(|part| part.reference == name).is_none_or(|part| part.is_fitted);
+        for own in &mut asked {
+            own.there.retain(|(name, _)| is_there(name));
+        }
         let compared = loaded.into_iter().flat_map(|loaded| &loaded.copper.findings);
         let in_pieces = compared
             .filter(|own| own.nets.len() == 1 && own.message.contains(" is one net in the schematic"))
             .map(|own| (own.nets[0].clone(), own.message.clone()))
             .collect();
-        Self { name: name.to_owned(), pieces, circuit, ties, in_pieces, layout, run: None, stated: BTreeMap::new(), assumed }
+        Self {
+            name: name.to_owned(),
+            pieces,
+            circuit,
+            ties,
+            in_pieces,
+            asked,
+            layout,
+            run: None,
+            stated: BTreeMap::new(),
+            assumed,
+        }
     }
 
     pub fn layers(&self) -> usize {

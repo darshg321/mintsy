@@ -311,7 +311,7 @@ impl Numbers<'_> {
     }
 
     /// Through which part another supply feeds this one.
-    fn fed_through(&self, net: NetId) -> Option<Fed> {
+    pub(crate) fn fed_through(&self, net: NetId) -> Option<Fed> {
         let layout = &self.board.layout;
         let source = self.source(net)?;
         let part = layout.pads[source].part;
@@ -476,9 +476,9 @@ fn is_small(value: &str, description: &str) -> bool {
 }
 
 /// Where a supply comes from.
-struct Fed {
-    net: NetId,
-    pads: Vec<usize>,
+pub(crate) struct Fed {
+    pub net: NetId,
+    pub pads: Vec<usize>,
     /// Another voltage at another current.
     converts: bool,
 }

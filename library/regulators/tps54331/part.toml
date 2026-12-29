@@ -20,7 +20,8 @@ FB = ["VFB", "VSENSE", "FEEDBACK"]
 EN = ["ENA", "ON", "CE", "SHDN"]
 VIN = ["IN", "PVIN", "AVIN"]
 GND = ["PGND", "AGND", "GNDPAD"]
-NC = ["BST", "BOOT", "VBST", "SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
+BST = ["BOOT", "VBST", "CB", "BS", "CBOOT"]
+NC = ["SS*", "COMP", "PG", "MODE*", "VOS", "NC*"]
 
 [rules]
 vref = { value = 0.8, page = 5, source = "section 6.5, typical", quote = "Voltage reference 0.772 0.8 0.828 V" }
@@ -37,12 +38,31 @@ duty_max = { value = 0.93, page = 6, source = "section 6.6, typical", quote = "M
 amps_max = { value = 5.8, page = 5, source = "section 6.5, typical", quote = "Current-limit threshold VIN = 12 V 3.5 5.8 A" }
 quiescent_ua = { value = 110, page = 5, source = "section 6.5, not switching, typical", quote = "Operating – non-switching supply current VSENSE = 0.85 V 110 190 μA" }
 
+[[capacitor]]
+at = "VIN"
+uf = 10
+close = 25
+smaller = true
+without = "fails"
+page = 15
+source = "8.2.2.4 input capacitors"
+quote = ["The TPS54331 device requires an input decoupling capacitor", "The typical recommended value for the decoupling capacitor is 10 μF"]
+
+[[capacitor]]
+at = "BST"
+to = "SW"
+uf = 0.1
+without = "fails"
+page = 3
+source = "table 5-1, BOOT"
+quote = "A 0.1-μF bootstrap capacitor is required between the BOOT and PH pins"
+
 [[package]]
 footprint = ["", "*SO*8*", "*SOIC-8*"]
 page = 3
 source = "table 5-1; pad 9 only on the DDA package"
 quote = ["1 BOOT", "2 VIN", "3 EN", "4 SS", "5 VSENSE", "6 COMP", "7 GND", "8 PH", "The PowerPAD is only available on the DDA package. For proper operation, the GND pin must 9"]
-pads = { 1 = "NC", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
+pads = { 1 = "BST", 2 = "VIN", 3 = "EN", 4 = "NC", 5 = "FB", 6 = "NC", 7 = "GND", 8 = "SW", 9 = "GND" }
 
 [[match]]
 when = [{ id = ["TPS54331*"] }]

@@ -96,6 +96,7 @@ impl Core {
 
     pub(crate) fn is_supply_trouble(&self, net: u32) -> bool {
         let name = self.net_name(net);
-        self.findings.iter().any(|finding| finding.kind == Kind::Power && finding.nets.iter().any(|other| other == name))
+        let is_bad = |own: &crate::Finding| own.is_open() && own.kind == Kind::Power && !crate::needs::is_about(own);
+        self.findings.iter().any(|finding| is_bad(finding) && finding.nets.iter().any(|other| other == name))
     }
 }

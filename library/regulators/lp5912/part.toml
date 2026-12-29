@@ -28,6 +28,26 @@ en_float = { value = false, page = 3, source = "pin functions", quote = "logic l
 discharge_ohms = { value = 100, page = 7, source = "section 7.5, output auto discharge rate", quote = "Output discharge pull-down RAD VEN = 0 V, VIN = 3.6 V 100 Ω" }
 quiescent_ua = { value = 35, page = 5, source = "section 7.5, ground current without load, typical", quote = "Ground current (7) VEN = 1.3 V, IOUT = 0 mA 35 µA" }
 
+[[capacitor]]
+at = "OUT"
+uf = 1
+left_uf = 0.5
+uf_max = 10
+ohms = [0.005, 0.5]
+without = "oscillates"
+page = 7
+source = "6.6, output and input capacitance"
+quote = ["0.7 1 0.7 1 5", "10 µF 500 mΩ", "The minimum capacitance must be greater than 0.5 μF over full range of operating conditions"]
+
+[[capacitor]]
+at = "IN"
+uf = 1
+mm = 10
+without = "oscillates"
+page = 21
+source = "9.2.2.2 input capacitor"
+quote = ["An input capacitor is required for stability", "A capacitor of at least 1 µF must be connected between the LP5912 IN pin and ground", "must be located a distance of not more than 1 cm from the input pin"]
+
 [[package]]
 footprint = ["*WSON-6*"]
 page = 3

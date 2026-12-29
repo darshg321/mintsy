@@ -26,7 +26,7 @@ PB7 = ["XTAL2", "XTAL2/*", "*/XTAL2"]
 chip = { value = "ATmega328P", source = "description of the chip in the model AVR8" }
 run_ma = { value = [[1, 2, 0.3, 0.04], [4, 3, 1.7, 0.3], [8, 5, 5.2, 1.2]], page = 312, source = "table 29-9: MHz, volts, typical mA active and idle", quote = "Active 8MHz, VCC = 5V 5.2 9", derived = "the rows of the table for active and idle mode" }
 down_ua = { value = 0.1, page = 312, source = "power-down with the watchdog off", quote = "WDT disabled, VCC = 3V 0.1 2" }
-speed = { value = [[1.8, 4], [2.7, 10], [4.5, 20]], page = 312, source = "figure 29-1: volts, then the highest clock in MHz", quote = "The maximum frequency is dependent on VCC.", derived = "corners of the safe operating area" }
+speed = { value = [[1.8, 4], [2.7, 10], [4.5, 20]], page = 312, source = "figure 29-1: volts, then the highest clock in MHz", quote = "Maximum frequency is dependent on VCC", derived = "corners of the safe operating area" }
 
 [[package]]
 footprint = ["*TQFP-32*", "*TQFP32*", "*LQFP-32*", "*LQFP32*", "*QFP*32*"]

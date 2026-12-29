@@ -2,8 +2,8 @@
 use crate::args::{Args, place_files};
 use crate::commands::{Command, Does, all, compile, find, plan};
 use crate::config::{Usual, use_folders};
-use crate::session::{Session, on_board};
-use crate::wire::{Remote, Served, known, plain, running as running_boards};
+use crate::session::{Session, Watch, on_board};
+use crate::wire::{Remote, Served, follow, known, plain, running as running_boards};
 use crate::world::World;
 use host::time::{Duration, Instant};
 use project::Project;
@@ -39,6 +39,8 @@ struct Own {
 struct Boards {
     own: BTreeMap<String, Own>,
     current: Option<String>,
+    /// The chosen board, if another program runs it and somebody here looks at it.
+    followed: Option<(String, Arc<Watch>)>,
     /// The chosen board has been switched off. No other one takes its place by itself: it may be somebody else's.
     gone: Option<String>,
 }
@@ -102,6 +104,37 @@ impl Desk {
         let name = boards.current.as_ref()?;
         Some((name.clone(), boards.own.get(name)?.session.clone()))
     }
+    /// The chosen board to look at, whoever runs it. One of another program is followed from the first call on.
+    pub fn watch(&self) -> Option<(String, Arc<Watch>)> {
+        let name = {
+            let mut boards = self.boards();
+            let name = boards.current.clone()?;
+            if let Some(own) = boards.own.get(&name) {
+                let watch = own.session.watch();
+                boards.followed = None;
+                return Some((name, watch));
+            }
+            match &boards.followed {
+                Some((known, watch)) if *known == name && !watch.live().ended => return boards.followed.clone(),
+                _ => name,
+            }
+        };
+        // not while the boards are locked: the other program may take a moment
+        let found = follow(&name).ok().map(|watch| (name.clone(), watch));
+        let mut boards = self.boards();
+        if boards.current.as_ref() != Some(&name) || boards.own.contains_key(&name) {
+            return None; // chosen meanwhile, so the next look finds it
+        }
+        if found.is_none() {
+            boards.gone = boards.current.take();
+        }
+        boards.followed.clone_from(&found);
+        found
+    }
+    /// Whether this program runs it.
+    pub fn has(&self, name: &str) -> bool {
+        self.boards().own.contains_key(name)
+    }
     /// The boards of this program but this one.
     pub fn others(&self, name: &str) -> Vec<String> {
         self.boards().own.keys().filter(|own| *own != name).cloned().collect()
@@ -113,7 +146,7 @@ impl Desk {
     /// Boards that this program still runs.
     pub fn count(&self) -> usize {
         let mut boards = self.boards();
-        let Boards { own, current, gone } = &mut *boards;
+        let Boards { own, current, gone, .. } = &mut *boards;
         own.retain(|name, own| {
             let ended = own.session.live().ended;
             if ended && current.as_ref() == Some(name) {

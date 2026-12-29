@@ -100,8 +100,36 @@ fn listen(mut holder: Child, out: &SyncSender<Heard>) {
     let mut why = String::new();
     let _ = holder.stderr.take().map(|mut errors| errors.read_to_string(&mut why));
     let _ = holder.wait();
-    let why = if why.trim().is_empty() { "the port was closed" } else { why.trim() };
+    // the holder is this program too, and puts its name before what it says on a command line
+    let why = why.trim().trim_start_matches("boardsim: ");
+    let why = if why.is_empty() { "the port was closed" } else { why };
     let _ = out.send(Heard::Ended(why.to_owned()));
+}
+
+/// What a port says that boardsim has let go of because another program wants it. The name of that program comes before it.
+pub const OTHERS: &str = "has this port open, so boardsim has let go of it until that is over";
+
+/// Another process that has this file open, as far as this user may look: "esptool (4711)".
+#[cfg(target_os = "linux")]
+fn other_user(path: &Path) -> Option<String> {
+    let wanted = std::fs::canonicalize(path).ok()?;
+    let is_other = |process: &std::path::PathBuf| process.file_name().is_some_and(|id| *id != *std::process::id().to_string());
+    let has_it = |process: &std::path::PathBuf| {
+        let files = std::fs::read_dir(process.join("fd")).into_iter().flatten().flatten();
+        let files: Vec<_> = files.filter_map(|file| std::fs::read_link(file.path()).ok()).collect();
+        // whoever has the other end of a pseudo terminal plays the device, and is no second reader
+        files.contains(&wanted) && !files.iter().any(|file| file.ends_with("ptmx"))
+    };
+    let mut processes = std::fs::read_dir("/proc").ok()?.flatten().map(|entry| entry.path());
+    let process = processes.find(|process| is_other(process) && has_it(process))?;
+    let id = process.file_name()?.to_string_lossy().into_owned();
+    // an interpreter says little: what it runs is meant
+    let words = std::fs::read(process.join("cmdline")).unwrap_or_default();
+    let mut words = words.split(|byte| *byte == 0).map(|word| String::from_utf8_lossy(word).into_owned());
+    let base = |word: String| word.rsplit('/').next().unwrap_or_default().to_owned();
+    let first = base(words.next()?);
+    let script = words.find(|word| !word.starts_with('-')).map(base).filter(|_| first.starts_with("python"));
+    Some(format!("{} ({id})", script.unwrap_or(first)))
 }
 
 /// The process of its own: carries bytes between a port and its input and output, until one of them ends.
@@ -112,7 +140,15 @@ pub fn hold(words: &[String]) -> Result<(), String> {
     let path = Path::new(path);
     let failed = |error: io::Error| format!("{}: {error}", path.display());
     let baud = baud.parse().map_err(|_| format!("{baud} is no speed"))?;
+    // Two readers of one port each get a part of what comes, and neither can work with that. A program that somebody starts at the port
+    // comes first, as nobody would keep a terminal open while he writes a firmware.
+    let taken = |who: Option<String>| format!("{} {OTHERS}", who.unwrap_or_else(|| "another program".into()));
+    if let Some(who) = other_user(path) {
+        return Err(taken(Some(who)));
+    }
     let mut port = linux::SerialPort::open(path, baud).map_err(failed)?;
+    let mut watch = linux::Watch::new().ok();
+    let _ = watch.as_ref().map(|watch| watch.add(path));
     // not every port has these lines
     let _ = port.set_lines(dtr == "1", rts == "1");
     // it has to end whenever nobody listens, or the port would stay taken
@@ -134,6 +170,14 @@ pub fn hold(words: &[String]) -> Result<(), String> {
     });
     let mut unsent: Vec<u8> = Vec::new();
     loop {
+        let mut wanted = false;
+        if let Some(watch) = &mut watch {
+            watch.read(|seen| wanted |= seen.opened);
+        }
+        if wanted {
+            drop(port);
+            return Err(taken(other_user(path)));
+        }
         let data = port.read().map_err(failed)?;
         let is_quiet = data.is_empty();
         if !tell(&data) {
@@ -144,7 +188,18 @@ pub fn hold(words: &[String]) -> Result<(), String> {
         match inbox.recv_timeout(if is_quiet { LOOK } else { Duration::ZERO }) {
             Ok(data) => unsent.extend(data),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
-            Err(mpsc::RecvTimeoutError::Disconnected) => return Ok(()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => {
+                // what was sent right before goes out
+                for _ in 0..100 {
+                    if unsent.is_empty() {
+                        break;
+                    }
+                    let sent = port.write(&unsent).map_err(failed)?;
+                    unsent.drain(..sent);
+                    std::thread::sleep(LOOK);
+                }
+                return Ok(());
+            }
         }
     }
 }

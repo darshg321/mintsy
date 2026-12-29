@@ -45,6 +45,33 @@ stallguard = false
 addressed = false # MS1 and MS2 choose microsteps only
 ioin = ["ENN", "", "MS1", "MS2", "DIAG", "", "PDN_UART", "STEP", "1", "DIR"] # table 5.1, by bit; bit 8 says TMC220x
 
+[[capacitor]]
+at = "CPI"
+to = "CPO"
+uf = 0.022
+without = "fails"
+page = 9
+source = "2.2 signal descriptions, CPI"
+quote = "Tie to CPO using 22nF 50V capacitor"
+
+[[capacitor]]
+at = "VCP"
+to = "VS"
+uf = 0.1
+without = "fails"
+page = 9
+source = "2.2 signal descriptions, VCP"
+quote = "Tie to VS using 100nF ca"
+
+[[capacitor]]
+at = "5VOUT"
+uf = 2.2
+close = 9
+without = "fails"
+page = 9
+source = "2.2 signal descriptions, 5VOUT"
+quote = "Attach 2.2µF to 4.7µF ceramic capacitor to GND near to pin"
+
 [[package]]
 footprint = ["*QFN-28*", "*TQFN-28*"]
 page = 9

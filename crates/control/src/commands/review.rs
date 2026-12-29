@@ -83,7 +83,7 @@ pub fn alone(args: &Args) -> Result {
         world
     });
     if let Some(mut world) = ran {
-        let run = readings(&mut world);
+        let run = known(&mut world);
         return Task::new(&world.loaded, Some(run), chosen(&world).as_deref(), &BTreeMap::new(), args)?.done();
     }
     // a board that cannot be switched on can still be looked at
@@ -116,7 +116,51 @@ fn readings(world: &mut World) -> Run {
     if let Some(copper) = world.board().copper_run() {
         see(world, &copper, &mut run);
     }
+    run.has_supply = world.has_supply();
+    run.faults = faults(world);
     run
+}
+
+/// The readings with what `check` would say. A board that has run for less time than that takes is looked over once more on its own.
+fn known(world: &mut World) -> Run {
+    let mut run = readings(world);
+    if world.now() < super::look::LOOK_OVER
+        && let Ok(mut other) = super::look::looked_over(world.plan.clone())
+    {
+        run.has_supply |= other.has_supply();
+        for fault in faults(&mut other) {
+            if !run.faults.iter().any(|own| (own.kind, &own.parts, &own.nets) == (fault.kind, &fault.parts, &fault.nets)) {
+                run.faults.push(fault);
+            }
+        }
+    }
+    run
+}
+
+/// What the board fails by, whatever program it has. What is only not plugged in here, or not in the library, is no fault of it, and
+/// about its copper the review has rules of its own.
+fn faults(world: &mut World) -> Vec<review::Fault> {
+    use board::{Finding, Kind, Severity};
+    let about_copper: Vec<String> = world.loaded.copper.findings.iter().map(|own| own.message.clone()).collect();
+    let every = world.findings();
+    let all = super::look::of_the_board(world);
+    // of two errors that belong together the first is said
+    let follows = |own: &Finding| own.cause.and_then(|cause| every.get(cause)).is_some_and(|own| own.severity == Severity::Error);
+    let counts = |own: &&Finding| {
+        own.severity == Severity::Error
+            && !follows(own)
+            && !matches!(own.kind, Kind::Library | Kind::Program)
+            && !(own.parts.is_empty() && own.nets.is_empty())
+            && !about_copper.contains(&own.message)
+    };
+    let fault = |own: &Finding| review::Fault {
+        says: own.message.clone(),
+        shows: own.evidence.iter().map(|own| format!("{}: {}", own.what, own.shows)).collect(),
+        kind: own.kind.name(),
+        parts: own.parts.clone(),
+        nets: own.nets.clone(),
+    };
+    all.iter().filter(counts).map(fault).collect()
 }
 
 /// What the wires did: disturbed inputs, sagging supplies, clocks, and the field against the limit.
@@ -151,7 +195,7 @@ fn see(world: &mut World, copper: &board::CopperRun, run: &mut Run) {
 }
 
 pub fn on_board(world: &mut World, args: &Args) -> Result<Answer> {
-    let run = readings(world);
+    let run = known(world);
     // what the running board has found itself stands among its findings
     let is_found = world.board().findings().iter().any(|own| {
         own.message.contains("pull-up")

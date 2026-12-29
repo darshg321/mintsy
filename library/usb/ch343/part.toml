@@ -45,6 +45,14 @@ vbus_volts_max = { value = 6.5, page = 7, source = "section 6.1", quote = "VBUS 
 vbus_volts = { value = 1.7, page = 8, source = "section 6.2, VIHVBS; below it USB is switched off, section 5.2", quote = "VBUS high level voltage VIO=1.8～5V 1.7 5.8 V" }
 pull_up_ohms = { value = 55000, page = 8, source = "section 6.2, IPUP, typical", quote = "VIO=3.3V 15 60 90 uA", derived = "3.3 V / 60 µA" }
 
+[[capacitor]]
+at = "V3"
+uf = 0.1
+without = "fails"
+page = 4
+source = "5.1, supply"
+quote = "the V3 pin should be connected to an external power decoupling capacitor of about 0.1uF"
+
 [[package]]
 footprint = ["*SO*-16*", "*SOP16*"]
 page = 2

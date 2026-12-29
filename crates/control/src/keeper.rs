@@ -2,7 +2,9 @@
 //!
 //! State and memories are looked at every now and then while the board runs, after every command, and at the end. The disk has a
 //! thread of its own, so the board never waits for it. Whoever kills the program loses the last seconds and nothing else.
-use crate::commands::{is_good, listed};
+use crate::commands::{is_good, listed, over};
+use crate::contents::sum;
+use crate::pieces::{self, Piece};
 use crate::session::seconds;
 use crate::world::World;
 use board::Severity;
@@ -64,13 +66,6 @@ fn own_parts(loaded: &Loaded) -> Vec<(PathBuf, PathBuf)> {
     used
 }
 
-/// FNV-1a over words of eight bytes: 8 GB per second.
-fn sum(bytes: &[u8]) -> u64 {
-    let (words, rest) = bytes.as_chunks::<8>();
-    let words = words.iter().map(|word| u64::from_le_bytes(*word)).chain(rest.iter().map(|byte| u64::from(*byte)));
-    words.fold(0xCBF2_9CE4_8422_2325, |sum, word| (sum ^ word).wrapping_mul(0x0100_0000_01B3))
-}
-
 impl Keeper {
     pub fn new(project: Project, lock: Lock) -> Self {
         let run = Run { when: project::now(), ..Run::default() };
@@ -121,7 +116,8 @@ impl Keeper {
             harness.programs.values_mut().filter(|program| !program.file.starts_with(&folder) && host::fs::is_file(&program.file))
         {
             let from = program.file.clone();
-            program.file = self.project.keep_program(&program.processor, &from)?;
+            let pieces = pieces::gather(&[from.to_string_lossy().into_owned()]).unwrap_or_default();
+            program.file = keep_program(&self.project, &program.processor, &from, &pieces)?;
             let origin = Origin { from: from.display().to_string(), loaded: project::now() };
             harness.origins.insert(program.processor.clone(), origin);
         }
@@ -162,7 +158,7 @@ impl Keeper {
         let changed = |(processor, origin): (&String, &Origin)| {
             let copy = &harness.programs.get(processor)?.file;
             let from = kicad::expand_home(&origin.from);
-            let is_same = match (project::disk::read(&from), project::disk::read(copy)) {
+            let is_same = match (contents(&from), project::disk::read(copy)) {
                 (Some(new), Some(old)) => new == old,
                 _ => true,
             };
@@ -174,6 +170,38 @@ impl Keeper {
             })
         };
         harness.origins.iter().filter_map(changed).collect()
+    }
+}
+
+/// A program in several files is one in the project: what lies beside it there is not copied along.
+fn keep_program(project: &Project, processor: &str, from: &Path, pieces: &[Piece]) -> Result<PathBuf, String> {
+    if pieces.is_empty() {
+        return project.keep_program(processor, from);
+    }
+    let image = write_image(processor, pieces)?;
+    let copy = project.keep_program(processor, &image);
+    let _ = host::fs::remove_file(image);
+    copy
+}
+fn write_image(processor: &str, pieces: &[Piece]) -> Result<PathBuf, String> {
+    let folder = host::temp_dir().join(format!("boardsim-image-{}-{}", host::process_id(), project::plain(processor)));
+    let image = folder.join(pieces::name(pieces));
+    let failed = |error: std::io::Error| format!("{}: {error}", image.display());
+    host::fs::create_dir_all(&folder).map_err(failed)?;
+    host::fs::write(&image, pieces::image(pieces)).map_err(failed)?;
+    Ok(image)
+}
+/// A program as it would be copied into the project.
+fn contents(file: &Path) -> Option<Vec<u8>> {
+    let pieces = pieces::gather(&[file.to_string_lossy().into_owned()]).unwrap_or_default();
+    if pieces.is_empty() { project::disk::read(file) } else { Some(pieces::image(&pieces)) }
+}
+
+impl World {
+    /// Makes one file of several, in the project if there is one.
+    pub fn keep_image(&self, processor: &str, pieces: &[Piece]) -> Result<PathBuf, String> {
+        let project = self.keeper.as_ref().map(|keeper| &keeper.project);
+        project.map_or_else(|| write_image(processor, pieces), |project| keep_program(project, processor, Path::new(""), pieces))
     }
 }
 
@@ -216,7 +244,7 @@ impl Memories {
 
 impl World {
     /// What the user has set, in the form of the project's file.
-    fn state(&self) -> State {
+    pub(crate) fn state(&self) -> State {
         let mut settings: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
         for ((part, key), value) in &self.settings {
             settings.entry(part.clone()).or_default().insert(key.clone(), value.clone());
@@ -229,6 +257,7 @@ impl World {
             faults: self.plan.changes.faults.clone(),
             settings,
             plugged,
+            written: self.written.clone(),
         }
     }
 
@@ -304,14 +333,17 @@ impl World {
             return; // it has not run yet
         }
         let findings = self.findings();
-        let count = |wanted: Severity| findings.iter().filter(|f| f.severity == wanted && f.cause.is_none()).count();
+        let open = || findings.iter().filter(|f| f.is_open() && f.cause.is_none());
+        let count = |wanted: Severity| open().filter(|f| f.severity == wanted).count();
         let shown = listed(&findings, false);
         let sentence =
             |f: &Value| format!("{}: {}", f["severity"].as_str().unwrap_or_default(), f["message"].as_str().unwrap_or_default());
+        let was = |f: &Value| format!("until {} s: {}", f["until"], f["message"].as_str().unwrap_or_default());
         let supplies = self.supplies();
         let meter = self.machine.board().meter();
         let watts: f64 = supplies.iter().filter_map(|part| Some(meter.read(part)?.watts.min(0.0).abs())).sum();
-        let programs = self.ways.iter().map(|way| format!("{}: {}", way.processor, way.file.display())).collect();
+        let of = |way: &board::Program| self.written_by_another(&way.processor).unwrap_or_else(|| way.file.display().to_string());
+        let programs = self.ways.iter().map(|way| format!("{}: {}", way.processor, of(way))).collect();
         let run = Run {
             when: keeper.run.when.clone(),
             seconds: time,
@@ -320,7 +352,7 @@ impl World {
             warnings: count(Severity::Warning),
             watts: (watts * 1e3).round() / 1e3,
             programs,
-            findings: shown.iter().map(sentence).collect(),
+            findings: shown.iter().map(sentence).chain(over(&findings, false).iter().map(was)).collect(),
         };
         if run != keeper.written_run
             && let Ok(text) = toml::to_string(&run)

@@ -40,6 +40,24 @@ VSSA = ["VSSA*"]
 "VREF-" = ["VREFN"]
 NRST = ["RST", "RESET"]
 
+[[capacitor]]
+at = "VCAP_1"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 82
+source = "table 16"
+quote = ["Stabilization for the main regulator is achieved by connecting an external capacitor", "2.2 µF ESR ESR of external capacitor <2Ω"]
+
+[[capacitor]]
+at = "VCAP_2"
+uf = 2.2
+ohms = [0, 2]
+without = "oscillates"
+page = 82
+source = "table 16"
+quote = ["Stabilization for the main regulator is achieved by connecting an external capacitor", "2.2 µF ESR ESR of external capacitor <2Ω"]
+
 [[match]]
 when = [{ id = ["*STM32F405RE*", "*STM32F405VE*", "*STM32F405ZE*", "*STM32F405IE*", "*STM32F405OE*", "*STM32F407RE*", "*STM32F407VE*", "*STM32F407ZE*", "*STM32F407IE*", "*STM32F407OE*", "*STM32F415RE*", "*STM32F415VE*", "*STM32F415ZE*", "*STM32F415IE*", "*STM32F415OE*", "*STM32F417RE*", "*STM32F417VE*", "*STM32F417ZE*", "*STM32F417IE*", "*STM32F417OE*"] }]
 params = { flash_kib = 512 }

@@ -1,11 +1,11 @@
 //! In the place of `wire`: in a browser there are no other programs, so the boards that can be reached are those of this one.
-use crate::session::Session;
+use crate::session::{Session, Watch};
 use host::time::Duration;
 use project::Known;
 pub use project::plain;
 use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 static NAMES: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
@@ -39,6 +39,10 @@ impl Drop for Served {
     fn drop(&mut self) {
         names().remove(&self.0);
     }
+}
+
+pub fn follow(name: &str) -> Result<Arc<Watch>, String> {
+    Err(format!("no other program runs {name}"))
 }
 
 /// `Desk` asks its own boards itself, so this only knows whether there is one.

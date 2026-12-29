@@ -31,6 +31,16 @@ disable_volts = { value = 0.4, page = 3, source = "table 4, VEN_LO", quote = "Vo
 quiescent_ua = { value = 4.0, page = 3, source = "table 4, typical; the text of the file has m for the micro sign", quote = "Quiescent Current IOUT = 0 mA, ... IQ 4.0 8.0", derived = "4.0 µA" }
 
 # Version A discharges its output. The versions with a low output drop more.
+[[capacitor]]
+at = "OUT"
+uf = 1
+close = 6
+without = "oscillates"
+page = 2
+source = "pin function description, OUT"
+quote = "A small 1 mF ceramic capacitor is needed from this pin to ground to assure stability"
+derived = "the file writes µ as m"
+
 [[match]]
 when = [{ id = ["NCP718ASN{volts<3.3}0T*"] }]
 [match.rules]
