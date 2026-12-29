@@ -375,7 +375,11 @@ impl Plan<'_> {
     }
     /// The place whose cut leaves the least of a loop.
     fn best_cut(&self, places: &[u32]) -> Option<u32> {
-        let inside = |place: u32| self.after[place as usize].iter().filter(|next| places.binary_search(next).is_ok()).count();
+        let after = |place: u32| self.after[place as usize].iter().filter(|next| places.binary_search(next).is_ok());
+        // What enables or resets a unit reaches all of its flip-flops: a counter that starts over when it gets to zero does that with
+        // one gate that nobody else listens to.
+        let reach = |next: &u32| if matches!(self.order[*next as usize], Node::Control(_)) { after(*next).count() } else { 1 };
+        let inside = |place: u32| after(place).map(reach).sum::<usize>();
         let mut candidates: Vec<(usize, u32)> = places
             .iter()
             .filter(|place| !matches!(self.order[**place as usize], Node::Control(_)))
