@@ -23,6 +23,7 @@ mod media;
 mod model;
 mod module;
 mod noise;
+mod over;
 mod part;
 mod paths;
 mod play;

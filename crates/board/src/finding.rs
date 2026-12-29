@@ -120,6 +120,11 @@ pub struct Finding {
     pub message: String,
     pub evidence: Vec<Evidence>,
     pub first_ns: Ns,
+    /// When it showed itself the last time.
+    pub last_ns: Ns,
+    /// It was so until then: something was changed, and it has not come back since. `None` while it is so.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub over_ns: Option<Ns>,
     pub count: u64,
     /// Place in the list of the finding that explains this one: a dead supply explains the silent chips behind it.
     pub cause: Option<usize>,
@@ -138,6 +143,8 @@ impl Finding {
             message: sentence,
             evidence,
             first_ns: 0,
+            last_ns: 0,
+            over_ns: None,
             count: 1,
             cause: None,
         }
@@ -151,6 +158,10 @@ impl Finding {
     pub fn text(&self) -> String {
         let shown: Vec<String> = self.evidence.iter().map(|e| format!("{}: {}", e.what, e.shows)).collect();
         if shown.is_empty() { self.message.clone() } else { format!("{} ({})", self.message, shown.join(", ")) }
+    }
+    /// It is so now, as far as anybody knows.
+    pub fn is_open(&self) -> bool {
+        self.over_ns.is_none()
     }
     pub fn is_about(&self, name: &str) -> bool {
         self.parts.iter().chain(&self.nets).any(|own| own == name)
@@ -175,7 +186,7 @@ impl Core {
             }
         }
         let mut finding = Finding::new(severity, kind, &parts, &nets, story);
-        finding.first_ns = self.now;
+        (finding.first_ns, finding.last_ns) = (self.now, self.now);
         finding
     }
 }

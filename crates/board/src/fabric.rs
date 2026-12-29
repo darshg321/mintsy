@@ -276,6 +276,10 @@ impl Fabric {
                 powered: false,
                 ran: false,
                 lost: false,
+                life: crate::over::Life::default(),
+                out: false,
+                loads: false,
+                loaded: 0,
                 electrical: model.as_ref().is_some_and(|m| m.is_electrical()),
                 timing: Timing::of(&part.params),
                 i2c_max_hz: part.params.get("i2c_max_hz").and_then(serde_json::Value::as_f64),
@@ -651,8 +655,18 @@ impl Fabric {
     pub fn set(&mut self, reference: &str, key: &str, value: &Value) -> Result<(), String> {
         let index = self.part(reference).ok_or_else(|| format!("no part {reference}"))?.0 as usize;
         let part = self.parts[index].as_mut().ok_or_else(|| format!("{reference} has no model"))?;
+        if !self.core.part_info[index].external {
+            let result = part.set(&mut Ctx { core: &mut self.core, part: PartId(index as u32) }, key, value);
+            self.settle();
+            return result;
+        }
+        self.before_change();
+        let part = self.parts[index].as_mut().ok_or_else(|| format!("{reference} has no model"))?;
         let result = part.set(&mut Ctx { core: &mut self.core, part: PartId(index as u32) }, key, value);
-        self.settle();
+        if let ("connected", Some(plugged), true) = (key, value.as_bool(), result.is_ok()) {
+            self.core.part_info[index].out = !plugged;
+        }
+        self.changed(PartId(index as u32));
         result
     }
     /// Pulls a plug-in out while everything runs, or puts it in. A model that knows how that is has a setting `connected`;
@@ -664,8 +678,10 @@ impl Fabric {
             return Err(format!("{reference} is soldered on"));
         }
         self.core.judged_pulls.clear();
+        self.before_change();
         self.move_plug(part, plugged)?;
-        self.settle();
+        self.core.part_info[index].out = !plugged;
+        self.changed(part);
         Ok(())
     }
     fn move_plug(&mut self, part: PartId, plugged: bool) -> Result<(), String> {
