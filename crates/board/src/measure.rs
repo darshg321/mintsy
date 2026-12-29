@@ -45,10 +45,17 @@ fn kelvin_per_watt(pins: usize) -> f64 {
     }
 }
 
-impl PartReading {
-    /// How hot it is at least.
-    pub(crate) fn coolest(&self) -> f64 {
-        self.celsius_range[0]
+/// Temperature by the power: the estimate, and from the coolest to the hottest that it can be.
+pub(crate) struct Heat {
+    celsius: f64,
+    pub range: [f64; 2],
+}
+
+impl Heat {
+    fn new(watts: f64, pins: usize) -> Self {
+        let warmer = watts.max(0.0) * kelvin_per_watt(pins);
+        let [celsius, coolest, hottest] = [1.0, 1.0 / UNSURE, UNSURE].map(|share| AMBIENT + share * warmer);
+        Self { celsius, range: [coolest, hottest] }
     }
 }
 
@@ -74,9 +81,12 @@ impl Fabric {
     pub fn measure(&self, reference: &str) -> Option<PartReading> {
         self.meter().read(reference)
     }
-    /// The same without the small changes, for a rough look at no cost.
-    pub(crate) fn estimate(&self, index: usize) -> Option<PartReading> {
-        read_part(&self.core, &self.core.solver, index)
+    /// Power of a part and how hot that makes it, without the small changes: a rough look at every part, now and then.
+    pub(crate) fn estimate(&self, index: usize) -> (f64, Heat) {
+        let (core, solver) = (&self.core, &self.core.solver);
+        let amps = pin_amps(core, solver, index);
+        let watts = watts(core, solver, index, &amps);
+        (watts, Heat::new(watts, amps.len()))
     }
 }
 impl Meter<'_> {
@@ -85,43 +95,57 @@ impl Meter<'_> {
     }
 }
 
-fn read_part(core: &Core, solver: &Solver, index: usize) -> Option<PartReading> {
-    let (part, info) = (PartId(index as u32), core.part_info.get(index)?);
-    let mut seen = Vec::new();
-    let read = |pin: &crate::PinId| {
-        let (index, net) = (pin.0 as usize, core.net(*pin));
-        let mut amps = -solver.pin_amps(index);
-        // what runs through the part from net to net enters at the first of its pins there
-        if net != NONE && !seen.contains(&net) {
-            seen.push(net);
-            for edge in solver.net_edges.of(net) {
-                let through = &solver.edges[*edge as usize];
-                if through.part == part {
-                    let current = solver.edge_amps(*edge as usize);
-                    amps += if through.a == net { current } else { -current };
-                }
-            }
-            // and what its outputs give, at its supply
-            let outputs = solver.feeds_from.of(net).iter().filter(|feed| solver.feeds[**feed as usize].part == part);
-            amps += outputs.map(|feed| solver.feed_amps(*feed as usize)).sum::<f64>();
+fn volts_at(core: &Core, solver: &Solver, pin: crate::PinId) -> Option<f64> {
+    solver.volts.get(core.net(pin) as usize).copied().filter(|volts| !volts.is_nan())
+}
+/// Current into a part at each of its pins.
+fn pin_amps(core: &Core, solver: &Solver, index: usize) -> Vec<f64> {
+    let (part, own) = (PartId(index as u32), &core.part_info[index].pins);
+    let mut amps: Vec<f64> = own.iter().map(|pin| -solver.pin_amps(pin.0 as usize)).collect();
+    // what runs through the part from net to net enters at the first of its pins there
+    for (at, pin) in own.iter().enumerate() {
+        let net = core.net(*pin);
+        if net == NONE || own[..at].iter().any(|before| core.net(*before) == net) {
+            continue;
         }
-        let pin = &core.pin_info[index];
+        for edge in solver.net_edges.of(net) {
+            let through = &solver.edges[*edge as usize];
+            if through.part == part {
+                let current = solver.edge_amps(*edge as usize);
+                amps[at] += if through.a == net { current } else { -current };
+            }
+        }
+        // and what its outputs give, at its supply
+        let outputs = solver.feeds_from.of(net).iter().filter(|feed| solver.feeds[**feed as usize].part == part);
+        amps[at] += outputs.map(|feed| solver.feed_amps(*feed as usize)).sum::<f64>();
+    }
+    // what does not come out anywhere else goes back through the ground pin
+    let rest: f64 = amps.iter().sum();
+    if let Some(at) = own.iter().position(|pin| solver.is_ground(core.net(*pin))) {
+        amps[at] -= rest;
+    }
+    amps
+}
+fn watts(core: &Core, solver: &Solver, index: usize, amps: &[f64]) -> f64 {
+    let pins = core.part_info[index].pins.iter().zip(amps);
+    pins.map(|(pin, amps)| volts_at(core, solver, *pin).unwrap_or(0.0) * amps).sum()
+}
+
+fn read_part(core: &Core, solver: &Solver, index: usize) -> Option<PartReading> {
+    let info = core.part_info.get(index)?;
+    let amps = pin_amps(core, solver, index);
+    let watts = watts(core, solver, index, &amps);
+    let read = |(id, amps): (&crate::PinId, f64)| {
+        let (net, pin) = (core.net(*id), &core.pin_info[id.0 as usize]);
         PinReading {
             number: pin.number.clone(),
             name: pin.name.clone(),
             net: (net != NONE).then(|| core.net_name(net).to_owned()),
-            volts: solver.volts.get(net as usize).copied().filter(|volts| !volts.is_nan()),
+            volts: volts_at(core, solver, *id),
             amps,
         }
     };
-    let mut pins: Vec<PinReading> = info.pins.iter().map(read).collect();
-    // what does not come out anywhere else goes back through the ground pin
-    let rest: f64 = pins.iter().map(|pin| pin.amps).sum();
-    if let Some(at) = info.pins.iter().position(|pin| solver.is_ground(core.net(*pin))) {
-        pins[at].amps -= rest;
-    }
-    let watts: f64 = pins.iter().map(|pin| pin.volts.unwrap_or(0.0) * pin.amps).sum();
-    let warmer = watts.max(0.0) * kelvin_per_watt(pins.len());
-    let [celsius, coolest, hottest] = [1.0, 1.0 / UNSURE, UNSURE].map(|share| AMBIENT + share * warmer);
-    Some(PartReading { powered: info.powered, pins, watts, celsius, celsius_range: [coolest, hottest] })
+    let Heat { celsius, range } = Heat::new(watts, amps.len());
+    let pins = info.pins.iter().zip(amps).map(read).collect();
+    Some(PartReading { powered: info.powered, pins, watts, celsius, celsius_range: range })
 }
