@@ -11,7 +11,8 @@
 //! everything is, without asking (`dense`), which is ten times less work for each gate.
 //!
 //! A block looks into the future on the assumption that no input moves. The caller goes through its positions one
-//! visible change after the other (`advance`), and when it moves an input the rest of the block is forgotten.
+//! visible change after the other (`advance`). When it moves an input, what hangs on that is computed again for the rest of the block
+//! (`turn`), or the rest is forgotten if that is most of the circuit.
 mod blocks;
 mod dense;
 mod kernels;
@@ -124,6 +125,8 @@ struct Input {
     clock: ClockInput,
     /// It is more than a clock: a gate reads it, or somebody outside sees it.
     is_read: bool,
+    /// It gets to a reset that does not wait for a clock.
+    resets: bool,
 }
 
 /// A clock edge that the caller plans.
@@ -246,6 +249,8 @@ pub struct Waves<M> {
     used_steps: usize,
     /// Blocks since it took over.
     blocks_done: u64,
+    /// Eight times the places that were computed again when an input moved, on average over the last times.
+    turned: u64,
     /// Positions after which a watched signal is different, and those that ever are.
     changes: Wave,
     changing: Vec<(u32, Wave)>,
@@ -548,7 +553,7 @@ impl<M: Model> Waves<M> {
         }
         self.look_at_watched();
         self.watched_changed = false;
-        (self.used_steps, self.blocks_done, self.last_step) = (8 * STEPS, 0, None);
+        (self.used_steps, self.blocks_done, self.turned, self.last_step) = (8 * STEPS, 0, 0, None);
     }
     pub(crate) fn models(&mut self) -> impl Iterator<Item = &mut M> {
         self.blocks.iter_mut().map(|block| &mut block.model)
@@ -586,6 +591,12 @@ impl<M: Model> Waves<M> {
             self.wave[signal as usize] = Wave::splat(level);
             return;
         }
+        if domain.is_none() && self.can_turn(input) {
+            self.turn(signal, level);
+            return;
+        }
+        // it is worth another try some time
+        self.turned -= self.turned / 64;
         self.finish();
         match domain {
             Some(domain) => {
@@ -600,6 +611,33 @@ impl<M: Model> Waves<M> {
         self.propagate();
         self.here = self.steps;
         self.settle_ticks();
+        self.look_at_watched();
+    }
+
+    /// Is there something left of the block, and is it less work to compute again what hangs on an input than all of it? Bits of streams
+    /// and edges of clocks from inside would come too late, and a reset that comes and goes between two steps would not be seen.
+    pub(crate) fn can_turn(&self, input: usize) -> bool {
+        let is_simple = self.derived.is_empty() && self.streams.clock.is_none() && !self.inputs[input].resets;
+        is_simple && self.is_planned && self.here < self.limit && self.turned * TRACKING < 8 * self.dense.size() as u64
+    }
+    /// An input has another level from the present position on. What does not hang on it stays as it was planned.
+    fn turn(&mut self, signal: u32, level: bool) {
+        let before = self.evaluations;
+        let past = Wave::first(self.here);
+        self.store(signal, self.wave[signal as usize] & past | Wave::splat(level) & !past);
+        self.propagate();
+        let evaluations = self.evaluations - before;
+        self.turned = self.turned - self.turned / 8 + evaluations;
+        // they say nothing about how much goes on in a block by itself
+        self.evaluations_before += evaluations;
+        if self.domains.iter().any(|domain| domain.left_out) {
+            self.limit = self.steps;
+            self.find_waits();
+            self.limit = self.limit.max(self.here);
+        }
+        self.changing.clear();
+        self.changes = Wave::LOW;
+        self.find_changes();
         self.look_at_watched();
     }
 

@@ -228,6 +228,7 @@ pub(crate) fn compile_part<M: Model>(
             derived.push(Derived { signal: name(*signal), edges: clock_of(*signal), level: false });
         }
     }
+    let resets = instant_resets(circuit);
     let inputs: Vec<Input> = inputs
         .iter()
         .map(|signal| Input {
@@ -235,6 +236,7 @@ pub(crate) fn compile_part<M: Model>(
             name: *signal,
             clock: clock_of(*signal),
             is_read: !listeners_of[*signal as usize].is_empty() || watched.contains(signal),
+            resets: resets[*signal as usize],
         })
         .collect();
     let mut wave = vec![Wave::LOW; names.len()];
@@ -278,6 +280,7 @@ pub(crate) fn compile_part<M: Model>(
         length: 4,
         used_steps: 8 * STEPS,
         blocks_done: 0,
+        turned: 0,
         changes: Wave::LOW,
         changing: Vec::new(),
         ticked: Vec::new(),
@@ -327,6 +330,26 @@ fn read_signals<M>(circuit: &Circuit<M>, watched: &[Signal], exports: &[Signal])
     circuit.reads().chain(watched.iter().chain(exports).copied()).for_each(|signal| is_read[signal as usize] = true);
     (is_read[LOW as usize], is_read[HIGH as usize]) = (false, false);
     is_read
+}
+
+/// The signals that get to a reset which does not wait for a clock.
+fn instant_resets<M: Model>(circuit: &Circuit<M>) -> Vec<bool> {
+    // what makes each signal at once, without a register
+    let mut makers: BTreeMap<Signal, &[Signal]> = circuit.gates.iter().map(|gate| (gate.out, &gate.inputs[..])).collect();
+    let mut open: Vec<Signal> = circuit.ffs.iter().filter(|ff| ff.is_async).map(|ff| ff.reset).collect();
+    for block in &circuit.blocks {
+        for port in block.ports.iter().filter(|port| matches!(port.role, Role::Look | Role::Logic)) {
+            makers.extend(port.outputs.iter().map(|out| (*out, &port.inputs[..])));
+            open.extend(port.inputs.get(block.model.resets()).into_iter().flatten());
+        }
+    }
+    let mut resets = vec![false; circuit.signals as usize];
+    while let Some(signal) = open.pop() {
+        if signal > HIGH && !std::mem::replace(&mut resets[signal as usize], true) {
+            open.extend(makers.get(&signal).copied().unwrap_or_default());
+        }
+    }
+    resets
 }
 
 #[derive(Default)]

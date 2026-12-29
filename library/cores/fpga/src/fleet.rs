@@ -189,14 +189,21 @@ impl<M: Model> Fleet<M> {
         for index in 0..self.members.len() {
             let (before, rest) = self.members.split_at_mut(index);
             let member = &mut rest[0];
-            if is_new(member) || member.feeds.iter().any(|(from, _)| reached >> from & 1 == 1) {
+            let is_behind = member.feeds.iter().any(|(from, _)| reached >> from & 1 == 1);
+            if is_behind || is_new(member) {
                 reached |= 1 << index;
-                member.refresh(before);
-                member.horizon = self.now;
+                if is_behind || !member.waves.can_turn(input) {
+                    member.refresh(before);
+                }
             }
         }
-        for member in self.members.iter_mut().filter(|member| !member.waves.is_unused(input)) {
-            member.waves.set(input, level);
+        // only now, as what hangs on a clock takes what the others had before it moved
+        for (_, member) in self.members.iter_mut().enumerate().filter(|(index, _)| reached >> index & 1 == 1) {
+            if !member.waves.is_unused(input) {
+                member.waves.set(input, level);
+            }
+            // what is left of its block, if it goes on with it
+            member.horizon = member.waves.next_event().and(member.waves.last_time()).unwrap_or(self.now);
         }
         self.look();
     }
