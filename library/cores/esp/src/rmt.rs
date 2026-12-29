@@ -1,4 +1,4 @@
-//! RMT, four transmitters and four receivers of pulses (TRM chapter 37). Owner: espio.
+//! RMT, four transmitters and four receivers of pulses (TRM chapter 37).
 //!
 //! A pulse is a level and a duration, two of them in a word of the shared memory. A transmission is one `Wave` on the
 //! board: sent when it begins if the memory has all of it, else when it ends, because the firmware is still writing the
@@ -414,7 +414,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn rmt_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn rmt_read(&mut self, offset: u32) -> u32 {
         let r = &mut self.rmt;
         let n = (offset / 4 % 4) as usize;
         match offset {

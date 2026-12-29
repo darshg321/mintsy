@@ -1,5 +1,5 @@
 //! Analog: the two converters with their RTC controllers in SENS and the one for DMA in `APB_SARADC`, and the temperature
-//! sensor (TRM chapter 39). Owner: espio.
+//! sensor (TRM chapter 39).
 //!
 //! Voltages come from the board's DC solution. A result is what the calibration of ESP-IDF turns back into that voltage,
 //! with the calibration values that `efuse.rs` puts into the chip, so a firmware that calibrates reads the truth and one that
@@ -156,7 +156,7 @@ fn convert(figures: &Figures, unit: usize, attenuation: usize, volts: f64) -> f6
 
 impl Soc {
     /// Both blocks. SENS belongs to the RTC part, and is reset with the rest until something depends on the difference.
-    pub(crate) fn adc_reset(&mut self, _mem: &mut Memory) {
+    pub(crate) fn adc_reset(&mut self) {
         self.adc = Adc::new(self.chip);
         self.adc_schedule();
     }
@@ -274,7 +274,7 @@ impl Soc {
     }
 
     /// Offset from 0x60008800.
-    pub(crate) fn sens_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn sens_read(&mut self, offset: u32) -> u32 {
         match offset {
             0x50 => self.adc.sens[0x50 / 4] & !0x1FF | self.temperature(),
             0x9C => 1 << 31 | self.adc.sens[0x9C / 4], // TOUCH_MEAS_DONE
@@ -285,7 +285,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn sens_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn sens_write(&mut self, offset: u32, value: u32) {
         let index = offset as usize / 4;
         let Some(register) = self.adc.sens.get_mut(index) else { return };
         let before = std::mem::replace(register, value);
@@ -323,7 +323,7 @@ impl Soc {
         1 << 8 | raw
     }
 
-    pub(crate) fn apb_adc_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn apb_adc_read(&mut self, offset: u32) -> u32 {
         match offset {
             0x400.. if !self.chip.adc.by_sens => self.adc_once_read(offset - 0x400),
             0x40 => self.adc.data[0],
@@ -336,7 +336,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn apb_adc_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn apb_adc_write(&mut self, offset: u32, value: u32) {
         match offset {
             0x400.. if !self.chip.adc.by_sens => self.adc_once_write(offset - 0x400, value),
             0x40 | 0x60 | 0x64 | 0x78 => return,

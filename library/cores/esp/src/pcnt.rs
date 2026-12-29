@@ -1,10 +1,9 @@
-//! PCNT, four counters of edges with two channels each (TRM chapter 38). Owner: espio.
+//! PCNT, four counters of edges with two channels each (TRM chapter 38).
 //!
 //! Works on level changes at the pads, so it costs nothing while they are quiet.
 use crate::clock::Ticks;
 use crate::gpio::signal;
 use crate::interrupt::source;
-use crate::memory::Memory;
 use crate::soc::Soc;
 
 const UNITS: usize = 4;
@@ -77,7 +76,7 @@ impl Counter {
 }
 
 impl Soc {
-    pub(crate) fn pcnt_reset(&mut self, _mem: &mut Memory) {
+    pub(crate) fn pcnt_reset(&mut self) {
         self.pcnt = Pcnt::default();
         self.pcnt_interrupt();
     }
@@ -121,7 +120,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn pcnt_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn pcnt_read(&mut self, offset: u32) -> u32 {
         let p = &self.pcnt;
         let unit = (offset / 4 % 4) as usize;
         match offset {
@@ -137,7 +136,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn pcnt_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn pcnt_write(&mut self, offset: u32, value: u32) {
         let p = &mut self.pcnt;
         match offset {
             0x00..0x30 => p.units[offset as usize / 12].conf[offset as usize / 4 % 3] = value,
@@ -157,6 +156,4 @@ impl Soc {
         }
         self.pcnt_interrupt();
     }
-
-    pub(crate) fn pcnt_event(&mut self, _mem: &mut Memory) {}
 }

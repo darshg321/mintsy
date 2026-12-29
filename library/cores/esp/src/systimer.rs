@@ -1,7 +1,7 @@
 //! System timer (TRM chapter 11): two 52-bit counters at 16 MHz and three comparators. FreeRTOS takes its tick from it and
-//! `esp_timer`, which `millis()` reads, its time. Owner: espsoc.
+//! `esp_timer`, which `millis()` reads, its time.
 use crate::clock::Ticks;
-use crate::counter::Counter;
+use crate::counter::{Counter, half, put_half};
 use crate::events::{NEVER, slot};
 use crate::interrupt::source;
 use crate::soc::Soc;
@@ -79,13 +79,6 @@ impl Systimer {
     }
 }
 
-const fn halves(value: u64, high: bool) -> u32 {
-    if high { (value >> 32) as u32 & 0xF_FFFF } else { value as u32 }
-}
-const fn put(old: u64, value: u32, high: bool) -> u64 {
-    if high { old & 0xFFFF_FFFF | (value as u64 & 0xF_FFFF) << 32 } else { old & !0xFFFF_FFFF | value as u64 }
-}
-
 impl Soc {
     pub(crate) fn systimer_reset(&mut self) {
         self.systimer = Systimer::new();
@@ -138,14 +131,14 @@ impl Soc {
         match offset {
             0x00 => timer.conf,
             0x04 | 0x08 => 1 << 29, // VALUE_VALID: latched at once
-            0x0C..=0x18 => halves(timer.load[(word - 3) / 2], word % 2 == 1),
-            0x1C..=0x30 => halves(timer.compare[(word - 7) / 2].wanted, word % 2 == 1),
+            0x0C..=0x18 => half(timer.load[(word - 3) / 2], word % 2 == 1),
+            0x1C..=0x30 => half(timer.compare[(word - 7) / 2].wanted, word % 2 == 1),
             0x34..=0x3C => timer.compare[word - 13].conf,
-            0x40..=0x4C => halves(timer.shown[(word - 16) / 2], word % 2 == 0),
+            0x40..=0x4C => half(timer.shown[(word - 16) / 2], word % 2 == 0),
             0x64 => timer.ena,
             0x68 => timer.raw,
             0x70 => timer.raw & timer.ena,
-            0x74..=0x88 => halves(timer.compare[(word - 29) / 2].target.unwrap_or(0), word % 2 == 0),
+            0x74..=0x88 => half(timer.compare[(word - 29) / 2].target.unwrap_or(0), word % 2 == 0),
             0xFC => 0x201_2251,
             _ => 0,
         }
@@ -169,11 +162,11 @@ impl Soc {
             }
             0x0C..=0x18 => {
                 let load = &mut timer.load[(word - 3) / 2];
-                *load = put(*load, value, word % 2 == 1);
+                *load = put_half(*load, value, word % 2 == 1) & MASK;
             }
             0x1C..=0x30 => {
                 let wanted = &mut timer.compare[(word - 7) / 2].wanted;
-                *wanted = put(*wanted, value, word % 2 == 1);
+                *wanted = put_half(*wanted, value, word % 2 == 1) & MASK;
             }
             0x34..=0x3C => {
                 let compare = &mut timer.compare[word - 13];
@@ -279,7 +272,7 @@ mod tests {
     #[test]
     fn a_period_that_is_far_behind_is_caught_up_with_at_once() {
         let (mut soc, mut mem) = bench::bare();
-        for (offset, value) in [(0x34, 1 << 30 | 10), (0x50, 1), (0x64, 1), (0x0C, 0x1000), (0x10, 5), (0x5C, 1)] {
+        for (offset, value) in [(0x34, 1 << 30 | 0xA), (0x50, 1), (0x64, 1), (0x0C, 0x1000), (0x10, 5), (0x5C, 1)] {
             soc.write_word(&mut mem, BASE + offset, value).unwrap();
         }
         soc.write_word(&mut mem, BASE, 0x4600_0000 | 1 << 24).unwrap();

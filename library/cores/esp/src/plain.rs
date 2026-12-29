@@ -1,5 +1,5 @@
 //! Blocks of registers whose settings have no effect here, or almost none: permission control, world controller, assist
-//! debug, SYSCON (`APB_CTRL`); and the analog registers behind their I2C bus, and the random numbers. Owner: espsoc.
+//! debug, SYSCON (`APB_CTRL`); and the analog registers behind their I2C bus, and the random numbers.
 //!
 //! Permission control is not enforced: firmware that breaks its own rules runs on where a real chip would raise an error.
 use crate::soc::Soc;

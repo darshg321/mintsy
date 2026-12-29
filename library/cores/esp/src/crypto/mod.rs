@@ -1,5 +1,5 @@
 //! Crypto accelerators: SHA (TRM chapter 20), AES (19), RSA (22). Results are there as soon as the operation is started.
-//! HMAC and digital signature need keys burnt into eFuse and have no model. Owner: espsoc.
+//! HMAC and digital signature need keys burnt into eFuse and have no model.
 mod aes;
 mod bignum;
 mod rsa;

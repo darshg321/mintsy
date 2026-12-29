@@ -1,4 +1,4 @@
-//! Light sleep and deep sleep, and what wakes the chip (TRM 10.4). Owner: espsoc.
+//! Light sleep and deep sleep, and what wakes the chip (TRM 10.4).
 //!
 //! Asleep, both cores and every clock of the digital system stand still; the RTC timer goes on. After light sleep the
 //! firmware continues where it was, after deep sleep it starts from the reset vector.

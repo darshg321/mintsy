@@ -1,6 +1,6 @@
 //! `RTC_CNTL` (TRM chapter 10): what goes on while the rest of the chip sleeps or is reset. The 48-bit RTC timer, the RTC and
 //! the super watchdog, software resets, the stall of the cores, scratch registers, brown-out. Sleep itself is in
-//! `sleep.rs`. Owner: espsoc.
+//! `sleep.rs`.
 use crate::chips::{Chip, Values};
 use crate::clock::{RC_FAST_HZ, RC_SLOW_HZ, TICK_HZ, Ticks, ticks_of};
 use crate::counter::{Bite, Watchdog};

@@ -1,4 +1,4 @@
-//! A counter that is computed when somebody looks, and the four-stage watchdog built on one. Owner: espsoc.
+//! A counter that is computed when somebody looks, and the four-stage watchdog built on one.
 use crate::clock::Ticks;
 use crate::events::NEVER;
 
@@ -54,6 +54,15 @@ impl Counter {
         let shown = now.saturating_sub(self.since) / self.step;
         shown.checked_add(more).and_then(|n| n.checked_mul(self.step)).and_then(|t| t.checked_add(self.since)).unwrap_or(NEVER)
     }
+}
+
+/// A register that shows one half of a number.
+pub(crate) const fn half(value: u64, high: bool) -> u32 {
+    if high { (value >> 32) as u32 } else { value as u32 }
+}
+/// A number after a write to one half of it.
+pub(crate) const fn put_half(old: u64, value: u32, high: bool) -> u64 {
+    if high { old & 0xFFFF_FFFF | (value as u64) << 32 } else { old & !0xFFFF_FFFF | value as u64 }
 }
 
 /// What a watchdog does when a stage runs out.

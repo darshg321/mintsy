@@ -1,5 +1,5 @@
 //! Flash that is a chip of its own on the board, as with a bare ESP32-S3: every command goes over the pads of SPI0 and SPI1
-//! and through the fabric, so that wiring faults act as they do on a real board. Owner: espsoc.
+//! and through the fabric, so that wiring faults act as they do on a real board.
 //!
 //! Bytes travel over the data lines D and Q whatever the mode, as everywhere in the fabric; the chip counts the bytes of a
 //! dual or quad command the same way. For the cache, pages of the flash are copied when the MMU first shows them, with

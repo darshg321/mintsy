@@ -1,4 +1,4 @@
-//! Pins: GPIO matrix with sigma delta (TRM chapter 6), IO MUX and RTC IO. The only place that drives pads. Owner: espio.
+//! Pins: GPIO matrix with sigma delta (TRM chapter 6), IO MUX and RTC IO. The only place that drives pads.
 //!
 //! A peripheral says what its output signals do (`gpio_drive`) and asks which pad carries a signal (`output_pad`,
 //! `input_pad`). What that means for the board, with matrix, IO MUX, RTC IO, open drain, inversion, pull resistors and
@@ -197,13 +197,6 @@ impl Gpio {
             _ => false,
         };
         level != self.regs.input_inverted(number)
-    }
-    pub fn input_inverted(&self, number: usize) -> bool {
-        self.regs.input_inverted(number)
-    }
-    pub fn output_inverted(&self, number: usize) -> bool {
-        let pad = usize::from(self.routes[number]);
-        pad < PADS && self.regs.output_inverted(pad)
     }
     /// The pad of this output signal pulls low only.
     pub fn is_open_drain(&self, number: usize) -> bool {

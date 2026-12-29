@@ -1,4 +1,4 @@
-//! What the cores see besides plain memory, and how their cycles turn into ticks. Owner: espsoc.
+//! What the cores see besides plain memory, and how their cycles turn into ticks.
 //!
 //! The cores take turns (`chip.rs`), so the one that runs second makes its accesses a little after the peripherals have moved
 //! on. Time never goes back for them: `now` is the latest tick anybody has reached.

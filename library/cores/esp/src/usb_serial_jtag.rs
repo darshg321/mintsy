@@ -1,4 +1,4 @@
-//! USB serial/JTAG controller (TRM chapter 33): a serial port made of hardware, on the pads GPIO19 and GPIO20. Owner: espio.
+//! USB serial/JTAG controller (TRM chapter 33): a serial port made of hardware, on the pads GPIO19 and GPIO20.
 //!
 //! The computer at the other end of the cable sees a serial port as soon as D+ and D- reach it through the netlist. Used
 //! as a `SerialPort` it keeps the port open and takes whatever the firmware sends; used as a `UsbFunction` (`usb_device`)
@@ -153,9 +153,6 @@ impl UsbSerialJtag {
     pub fn take_reset(&mut self) -> Option<bool> {
         self.reset.take()
     }
-    pub fn wants_reset(&self) -> bool {
-        self.reset.is_some()
-    }
     /// The computer did something that the chip has not looked at yet: call `Soc::usb_poke`.
     pub fn is_waiting(&self) -> bool {
         self.asked || !self.lines.is_empty() || !self.outgoing.is_empty() && self.rx_at == NEVER && self.rx.is_empty()
@@ -282,7 +279,7 @@ impl Soc {
         self.usb_schedule();
     }
 
-    pub(crate) fn usb_event(&mut self, _mem: &mut Memory) {
+    pub(crate) fn usb_event(&mut self) {
         let u = &mut self.usb;
         if u.steady_at <= self.now {
             (u.steady_at, u.is_steady) = (NEVER, true);
@@ -336,7 +333,7 @@ impl Soc {
         self.now.checked_sub(self.usb.frames_from).map_or(0, |time| time % FRAME)
     }
 
-    pub(crate) fn usb_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn usb_read(&mut self, offset: u32) -> u32 {
         let u = &mut self.usb;
         match offset {
             0x00 => {

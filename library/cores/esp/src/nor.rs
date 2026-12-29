@@ -1,4 +1,4 @@
-//! The SPI NOR flash chip inside a module, seen as commands. Owner: espsoc.
+//! The SPI NOR flash chip inside a module, seen as commands.
 //!
 //! Modules come with flash of several makers; this one behaves like a Winbond W25Q-JV of the module's size, with the
 //! command set, status registers and typical times of the W25Q128JV datasheet (revision F, section 9.6).

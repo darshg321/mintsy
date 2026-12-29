@@ -1,4 +1,4 @@
-//! The address map: which peripheral answers at an address, and its clock gate and reset bit. Owner: espsoc.
+//! The address map: which peripheral answers at an address, and its clock gate and reset bit.
 
 use crate::chips::Chip;
 

@@ -1,4 +1,4 @@
-//! Flash images: what `esptool` would write into the chip. Owner: espsoc.
+//! Flash images: what `esptool` would write into the chip.
 use std::path::Path;
 
 /// Where the first-stage loader of the ROM looks for the bootloader, and where the tools put the partition table.

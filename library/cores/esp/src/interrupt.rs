@@ -1,7 +1,6 @@
-//! Interrupt matrix (TRM chapter 9): 99 sources, each routed to one of 32 inputs of each core. Owner: espsoc.
+//! Interrupt matrix (TRM chapter 9): 99 sources, each routed to one of 32 inputs of each core.
 //!
 //! A peripheral sets the level of its source with `Soc::set_source`; it stays until the peripheral takes it back.
-use crate::memory::Memory;
 use crate::soc::Soc;
 
 /// Interrupt sources (TRM table 9-1, `soc/interrupts.h`). Channels count on: `DMA_IN + n`.
@@ -14,8 +13,6 @@ pub(crate) mod source {
     pub const LCD_CAM: usize = 24;
     pub const I2S: usize = 25;
     pub const UART: usize = 27;
-    pub const SDIO_HOST: usize = 30;
-    pub const MCPWM: usize = 31;
     pub const LEDC: usize = 35;
     pub const EFUSE: usize = 36;
     pub const TWAI: usize = 37;
@@ -151,12 +148,9 @@ impl Matrix {
         self.control.first(pending)
     }
 
+    #[cfg(test)]
     pub fn level(&self, source: usize) -> bool {
         self.raw[source >> 5] >> (source & 31) & 1 != 0
-    }
-    /// CPU interrupt a source goes to, for messages and tests.
-    pub fn target(&self, core: usize, source: usize) -> u8 {
-        self.map[core][source]
     }
 }
 
@@ -177,7 +171,7 @@ impl Soc {
         self.matrix = Matrix::new();
     }
 
-    pub(crate) fn interrupt_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn interrupt_read(&mut self, offset: u32) -> u32 {
         if self.chip.sources.is_some() {
             return self.control_read(offset);
         }
@@ -192,7 +186,7 @@ impl Soc {
         }
     }
 
-    pub(crate) fn interrupt_write(&mut self, _mem: &mut Memory, offset: u32, value: u32) {
+    pub(crate) fn interrupt_write(&mut self, offset: u32, value: u32) {
         if self.chip.sources.is_some() {
             self.control_write(offset, value);
             return;

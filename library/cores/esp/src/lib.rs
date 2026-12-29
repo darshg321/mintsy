@@ -10,8 +10,7 @@
 //!
 //! Time inside the chip is counted in ticks of 480 MHz, the PLL: every bus and timer clock is a whole number of them. See
 //! `clock.rs`. How a peripheral is put into the crate, and who looks after which file, is at the top of `soc.rs`.
-// While the crate grows: the CPU, and with it most callers, is still to come, and some files have empty bodies.
-#![allow(dead_code, clippy::unused_self)]
+#![allow(clippy::inline_always)] // every access to a register passes there
 #![allow(clippy::doc_markdown)] // names from the manual
 #![allow(clippy::verbose_bit_mask)] // register fields read better as masks
 #![cfg_attr(test, allow(clippy::unwrap_used))]

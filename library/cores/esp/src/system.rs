@@ -1,5 +1,5 @@
 //! SYSTEM registers (TRM chapter 17) with the clock tree (chapter 7): CPU and APB frequency, clock gates and resets of the
-//! peripherals, interrupts between the cores, and the control of core 1. Owner: espsoc.
+//! peripherals, interrupts between the cores, and the control of core 1.
 use crate::chips::{Chip, Values};
 use crate::clock::{Clocks, PLL_F80M, Source, TICK_HZ, XTAL};
 use crate::interrupt::source;
@@ -118,7 +118,7 @@ impl Soc {
         self.system.regs[MEM_CRC_CONF as usize / 4 + 1] = !crc;
     }
 
-    pub(crate) fn system_read(&mut self, _mem: &mut Memory, offset: u32) -> u32 {
+    pub(crate) fn system_read(&mut self, offset: u32) -> u32 {
         match offset {
             CLK_EN | 0x1C => self.system.clk_en[(offset - CLK_EN) as usize / 4],
             RST_EN | 0x24 => self.system.rst_en[(offset - RST_EN) as usize / 4],
