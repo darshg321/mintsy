@@ -251,6 +251,10 @@ pub struct Waves<M> {
     blocks_done: u64,
     /// Eight times the places that were computed again when an input moved, on average over the last times.
     turned: u64,
+    /// By signal: somebody outside watches it, and other parts of the circuit take it. Whether the last input that moved has changed one
+    /// that others take.
+    goes_out: Vec<[bool; 2]>,
+    is_taken: bool,
     /// Positions after which a watched signal is different, and those that ever are.
     changes: Wave,
     changing: Vec<(u32, Wave)>,
@@ -595,6 +599,7 @@ impl<M: Model> Waves<M> {
             self.turn(signal, level);
             return;
         }
+        self.is_taken = true;
         // it is worth another try some time
         self.turned -= self.turned / 64;
         self.finish();
@@ -624,8 +629,22 @@ impl<M: Model> Waves<M> {
     fn turn(&mut self, signal: u32, level: bool) {
         let before = self.evaluations;
         let past = Wave::first(self.here);
+        // from here on the list has the signals that change now
+        let mut active = std::mem::take(&mut self.active);
+        active.iter().for_each(|signal| self.is_active[*signal as usize] = false);
         self.store(signal, self.wave[signal as usize] & past | Wave::splat(level) & !past);
         self.propagate();
+        let [mut is_shown, mut is_taken] = [false; 2];
+        for signal in &self.active {
+            let [shown, taken] = self.goes_out[*signal as usize];
+            (is_shown, is_taken) = (is_shown | shown, is_taken | taken);
+        }
+        self.is_taken = is_taken;
+        for signal in active.drain(..) {
+            if !std::mem::replace(&mut self.is_active[signal as usize], true) {
+                self.active.push(signal);
+            }
+        }
         let evaluations = self.evaluations - before;
         self.turned = self.turned - self.turned / 8 + evaluations;
         // they say nothing about how much goes on in a block by itself
@@ -635,10 +654,21 @@ impl<M: Model> Waves<M> {
             self.find_waits();
             self.limit = self.limit.max(self.here);
         }
-        self.changing.clear();
-        self.changes = Wave::LOW;
-        self.find_changes();
-        self.look_at_watched();
+        if is_shown {
+            self.changing.clear();
+            self.changes = Wave::LOW;
+            self.find_changes();
+            self.look_at_watched();
+        }
+    }
+    /// Has the last input that moved changed something that other parts of the circuit take?
+    pub(crate) fn is_taken(&self) -> bool {
+        self.is_taken
+    }
+    /// Does it count its edges?
+    pub(crate) fn is_clock(&self, input: usize) -> bool {
+        let clock = &self.inputs[input].clock;
+        clock.rising.is_some() || clock.falling.is_some()
     }
 
     /// Forgets what was computed for the time after the present position, because clocks or inputs are going to change.

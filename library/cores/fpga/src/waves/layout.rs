@@ -243,11 +243,14 @@ pub(crate) fn compile_part<M: Model>(
     names.truncate(count);
     wave[HIGH as usize] = Wave::HIGH;
     let watched_signals: Vec<u32> = watched.iter().map(|signal| names[*signal as usize]).collect();
-    let shown = (0..).zip(watched_signals.iter().copied()).filter(|(_, signal)| *signal > HIGH).collect();
+    let shown: Vec<(u32, u32)> = (0..).zip(watched_signals.iter().copied()).filter(|(_, signal)| *signal > HIGH).collect();
     let mut constants = vec![0_u64; watched.len().div_ceil(64)];
     for (index, _) in watched_signals.iter().enumerate().filter(|(_, signal)| **signal == HIGH) {
         constants[index >> 6] |= 1 << (index & 63);
     }
+    let mut goes_out = vec![[false; 2]; count];
+    shown.iter().for_each(|(_, signal)| goes_out[*signal as usize][0] = true);
+    exports.iter().for_each(|signal| goes_out[names[*signal as usize] as usize][1] = true);
     let mut waves = Waves {
         gates,
         tables: tables.into_iter().map(split).collect(),
@@ -281,6 +284,8 @@ pub(crate) fn compile_part<M: Model>(
         used_steps: 8 * STEPS,
         blocks_done: 0,
         turned: 0,
+        goes_out,
+        is_taken: false,
         changes: Wave::LOW,
         changing: Vec::new(),
         ticked: Vec::new(),
