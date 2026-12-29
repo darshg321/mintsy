@@ -48,7 +48,6 @@ pub(crate) struct Soc {
     pub adc: Adc,
     pub nonvolatile: Nonvolatile,
     pub power: Power,
-    heard: Vec<PinEvent>,
     ahead: Ahead,
     /// When the board next needs its turn, as last scheduled.
     board_event: Option<Ns>,
@@ -85,7 +84,6 @@ impl Soc {
             adc: Adc::new(&chip, fabric, part),
             nonvolatile: Nonvolatile::new(&chip),
             power: Power::new(&chip),
-            heard: Vec::new(),
             ahead: Ahead::default(),
             board_event: None,
             is_astray: false,
@@ -178,22 +176,10 @@ impl Soc {
     /// Picks up what happened at the pins, and looks when something happens next.
     pub fn pump(&mut self) {
         let now = self.ns();
-        loop {
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(&event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(event) }
-            }
-            self.heard = heard;
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(&event);
         }
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             self.events.set(slot::BOARD, next.map_or(NEVER, |ns| self.clock.cycles_at(ns)));

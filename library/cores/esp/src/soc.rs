@@ -154,7 +154,6 @@ pub(crate) struct Soc {
     ignored: [u8; BLOCKS],
     /// Board event time the `BOARD` slot was computed from.
     board_event: Option<Ns>,
-    heard: Vec<PinEvent>,
     ahead: Ahead,
 }
 
@@ -228,7 +227,6 @@ impl Soc {
             dead: [0; BLOCKS.div_ceil(64)],
             ignored: [0; BLOCKS],
             board_event: None,
-            heard: Vec::new(),
             ahead: Ahead::default(),
         }
     }
@@ -329,23 +327,11 @@ impl Soc {
     /// Handle what the board did to our pins, then note when it next needs time. Call after touching the fabric.
     pub fn pump(&mut self, mem: &mut Memory) {
         let now = ns(self.now);
-        loop {
-            while let Some(event) = self.ahead.take(now) {
-                self.hear(mem, &event);
-            }
-            if !self.fabric.has_events(self.part) {
-                break;
-            }
-            let mut heard = std::mem::take(&mut self.heard); // keeps its storage from call to call
-            self.fabric.swap_events(self.part, &mut heard);
-            for event in &heard {
-                // another processor had its turn first and is ahead of us
-                if event.at() > now { self.ahead.keep(*event) } else { self.hear(mem, event) }
-            }
-            self.heard = heard;
+        while let Some(event) = self.ahead.hear(&mut self.fabric, self.part, now) {
+            self.hear(mem, &event);
         }
         self.check_wakeup();
-        let next = [self.fabric.next_event(), self.ahead.next()].into_iter().flatten().min();
+        let next = self.ahead.next(&self.fabric);
         if next != self.board_event {
             self.board_event = next;
             self.events.set(slot::BOARD, next.map_or(NEVER, ticks_at));

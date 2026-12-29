@@ -1,5 +1,5 @@
 //! Chips that run a program, and the ways into a board from a computer: USB devices and serial ports.
-use crate::{Fabric, Ns, PinEvent};
+use crate::{Fabric, Ns, PartId, PinEvent};
 use serde_json::Value;
 use std::collections::VecDeque;
 
@@ -38,22 +38,47 @@ pub trait Processor {
     }
 }
 
-/// Events that lie ahead of a processor (see `PinEvent::at`), in the order in which they happen.
+/// What the pins of a processor hear, at the right time: another processor that had its turn first may be ahead of it (see `PinEvent::at`).
 #[derive(Debug, Default)]
-pub struct Ahead(VecDeque<PinEvent>);
+pub struct Ahead {
+    /// In the order in which they happen.
+    later: VecDeque<PinEvent>,
+    /// The last ones from the board, and how many of them have been looked at. Keeps its storage.
+    heard: Vec<PinEvent>,
+    looked_at: usize,
+}
 
 impl Ahead {
-    pub fn keep(&mut self, event: PinEvent) {
-        let place = self.0.partition_point(|other| other.at() <= event.at());
-        self.0.insert(place, event);
+    /// The next event of `part` that has happened by `now`: first those that lay ahead until then, and then what is new.
+    #[inline]
+    pub fn hear(&mut self, fabric: &mut Fabric, part: PartId, now: Ns) -> Option<PinEvent> {
+        loop {
+            while let Some(event) = self.heard.get(self.looked_at).copied() {
+                self.looked_at += 1;
+                if event.at() <= now {
+                    return Some(event);
+                }
+                self.keep(event);
+            }
+            if let Some(event) = self.later.pop_front_if(|event| event.at() <= now) {
+                return Some(event);
+            }
+            if !fabric.has_events(part) {
+                return None;
+            }
+            fabric.swap_events(part, &mut self.heard);
+            self.looked_at = 0;
+        }
     }
-    /// When the next one is due.
-    pub fn next(&self) -> Option<Ns> {
-        self.0.front().map(PinEvent::at)
+    /// When the processor has to look at the board next: something happens there, or one of these events.
+    #[inline]
+    pub fn next(&self, fabric: &Fabric) -> Option<Ns> {
+        [fabric.next_event(), self.later.front().map(PinEvent::at)].into_iter().flatten().min()
     }
-    /// One that has happened by `now`.
-    pub fn take(&mut self, now: Ns) -> Option<PinEvent> {
-        self.0.pop_front_if(|event| event.at() <= now)
+    #[cold]
+    fn keep(&mut self, event: PinEvent) {
+        let place = self.later.partition_point(|other| other.at() <= event.at());
+        self.later.insert(place, event);
     }
 }
 
