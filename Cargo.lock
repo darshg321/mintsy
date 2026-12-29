@@ -2271,6 +2271,7 @@ name = "machine"
 version = "0.2.1"
 dependencies = [
  "board",
+ "circuit",
  "host",
  "kicad",
  "kit",

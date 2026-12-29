@@ -1,5 +1,6 @@
 //! How fast whole boards run, with models from files as in the program itself, or linked in:
-//! `cargo run --profile fast -p machine --example board_speed -- [--linked] [--ms N] [--program PART FILE] board.toml`.
+//! `cargo run --profile fast -p machine --example board_speed -- [--linked] [--copper] [--ms N] [--program PART FILE] board.toml`.
+//! Wires are ideal without `--copper`.
 //! Prints processor time, which other programs disturb less than time on the wall, and a number that is the same whenever
 //! the board has done the same.
 use board::Program;
@@ -15,12 +16,13 @@ fn worked(since: Instant) -> f64 {
 }
 
 fn main() -> Result<(), String> {
-    let (mut linked, mut ms, mut programs, mut board) = (false, 3_000, Vec::new(), None);
+    let (mut linked, mut copper, mut ms, mut programs, mut board) = (false, false, 3_000, Vec::new(), None);
     let mut arguments = std::env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let mut next = || arguments.next().ok_or(format!("{argument} needs a value"));
         match argument.as_str() {
             "--linked" => linked = true,
+            "--copper" => copper = true,
             "--ms" => ms = next()?.parse().map_err(|error| format!("--ms: {error}"))?,
             "--program" => {
                 programs.push(Program { processor: next()?, file: PathBuf::from(next()?), ..Program::default() });
@@ -43,10 +45,13 @@ fn main() -> Result<(), String> {
         loaded = load()?;
     }
     if programs.is_empty() {
-        programs = loaded.programs;
+        programs.clone_from(&loaded.programs);
     }
     let read = start.elapsed();
     let mut machine = Machine::new(&loaded.spec, parts::model, &programs)?;
+    if copper {
+        circuit::lay(&loaded, machine.board());
+    }
     let ready = start.elapsed();
     let before = worked(start);
     let end = machine.run_for(ms * 1_000_000);
