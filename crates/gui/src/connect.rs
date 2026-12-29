@@ -132,7 +132,7 @@ pub fn show(app: &mut App, ui: &mut Ui, board: &Board) {
         })
         .collect();
     let model = own.reads["model"].as_str().unwrap_or_default();
-    let [fits, others] = ["things", "others"].map(|key| own.reads[key].as_array().map_or(&[][..], Vec::as_slice));
+    let [fits, others] = ["fits", "only_with_wires"].map(|key| own.reads[key].as_array().map_or(&[][..], Vec::as_slice));
     let things = || fits.iter().chain(others).filter_map(|thing| Some((thing["is"].as_str()?, thing["model"].as_str()?)));
     let name = things().find(|(_, other)| *other == model).map_or("", |(is, _)| is);
     let gives_power = own.reads["gives_power"] == true;
