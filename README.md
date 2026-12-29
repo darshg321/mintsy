@@ -10,12 +10,12 @@ It reads projects of KiCad 7 and later by itself; KiCad does not have to be inst
 
 On Pop!_OS, Ubuntu 22.04 and later, Mint and Debian 12 and later, for x86_64: double-click the `.deb`, or
 
-    sudo apt install ./boardsim_0.2.1_amd64.deb      # sudo apt remove boardsim
+    sudo apt install ./boardsim_0.2.2_amd64.deb      # sudo apt remove boardsim
 
 On every other distribution of that age, without root, into `~/.local`:
 
-    tar xf boardsim-0.2.1-linux-x86_64.tar.xz
-    boardsim-0.2.1-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
+    tar xf boardsim-0.2.2-linux-x86_64.tar.xz
+    boardsim-0.2.2-linux-x86_64/install.sh           # ~/.local/lib/boardsim/install.sh --uninstall
 
 Nothing else is needed: no KiCad, no compiler, no network. A board to try it with comes along: the app offers it, and it lies in
 `/usr/lib/boardsim/examples/demo` or `~/.local/lib/boardsim/examples/demo`. The app is in the menu, `board.toml` files open with it, `.kicad_pro` files can

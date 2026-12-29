@@ -1,3 +1,18 @@
+boardsim (0.2.2) unstable; urgency=medium
+
+  * A review of all of the code: what it found is repaired, what stood there
+    twice stands there once, and boards run faster. LumenPnP at rest needs 3 %
+    of the work it needed, the light show of the iCEBreaker 6 %, Bus Pirate 5
+    and Icey with a picture about 60 %; boards load in half the time.
+  * Problems of one part no longer hide each other, neither in the list nor
+    when one of them is ignored.
+  * A chip whose reset line stays low is a problem from the first moment on.
+  * Trapezoid pads, pairs called DP and DN, Intel HEX for an RP2040.
+  * From another computer the page reads and writes no file of this one, and
+    does not plug USB devices into it.
+
+ -- darshg321 <darshg321@users.noreply.github.com>  Tue, 29 Dec 2026 23:00:00 +0000
+
 boardsim (0.2.1) unstable; urgency=medium
 
   * The library says which capacitors a chip needs; a missing one is found
