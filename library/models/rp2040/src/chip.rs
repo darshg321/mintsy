@@ -206,10 +206,14 @@ impl Rp2040 {
         if std::mem::take(&mut self.soc.usb.touched) {
             self.soc.usb_changed();
         }
-        while self.now() < end {
-            if self.now() >= self.check_at {
+        loop {
+            let now = self.now();
+            if now >= end {
+                break;
+            }
+            if now >= self.check_at {
                 self.check_board();
-                self.check_at = self.now() + HOUSEKEEPING;
+                self.check_at = now + HOUSEKEEPING;
             }
             let until = end.min(self.check_at);
             if self.held != Held::Running || self.dormant || self.lockup.is_some() || self.soc.clocks.complaint.is_some() {
@@ -299,6 +303,14 @@ impl Rp2040 {
             _ => start + LONE_TURN,
         };
         let target = until.min(turn).max(start + 1);
+        // nothing happens at all
+        let sleeps = |core: &Box<Other>| off[core.index] || core.sleeps(soc, target);
+        if asleep == [true, true] && soc.earliest() > target && self.cores.iter().flatten().all(sleeps) {
+            self.cores.iter_mut().flatten().filter(|core| !off[core.index]).for_each(|core| core.cpu.sleep_until(target));
+            (soc.now, self.turned) = (target, target);
+            soc.line.follow(target);
+            return;
+        }
         // the one that sleeps goes second, because it has nothing to do before the other one calls it
         let first = usize::from(asleep[0] && !asleep[1]);
         let second = first ^ 1;

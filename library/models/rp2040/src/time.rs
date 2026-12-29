@@ -32,9 +32,11 @@ impl Timeline {
     }
     /// Keeps the numbers small, without rounding: only whole seconds go into the origin.
     pub fn follow(&mut self, now: Cycles) {
-        let seconds = now.saturating_sub(self.cycle) / self.hz;
-        self.cycle += seconds * self.hz;
-        self.ns += seconds * SECOND;
+        if now.saturating_sub(self.cycle) >= self.hz {
+            let seconds = (now - self.cycle) / self.hz;
+            self.cycle += seconds * self.hz;
+            self.ns += seconds * SECOND;
+        }
     }
     #[inline]
     pub fn ns(&self, cycle: Cycles) -> Ns {

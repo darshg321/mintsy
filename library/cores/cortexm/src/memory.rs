@@ -274,7 +274,10 @@ impl Memory {
     /// Decoded code around `pc`, and the address its first entry stands for. `None` when nothing executable is
     /// there.
     pub(crate) fn code(&mut self, pc: u32) -> Option<(Code, u32)> {
-        let Some((index, offset)) = self.find(pc) else { return self.lines.code(pc) };
+        if let Some(code) = self.lines.code(pc) {
+            return Some(code);
+        }
+        let (index, offset) = self.find(pc)?;
         let slot = &mut self.slots[index];
         let len = slot.data.len() / 2;
         if slot.code.is_none() {
