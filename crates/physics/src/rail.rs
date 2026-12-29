@@ -10,6 +10,7 @@ use crate::modes::{Mode, modes};
 use crate::value::{Unit, Value};
 use serde::{Deserialize, Serialize};
 use std::f64::consts::TAU;
+use std::sync::OnceLock;
 
 /// What hangs on the supply at one place.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -37,6 +38,18 @@ pub struct Rail {
     pushes: Vec<f64>,
     /// Output and load: volts at rest for an ampere.
     drops: Vec<f64>,
+    /// Worked out when somebody first asks how low a load will go.
+    #[serde(skip)]
+    ahead: OnceLock<Ahead>,
+}
+
+/// The moments at which `Rail::lowest` looks, and what each mode has done by then: decay, sine and cosine. They depend on the rail alone, and
+/// a processor that wakes and sleeps asks for them a million times a second.
+#[derive(Debug, Clone)]
+struct Ahead {
+    times: Vec<f64>,
+    /// Row by row, one for each moment.
+    modes: Vec<[f64; 3]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -138,6 +151,7 @@ impl Rail {
             shows: Vec::new(),
             pushes: Vec::new(),
             drops: Vec::new(),
+            ahead: OnceLock::new(),
         };
         for mode in &found.modes {
             let (rate, turn, kind) = match *mode {
@@ -251,14 +265,35 @@ impl Rail {
         state.rest[load] - most
     }
 
-    /// How low the voltage at a load will go from here on, and when.
-    pub fn lowest(&self, state: &State, load: usize) -> (f64, f64) {
+    fn look_ahead(&self) -> Ahead {
         const STEPS: usize = 400;
-        /// Volts that are nothing.
-        const GONE: f64 = 1e-9;
         let fastest = self.rates.iter().zip(&self.turns).map(|(rate, turn)| rate.hypot(*turn)).fold(0.0, f64::max);
         let slowest = self.rates.iter().map(|rate| rate.abs()).fold(f64::INFINITY, f64::min);
-        // what each mode does at this load alone: decay, turning, the shares of cosine and sine, and the most of both
+        // the slow modes need no small steps: these grow from a part of the fastest one's period to a part of the slowest one's
+        let (first, last) = (0.2 / fastest, 5.0 / slowest);
+        let growth = (last / first).max(1.0).powf(1.0 / STEPS as f64);
+        let (mut now, mut step) = (0.0, first);
+        let next = |_| {
+            now += step;
+            step = (now * (growth - 1.0)).max(first);
+            now
+        };
+        let times: Vec<f64> = (0..STEPS).map(next).collect();
+        let mode = |now: f64| {
+            self.rates.iter().zip(&self.turns).map(move |(rate, turn)| {
+                let (sin, cos) = (turn * now).sin_cos();
+                [(rate * now).exp(), sin, cos]
+            })
+        };
+        let modes = times.iter().flat_map(|now| mode(*now)).collect();
+        Ahead { times, modes }
+    }
+
+    /// How low the voltage at a load will go from here on, and when.
+    pub fn lowest(&self, state: &State, load: usize) -> (f64, f64) {
+        /// Volts that are nothing.
+        const GONE: f64 = 1e-9;
+        // what each mode does at this load alone: its place, the shares of cosine and sine, and the most of both
         let (shown, own) = (self.shown(load), &state.modes);
         let swing = |(at, kind): (usize, &Kind)| {
             let (even, odd) = match kind {
@@ -268,33 +303,26 @@ impl Rail {
                 }
                 Kind::Second => return None,
             };
-            Some((self.rates[at], self.turns[at], even, odd, even.hypot(odd)))
+            Some((at, even, odd, even.hypot(odd)))
         };
-        let mut swings: Vec<(f64, f64, f64, f64, f64)> = self.kinds.iter().enumerate().filter_map(swing).collect();
+        let mut swings: Vec<(usize, f64, f64, f64)> = self.kinds.iter().enumerate().filter_map(swing).collect();
         let rest = state.rest[load];
         let mut best = (self.volts(state, load), 0.0);
-        let mut now = 0.0;
-        // the slow modes need no small steps: these grow from a part of the fastest one's period to a part of the slowest one's
-        let (first, last) = (0.2 / fastest, 5.0 / slowest);
-        let growth = (last / first).max(1.0).powf(1.0 / STEPS as f64);
-        let mut step = first;
-        for _ in 0..STEPS {
-            now += step;
+        let ahead = self.ahead.get_or_init(|| self.look_ahead());
+        for (now, modes) in ahead.times.iter().zip(ahead.modes.chunks_exact(self.rates.len().max(1))) {
             let (mut volts, mut floor) = (rest, rest);
-            swings.retain(|(rate, turn, even, odd, most)| {
-                let decay = (rate * now).exp();
-                let (sin, cos) = (turn * now).sin_cos();
+            swings.retain(|(at, even, odd, most)| {
+                let [decay, sin, cos] = modes[*at];
                 volts += decay * (cos * even + sin * odd);
                 floor -= decay * most;
                 decay * most > GONE
             });
             if volts < best.0 {
-                best = (volts, now);
+                best = (volts, *now);
             }
             if floor >= best.0 {
                 break; // it cannot get there any more
             }
-            step = (now * (growth - 1.0)).max(first);
         }
         best
     }
@@ -540,6 +568,26 @@ mod tests {
         let mut fresh = rail.start();
         rail.load(&mut fresh, 0, 1.0);
         assert!(rail.floor(&fresh, 0) <= low);
+    }
+
+    /// What is kept for the look ahead is what the rail does: the same as letting the time pass.
+    #[test]
+    fn the_look_ahead_is_what_happens() {
+        let rail = simple();
+        let mut state = rail.start();
+        for (amps, pause) in [(0.7, 13e-9), (0.1, 41e-9), (1.3, 5e-9), (0.4, 220e-9)] {
+            rail.load(&mut state, 0, amps);
+            let (low, when) = rail.lowest(&state, 0);
+            let volts = |after: f64| {
+                let mut then = state.clone();
+                rail.advance(&mut then, after);
+                rail.volts(&then, 0)
+            };
+            assert!((volts(when) - low).abs() < 1e-12, "{low} at {when}");
+            let ahead = rail.ahead.get().unwrap();
+            assert!(ahead.times.iter().all(|after| volts(*after) >= low - 1e-9));
+            rail.advance(&mut state, pause);
+        }
     }
 
     #[test]

@@ -28,7 +28,9 @@ Written Dec 28, 2026, brought up to date Dec 29, when 0.2.1 was finished. Nothin
 
 ## Step 4: later, by worth
 
-**Speed.** `site/data/pace.json` has what each board reaches. What the review found and left, by effect:
+**Speed.** `site/data/pace.json` has what each board reached with 0.2.0 at full clock; measure anew (`site/tools/pace.py`) when the laptop is not held at 2.1 GHz. **Measure
+with the real program** (`.spike/review3/wall.py`, `prof.sh`, `named.sh`): `board_speed` has no computer at the USB socket and hid that a third of Corne's time went into
+the look ahead at its supply. What the review found and left, by effect:
 - Corne and other boards with two processors: turns of 1 us cost half of it. With 10 us it is twice as fast, but does something else in detail. To stay exact the busy
   one would have to run alone while the other sleeps (`.spike/review3/handoff-r-last.md`, trial in `r-last-sleep.patch`).
 - Designs of the Icepi Zero that use its SDRAM (0.01 of real time), PicoROM while it is read (40 to 60 times slower than real).
