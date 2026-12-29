@@ -303,6 +303,11 @@ fn the_gps_goes_through_betaflights_setup_and_reports_position() {
         uart.listen(&mut fabric, 200 * MS);
         let frames = ubx_frames(&uart.listen(&mut fabric, 200 * MS));
         assert!(frames.iter().filter(|f| f.1 == 0x07).all(|f| f.2[20] == 0), "three satellites are no fix");
+        // as many as the setting allows, all of them over the horizon
+        fabric.set("GPS1", "sats", &json!(32)).expect("setting");
+        let frames = ubx_frames(&uart.listen(&mut fabric, 1000 * MS));
+        let sky = &frames.iter().rfind(|f| f.1 == 0x35 && f.2[5] == 32).expect("a list of all").2;
+        assert!((0..32).all(|n| (15..85).contains(&sky[8 + 12 * n + 3])), "{sky:?}");
         assert!(fabric.findings().is_empty(), "{:#?}", fabric.findings());
     }
 }
@@ -360,6 +365,9 @@ fn the_compass_answers_betaflights_driver() {
     assert_eq!(read(&mut fabric, 0x06, 1), [1], "data ready after 5 ms, nothing skipped");
     let data = read(&mut fabric, 0x00, 6);
     let axis = |n: usize| i16::from_le_bytes([data[2 * n], data[2 * n + 1]]);
+    // the names of its settings are those of every magnetometer (DESIGN.md, "Settings of sensors")
+    fabric.set("MAG1", "field_ut", &json!([0, 0, 50])).expect("setting");
+    fabric.set("MAG1", "heading", &json!(90)).expect("setting");
     // facing east, north is to the left: 20 uT = 0.2 G = 600 counts
     assert!(axis(0).abs() < 5 && (axis(1) - 600).abs() < 5 && (axis(2) + 1350).abs() < 5, "{data:?}");
     assert_eq!(read(&mut fabric, 0x06, 1), [0], "reading clears data ready");
