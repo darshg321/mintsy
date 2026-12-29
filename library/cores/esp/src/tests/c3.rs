@@ -235,3 +235,23 @@ fn only_functions_without_a_model_are_reported() {
     bench.write(0x6000_9004 + 4 * 6, 0);
     assert_eq!(bench.0.fabric.findings().len(), 1);
 }
+
+/// `spimem_flash_ll_suspend` and `_resume`: PES and PER are in the register at 0x9C, the codes 75h and 7Ah in the one behind it.
+#[test]
+fn an_erase_can_be_suspended_and_goes_on() {
+    const SPI1: u32 = 0x6000_2000;
+    let mut bench = Bench::new(&[]);
+    for bit in [30, 24] {
+        bench.write(SPI1, 1 << bit); // write enable, sector erase
+    }
+    let left = |bench: &Bench| bench.0.memories.flash.busy_until() - bench.0.now;
+    let whole = left(&bench);
+    assert_eq!(bench.read(SPI1 + 0xA0) & 0xFFFF, 0x757A);
+    bench.write(SPI1 + 0xA0, 5 << 16 | 0x757A);
+    assert_eq!((left(&bench), bench.read(SPI1 + 0xA0)), (whole, 5 << 16 | 0x757A));
+    bench.write(SPI1 + 0x9C, 1 << 1);
+    assert!(left(&bench) < whole / 100);
+    bench.run(25); // tSUS of the flash is 20 us
+    bench.write(SPI1 + 0x9C, 1 << 0);
+    assert!(left(&bench) > whole / 100 * 99);
+}
