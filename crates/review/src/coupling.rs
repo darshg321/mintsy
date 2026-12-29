@@ -5,6 +5,7 @@ use crate::signals::{DRIVER, INPUT, SWING, is_clock};
 use crate::{Area, Basis, Place, Remark, Sure, Verdict};
 use kicad::layout::NetId;
 use physics::wiring::{Pin, Wiring};
+use std::fmt::Write;
 
 /// Edge of a usual strong pin; the fastest ones there are would double this.
 const EDGE: f64 = 1.0e-9;
@@ -116,7 +117,16 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         let mut own: Vec<&Hit> = hits.iter().filter(|hit| hit.is_analog == is_analog).collect();
         own.sort_by(|a, b| b.volts.total_cmp(&a.volts));
         if let Some(worst) = own.first() {
-            out.push(remark(numbers, &own, worst, is_analog, room));
+            let mut own = remark(numbers, &own, worst, is_analog, room);
+            // the way to the others is shorter, but nobody has looked
+            if own.verdict >= Verdict::NotHere && senders.len() > SENDERS {
+                let _ = write!(
+                    own.reason,
+                    " Of {} lines that run beside others the {SENDERS} longest were looked at.",
+                    senders.len()
+                );
+            }
+            out.push(own);
         }
     }
 }

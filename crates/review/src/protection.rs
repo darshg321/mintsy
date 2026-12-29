@@ -38,7 +38,7 @@ fn is_usb_line(name: &str) -> bool {
 }
 
 /// Lines that carry the data of USB: by their own names, or by those of the pins on them.
-fn usb_lines(board: &Board) -> Vec<bool> {
+pub fn usb_lines(board: &Board) -> Vec<bool> {
     let is_line = |(id, name): (usize, &String)| {
         let net = &board.circuit.nets[id];
         let by_pin = |pad: &usize| {
@@ -137,6 +137,17 @@ fn discharge(board: &Board, out: &mut Vec<Remark>) {
     }
 }
 
+/// Supplies whose voltage neither a name nor the run tells.
+pub fn unknown_volts(board: &Board) -> Vec<String> {
+    let nets = board
+        .circuit
+        .nets
+        .iter()
+        .zip(&board.layout.nets)
+        .filter(|(net, _)| net.role == Role::Supply && net.volts.is_none() && !net.pads.is_empty());
+    nets.map(|(_, name)| crate::circuit::plain(name).to_owned()).collect()
+}
+
 /// Below this voltage no distance is asked for that a maker could not make anyway.
 const QUIET: f64 = 30.0;
 
@@ -148,13 +159,20 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
         volts.iter().enumerate().filter_map(|(id, volts)| Some((id, (*volts)?.abs()))).max_by(|a, b| a.1.total_cmp(&b.1));
     let Some((id, highest)) = highest.filter(|(_, volts)| *volts > 0.0) else { return };
     let name = board.layout.nets[id].clone();
+    // a net that is called "HV" may have any voltage
+    let is_known = unknown_volts(board).is_empty();
     let source = "IPC-2221, table 6-1, columns B4 and A6";
     if highest <= QUIET {
         let asked = distance_for(highest, true);
         let why = format!(
             "The highest is {highest:.1} V ({name}), which asks for {asked} mm between bare pads; the maker's own limits are about that."
         );
-        let remark = Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, "The voltages are too low to need distance", why);
+        let title = if is_known {
+            "The voltages are too low to need distance"
+        } else {
+            "The voltages that are known are too low to need distance"
+        };
+        let remark = Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, title, why);
         out.push(remark.found("highest voltage", highest, "V").sure(Sure::Likely, Basis::Drawing).source(source));
         return;
     }
@@ -190,11 +208,12 @@ fn distances(board: &Board, out: &mut Vec<Remark>) {
             .places(near.iter().map(|(.., place)| place.clone()).collect())
     } else {
         let why = format!("The highest voltage is {highest:.1} V ({name}), and every gap to it is as wide as the standard asks.");
-        Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, "The gaps are wide enough for the voltages", why).found(
-            "highest voltage",
-            highest,
-            "V",
-        )
+        let title = if is_known {
+            "The gaps are wide enough for the voltages"
+        } else {
+            "The gaps are wide enough for the voltages that are known"
+        };
+        Remark::new("voltage-gap", Area::Voltage, Verdict::Fine, title, why).found("highest voltage", highest, "V")
     };
     out.push(remark.sure(Sure::Likely, Basis::Drawing).source(source));
 }

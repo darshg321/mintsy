@@ -78,6 +78,13 @@ impl Board {
                 part.is_fitted = false;
             }
         }
+        // the schematic says it too, and the board file only after somebody has carried it over
+        let left_out =
+            loaded.into_iter().flat_map(|loaded| &loaded.coverage).filter(|own| own.status == kicad::Status::NotFitted);
+        let left_out: BTreeSet<&str> = left_out.map(|own| own.reference.as_str()).collect();
+        for part in layout.parts.iter_mut().filter(|part| left_out.contains(part.reference.as_str())) {
+            part.is_fitted = false;
+        }
         let mut assumed = layout.notes.clone();
         let unfilled = layout.zones.iter().filter(|zone| zone.keepout.is_none() && zone.layers != 0 && zone.filled.is_empty());
         let unfilled = unfilled.count();

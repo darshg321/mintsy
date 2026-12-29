@@ -9,12 +9,18 @@ struct Antenna {
 }
 
 pub fn look(board: &Board, out: &mut Vec<Remark>) {
-    for antenna in antennas(board) {
+    for antenna in antennas(board).0 {
         at_the_edge(board, &antenna, out);
     }
 }
 
-fn antennas(board: &Board) -> Vec<Antenna> {
+/// Modules and antennas whose footprint does not say which place has to stay free: nobody has looked at theirs.
+pub fn unknown(board: &Board) -> Vec<String> {
+    antennas(board).1.into_iter().map(|part| board.part_name(&board.layout.parts[part])).collect()
+}
+
+/// Those with a free area, and the parts without one.
+fn antennas(board: &Board) -> (Vec<Antenna>, Vec<usize>) {
     let is_radio = |name: &str| {
         let name = name.to_uppercase();
         ["WROOM", "MINI-1", "WROVER", "ANTENNA", "ANT_", "BLE", "NRF", "WIFI", "RFM", "CYW", "ESP-", "ESP32"]
@@ -22,7 +28,7 @@ fn antennas(board: &Board) -> Vec<Antenna> {
             .any(|word| name.contains(word))
     };
     let radios = board.fitted().filter(|(_, part)| is_radio(&part.footprint) || is_radio(&part.value));
-    let mut found = Vec::new();
+    let (mut found, mut unknown) = (Vec::new(), Vec::new());
     for (index, _) in radios {
         let bounds = board.layout.pads_of(index).iter().filter_map(kicad::layout::Pad::bounds).reduce(Bounds::joined);
         let Some(bounds) = bounds else { continue };
@@ -34,11 +40,13 @@ fn antennas(board: &Board) -> Vec<Antenna> {
             .map(|line| Shape::polygon(line.clone(), 0.0))
             .filter(|shape| shape.bounds.overlaps(&bounds, 8.0))
             .collect();
-        if !clear.is_empty() {
+        if clear.is_empty() {
+            unknown.push(index);
+        } else {
             found.push(Antenna { part: index, clear });
         }
     }
-    found
+    (found, unknown)
 }
 
 /// The antenna should look over the edge of the board, or have nothing near it.
@@ -80,6 +88,19 @@ fn at_the_edge(board: &Board, antenna: &Antenna, out: &mut Vec<Remark>) {
     let source =
         "Espressif, ESP hardware design guidelines, PCB layout: antenna at or over the edge, 15 mm clear in all directions";
     let remark = match near {
+        Some((gap, place)) if gap <= 0.0 => {
+            let why =
+                "The area that its maker wants free has copper in it, which takes the antenna's field and shifts its frequency.";
+            Remark::new(
+                "antenna-clear",
+                Area::Radio,
+                Verdict::Worth,
+                format!("Copper where the antenna of {name} wants none"),
+                why,
+            )
+            .improve("Keep every layer free there.")
+            .places(vec![place])
+        }
         _ if inside <= 20 => {
             let why = "The area it wants free lies beyond the edge of the board, which is the best place for it.";
             Remark::new("antenna-clear", Area::Radio, Verdict::Fine, format!("The antenna of {name} looks over the edge"), why)

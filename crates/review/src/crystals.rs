@@ -31,6 +31,28 @@ pub fn look(numbers: &Numbers, out: &mut Vec<Remark>) {
         let copper = sides[0].copper + sides[1].copper;
         let place = crate::making::place(board, index);
         trace(&name, length, copper, load, &place, out);
+        let bare = sides.iter().filter(|own| !own.is_loaded).count();
+        // a ceramic resonator with three pads has them inside
+        // a chip that has them inside: its data sheet shows the crystal alone
+        let chips = [one, other]
+            .into_iter()
+            .flat_map(|net| &board.circuit.nets[net].pads)
+            .map(|pad| board.layout.part_of(&board.layout.pads[*pad]));
+        let is_alone = chips
+            .filter_map(|part| board.circuit.known.get(&part.reference))
+            .any(|known| known.params.get("crystal_alone").is_some());
+        if bare > 0 && !is_alone && board.layout.pads_of(index).iter().filter(|pad| pad.layers != 0).count() != 3 {
+            let how = if bare == 1 { "at one of its ends" } else { "at its ends" };
+            let why = "A crystal oscillates at its frequency, or at all, only with the capacitance to the ground that it was cut for. Few chips \
+                       have it inside; the data sheet of the chip says whether this one has.";
+            out.push(
+                Remark::new("crystal-load", Area::Crystals, Verdict::Minor, format!("Crystal {name} has no capacitor {how}"), why)
+                    .improve("Put a capacitor from each end to the ground: twice the load capacitance of the crystal, less some picofarads.")
+                    .sure(Sure::Likely, Basis::Drawing)
+                    .source("ST AN2867, Oscillator design guide, load capacitors")
+                    .places(vec![place.clone()]),
+            );
+        }
         let wanted =
             board.circuit.value(part, "load_farads").or_else(|| board.circuit.value(part, "load_pf").map(|pf| pf * 1e-12));
         if let Some(wanted) = wanted.filter(|_| sides.iter().all(|own| own.has_capacitor)) {
@@ -45,6 +67,8 @@ struct Side {
     total: f64,
     copper: f64,
     has_capacitor: bool,
+    /// Capacitors without a value too.
+    is_loaded: bool,
 }
 
 /// One end of the crystal, and the length of its copper in millimetres.
@@ -60,11 +84,14 @@ fn side(numbers: &Numbers, net: NetId) -> Option<(Side, f64)> {
             copper += line.capacitance.value * stretch.length_mm() * 1e-3;
         }
     }
-    let capacitors = own.pads.iter().filter(|pad| numbers.class(**pad) == Class::Capacitor);
-    let values: Vec<f64> =
-        capacitors.filter_map(|pad| board.circuit.value(board.layout.part_of(&board.layout.pads[*pad]), "farads")).collect();
+    let capacitors: Vec<&usize> = own.pads.iter().filter(|pad| numbers.class(**pad) == Class::Capacitor).collect();
+    let is_loaded = !capacitors.is_empty();
+    let values: Vec<f64> = capacitors
+        .into_iter()
+        .filter_map(|pad| board.circuit.value(board.layout.part_of(&board.layout.pads[*pad]), "farads"))
+        .collect();
     let total = values.iter().sum::<f64>() + copper + PIN;
-    Some((Side { total, copper, has_capacitor: !values.is_empty() }, length))
+    Some((Side { total, copper, has_capacitor: !values.is_empty(), is_loaded }, length))
 }
 
 /// "The crystal must stand right at the chip."

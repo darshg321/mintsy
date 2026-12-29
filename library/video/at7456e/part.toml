@@ -16,6 +16,7 @@ url = "https://datasheet.lcsc.com/datasheet/pdf/05e3e037fbf1dab52895a7a9e3a9c97c
 sha256 = "bc0500dff1b12afbb80dda24d048333eabeb80d354a412cc44eb6f606230fc51"
 
 [rules]
+crystal_alone = { value = true, page = 6, source = "pin description, CLKIN and XFB; figure 2 shows the crystal without capacitors", quote = "在CLKIN和XFB之间连接一个并联晶体管振荡器", derived = "a crystal between the two pins and nothing else" }
 supply = { value = [3.15, 5.25], page = 2, source = "electrical characteristics", quote = ["Analog Supply Voltage VAVDD 3.15 5 5.25 V", "Digital Supply Voltage VDVDD 3.15 5 5.25 V", "Driver Supply Voltage VPVDD 3.15 5 5.25 V"] }
 supply_max = { value = 6.0, page = 2, source = "absolute maximum ratings", quote = ["AVDD to AGND ... -0.3V to +6V", "DVDD to DGND ... -0.3V to +6V", "PVDD to PGND ... -0.3V to +6V"] }
 signal_headroom = { value = 0.3, page = 2, source = "absolute maximum ratings", quote = "SDIN, SCLK, CS , SDOUT to DGND ... -0.3V to (VDVDD + 0.3V)" }

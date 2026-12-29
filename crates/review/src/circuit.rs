@@ -39,6 +39,8 @@ pub enum Class {
     Chip,
     TestPoint,
     Other,
+    /// Its place is there, but nobody puts the part on: it does nothing.
+    Absent,
 }
 
 /// What the library says about a part.
@@ -149,8 +151,13 @@ impl Circuit {
                 net.role = Role::Supply;
             }
         }
-        let classes =
-            layout.parts.iter().enumerate().map(|(index, part)| class(part, layout.pads_of(index), known.get(&part.reference)));
+        let class = |(index, part): (usize, &Part)| {
+            let own = class(part, layout.pads_of(index), known.get(&part.reference));
+            // a socket that is put on by hand is marked like this too, and something may be plugged into bare holes
+            let stays = part.is_fitted || matches!(own, Class::Connector | Class::TestPoint);
+            if stays { own } else { Class::Absent }
+        };
+        let classes = layout.parts.iter().enumerate().map(class);
         let classes = classes.collect();
         Self { nets, classes, known }
     }

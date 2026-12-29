@@ -142,6 +142,7 @@ fn beads(numbers: &Numbers, out: &mut Vec<Remark>) {
     const SWINGS: f64 = 2.0;
     let board = numbers.board;
     let mut found: Vec<(f64, f64, Place)> = Vec::new();
+    let mut is_bare = false;
     for (index, part) in board.fitted().filter(|(index, _)| board.circuit.classes[*index] == Class::Ferrite) {
         // "600R@100MHz": the first number that can be one is taken as ohms at 100 MHz
         let digits = part.value.split(|c: char| !c.is_ascii_digit()).filter_map(|word| word.parse::<f64>().ok());
@@ -153,7 +154,11 @@ fn beads(numbers: &Numbers, out: &mut Vec<Remark>) {
         };
         // the quiet side is the one with less capacitance
         let nets = board.layout.pads_of(index).iter().filter_map(|pad| pad.net);
-        let Some(behind) = nets.map(farads).filter(|farads| *farads > 0.0).reduce(f64::min) else { continue };
+        let sides: Vec<f64> = nets.map(farads).collect();
+        // without a capacitor behind it a bead filters nothing: no good word about the others then either
+        is_bare |= sides.contains(&0.0)
+            && board.layout.pads_of(index).iter().any(|pad| board.circuit.role(pad.net) == Some(Role::Supply));
+        let Some(behind) = sides.into_iter().filter(|farads| *farads > 0.0).reduce(f64::min) else { continue };
         let quality = (henry / behind).sqrt() / OHMS;
         let hertz = 1.0 / (std::f64::consts::TAU * (henry * behind).sqrt());
         found.push((quality, hertz, crate::making::place(board, index)));
@@ -161,6 +166,9 @@ fn beads(numbers: &Numbers, out: &mut Vec<Remark>) {
     found.sort_by(|a, b| b.0.total_cmp(&a.0));
     let Some((quality, hertz, _)) = found.first() else { return };
     let matters = *quality > SWINGS;
+    if is_bare && !matters {
+        return;
+    }
     let why = if matters {
         format!(
             "With the capacitor behind it the worst one swings at {:.0} kHz and makes noise there {quality:.1} times larger instead of \

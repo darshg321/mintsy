@@ -120,6 +120,7 @@ fn is_reachable(board: &Board, pad: &Pad) -> bool {
 
 /// Pins by which a processor gets its first program or shows what it does.
 fn programming(board: &Board, out: &mut Vec<Remark>) {
+    let usb = crate::protection::usb_lines(board);
     const WIRES: [&str; 12] =
         ["SWDIO", "SWCLK", "SWDCLK", "SWCLKTCK", "SWDIOTMS", "PA13", "PA14", "TCK", "TMS", "UPDI", "JTCK", "JTMS"];
     let mut hidden = Vec::new();
@@ -141,7 +142,7 @@ fn programming(board: &Board, out: &mut Vec<Remark>) {
                 net.pads.iter().any(|other| {
                     let other = &board.layout.pads[*other];
                     let is_usb = board.layout.part_of(other).footprint.to_uppercase().contains("USB");
-                    is_usb && board.circuit.classes[other.part] == Class::Connector
+                    (is_usb || pad.net.is_some_and(|net| usb[net])) && board.circuit.classes[other.part] == Class::Connector
                 })
             })
         });

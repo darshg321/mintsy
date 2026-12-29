@@ -6,9 +6,9 @@ use kicad::layout::Layout;
 use serde_json::json;
 
 /// Two layers, 80 by 40 mm, 1.6 mm thick, with this on it. Nets by number: GND, A, B, SCK, then others.
-const NETS: [&str; 10] = ["", "GND", "A", "B", "SCK", "+5V", "USB_D+", "USB_D-", "HDMI_CK_P", "HDMI_CK_N"];
+const NETS: [&str; 12] = ["", "GND", "A", "B", "SCK", "+5V", "USB_D+", "USB_D-", "HDMI_CK_P", "HDMI_CK_N", "ADC_IN", "+HV"];
 
-fn board(items: &str) -> Board {
+pub(super) fn board(items: &str) -> Board {
     let nets = NETS.iter().enumerate().map(|(id, name)| format!("(net {id} \"{name}\")")).collect::<Vec<_>>().join(" ");
     let text = format!(
         r#"(kicad_pcb (version 20241229) (general (thickness 1.6)) (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
@@ -17,15 +17,15 @@ fn board(items: &str) -> Board {
     Board::new("test", Layout::parse(&text).unwrap())
 }
 
-fn judge(board: &Board) -> Review {
+pub(super) fn judge(board: &Board) -> Review {
     review(board, &maker("jlcpcb"), &Wish::default())
 }
 
-fn see(items: &str) -> Review {
+pub(super) fn see(items: &str) -> Review {
     judge(&board(items))
 }
 
-fn verdict(review: &Review, rule: &str) -> Option<Verdict> {
+pub(super) fn verdict(review: &Review, rule: &str) -> Option<Verdict> {
     of(review, rule).map(|(verdict, ..)| verdict)
 }
 
@@ -33,7 +33,7 @@ fn id(net: &str) -> usize {
     NETS.iter().position(|own| *own == net).unwrap()
 }
 
-fn line(net: &str, from: (f64, f64), to: (f64, f64), width: f64) -> String {
+pub(super) fn line(net: &str, from: (f64, f64), to: (f64, f64), width: f64) -> String {
     let (id, (x, y), (u, v)) = (id(net), from, to);
     format!(r#"(segment (start {x} {y}) (end {u} {v}) (width {width}) (layer "F.Cu") (net {id}))"#)
 }
@@ -47,12 +47,12 @@ fn area(net: &str, corners: &[(f64, f64)]) -> String {
     )
 }
 
-fn ground() -> String {
+pub(super) fn ground() -> String {
     area("GND", &[(0.5, 0.5), (79.5, 0.5), (79.5, 39.5), (0.5, 39.5)])
 }
 
 /// A part with one pad for each net, 1 mm below each other.
-fn part(reference: &str, footprint: &str, at: (f64, f64), nets: &[&str]) -> String {
+pub(super) fn part(reference: &str, footprint: &str, at: (f64, f64), nets: &[&str]) -> String {
     let pads = nets.iter().enumerate().map(|(row, net)| {
         let kind = if net.starts_with('+') { "power_in" } else { "bidirectional" };
         format!(
@@ -69,7 +69,7 @@ fn part(reference: &str, footprint: &str, at: (f64, f64), nets: &[&str]) -> Stri
 }
 
 /// The way into the ground on the back.
-fn down(x: f64, y: f64) -> String {
+pub(super) fn down(x: f64, y: f64) -> String {
     format!(r#"(via (at {x} {y}) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net 1))"#)
 }
 
