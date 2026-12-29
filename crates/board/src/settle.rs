@@ -64,6 +64,17 @@ impl Fabric {
         }
     }
 
+    /// For one of several pins that move together.
+    pub(crate) fn settle_later(&mut self, pin: PinId) {
+        let net = self.core.net(pin);
+        if self.core.queue.is_empty() && net != NONE && self.core.solver.take_own(net) {
+            self.raise_levels(net);
+        }
+        if !self.core.queue.is_empty() {
+            self.settle();
+        }
+    }
+
     /// Carry out queued actions, solve voltages and deliver level changes until the board is quiet.
     pub(crate) fn settle(&mut self) {
         if !(self.core.queue.is_empty() && !self.core.solver.needs_solving() && self.core.suspects.is_empty()) {

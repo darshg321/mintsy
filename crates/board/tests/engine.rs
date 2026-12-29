@@ -285,6 +285,49 @@ fn undriven_nets_float() {
     assert!(codes(&fabric).is_empty(), "{:?}", fabric.findings());
 }
 
+/// Two bits of a colour go up while a third goes down: between the moves the wire behind the resistors would dip. Plain wires are heard in
+/// their order, before the wire that has to be solved.
+#[test]
+fn pins_that_move_together_are_solved_once() {
+    let made = || {
+        let ladder = ["R1 Resistor 1=/A 2=/MID ohms:1e3", "R2 Resistor 1=/B 2=/MID ohms:1e3", "R3 Resistor 1=/C 2=/MID ohms:1e3"];
+        let chip = "U1 MCU GND=GND PA0=/A PA1=/B PA2=/C PA3=/X PA4=/Y PA5=/MID PA6=/X PA7=/Y";
+        let mut fabric = board(&[&[chip][..], &ladder].concat());
+        let pins = ["PA0", "PA1", "PA2", "PA3", "PA4", "PA5"].map(|name| pin(&fabric, name));
+        for (pin, volts) in pins.into_iter().zip([3.3, 3.3, 0.0, 0.0, 0.0]) {
+            fabric.drive(pin, volts, 30.0);
+        }
+        events(&mut fabric);
+        (fabric, pins)
+    };
+    let moves = |fabric: &mut Fabric, [a, b, c, x, y, _]: [PinId; 6]| {
+        for (pin, volts) in [(x, 3.3), (a, 0.0), (b, 0.0), (c, 3.3), (y, 3.3), (b, 3.3)] {
+            fabric.drive(pin, volts, 30.0);
+        }
+    };
+    let heard = |fabric: &mut Fabric| -> Vec<(String, Level)> {
+        let all = events(fabric);
+        let level = |event: &PinEvent| {
+            let PinEvent::Level { pin, level, .. } = event else { return None };
+            Some((fabric.net_name(fabric.net_of(*pin)?).to_owned(), *level))
+        };
+        all.iter().filter_map(level).collect()
+    };
+    let (mut one_by_one, pins) = made();
+    moves(&mut one_by_one, pins);
+    let (mut together, pins) = made();
+    together.together(|fabric| moves(fabric, pins));
+    assert_eq!(together.volts(pins[5]), one_by_one.volts(pins[5]));
+    assert!(together.volts(pins[5]).is_some_and(|volts| (volts - 2.2).abs() < 0.01));
+    let dips = |heard: &[(String, Level)]| heard.iter().filter(|(net, _)| net == "/MID").count();
+    let (apart, at_once) = (heard(&mut one_by_one), heard(&mut together));
+    assert!(dips(&apart) > 0 && dips(&at_once) == 0, "{apart:?} {at_once:?}");
+    let plain = |heard: &[(String, Level)]| {
+        heard.iter().filter(|(net, _)| ["/X", "/Y"].contains(&net.as_str())).cloned().collect::<Vec<_>>()
+    };
+    assert!(plain(&at_once) == plain(&apart) && plain(&at_once).len() == 4, "{at_once:?}");
+}
+
 #[test]
 fn level_changes_reach_only_the_pins_concerned() {
     let mut fabric = board(&["U1 MCU GND=GND PA0=/A PA1=/B PA2=/A", "X1 Listener IN=/A", "X2 Listener IN=/B"]);

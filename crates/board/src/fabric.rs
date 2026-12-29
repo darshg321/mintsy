@@ -101,6 +101,8 @@ pub struct Fabric {
     /// Scratch lists, kept to avoid allocating.
     pub(crate) moved: Vec<u32>,
     pub(crate) waiting: Waiting,
+    /// Several pins are being moved at the same moment, see `together`.
+    together: bool,
     /// Capacitors on signal wires that have to react before all others.
     pub(crate) charging: Vec<u32>,
     /// When the small changes are looked at, `Ns::MAX` if there are none. Not a timer: nobody has to stop for it.
@@ -128,6 +130,7 @@ impl Fabric {
         let nets = core.nets.len();
         Self {
             waiting: Waiting::new(parts.len()),
+            together: false,
             charging: Vec::new(),
             core,
             parts,
@@ -475,9 +478,20 @@ impl Fabric {
         self.core.at = self.after_spi(pin).unwrap_or(stamp);
         // a clock that ended here may have set something going, although the pin itself stays as it was
         if change(&mut self.core) || !self.core.queue.is_empty() {
-            self.settle_one();
+            if self.together { self.settle_later(pin) } else { self.settle_one() }
         }
         self.core.at = stamp;
+    }
+    /// Pins that a chip moves at the same moment, like the bits of a colour or of an address. Each plain wire is heard at once and in the
+    /// order of the moves; whatever has to be solved, like a ladder of resistors, waits until all have moved and is solved once.
+    /// Nobody may ask for a voltage in between.
+    pub fn together(&mut self, moves: impl FnOnce(&mut Self)) {
+        let is_inner = std::mem::replace(&mut self.together, true);
+        moves(self);
+        self.together = is_inner;
+        if !is_inner {
+            self.settle_one();
+        }
     }
     /// The owner of a pin puts it into a steady state. That ends a clock, and a character or burst too, unless the pin is
     /// only told to do what it does between characters: then this returns true and nothing changes.

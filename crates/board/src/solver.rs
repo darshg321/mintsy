@@ -385,6 +385,11 @@ impl Solver {
             _ => None,
         }
     }
+    /// The same for one that has just moved, whatever else is still to be solved.
+    pub fn take_own(&mut self, net: u32) -> bool {
+        let is_alone = self.changed.last() == Some(&net) && self.signal_only[net as usize] && !self.is_dirty[net as usize];
+        is_alone && self.next_changed().is_some()
+    }
     /// Something reacts to the voltage of this net: it always takes the long way through `Fabric::settle`.
     pub fn watch(&mut self, net: u32) {
         if let Some(flag) = self.signal_only.get_mut(net as usize) {
