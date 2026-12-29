@@ -1,6 +1,6 @@
 //! What parts say about themselves, in words of somebody at a bench: a name, a number and its unit. Models call their figures
 //! by the names in their code; what is not known here stays as it is, and is shown last.
-use crate::glance::{amps, volts, watts};
+use crate::glance::{self, amps, trimmed, volts, watts};
 use serde_json::Value;
 
 /// A line about a part.
@@ -80,12 +80,10 @@ const STATES: [(&str, &str); 9] = [
 
 /// "12", "1 234 567", "0.1235"
 pub fn number(value: f64) -> String {
-    let trimmed =
-        |text: String| if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text };
     if value.fract() != 0.0 || value.abs() > 1e15 {
         let digits = (3 - value.abs().max(1e-9).log10().floor() as i32).clamp(0, 9) as usize;
-        let text = trimmed(format!("{value:.digits$}"));
-        return if text == "-0" { "0".into() } else { text };
+        let text = format!("{value:.digits$}");
+        return if trimmed(&text) == "-0" { "0".into() } else { trimmed(&text).to_owned() };
     }
     let digits = format!("{:.0}", value.abs());
     let groups: Vec<&str> = digits.as_bytes().rchunks(3).rev().filter_map(|group| std::str::from_utf8(group).ok()).collect();
@@ -108,9 +106,7 @@ fn capital(text: &str) -> String {
         "dtr", "rts", "cts", "nfc", "gps", "id",
     ];
     let words = text.split(' ').map(|word| if SHORT.contains(&word) { word.to_uppercase() } else { word.to_owned() });
-    let text = words.collect::<Vec<_>>().join(" ");
-    let mut letters = text.chars();
-    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+    glance::capital(&words.collect::<Vec<_>>().join(" "))
 }
 
 /// A number with a unit of the simulator. `None`: that is no unit.

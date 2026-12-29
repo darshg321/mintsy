@@ -2,7 +2,7 @@
 use crate::app::App;
 use crate::icons::{self, Icon};
 use crate::theme;
-use crate::widgets::{cover, dim};
+use crate::widgets::{cover, dim, is_pressed_beside};
 use eframe::egui;
 use egui::{Align, Frame, Layout, Margin, RichText, Ui, vec2};
 
@@ -52,8 +52,6 @@ pub fn show(app: &mut App, ui: &mut Ui) {
             }
         });
     });
-    let elsewhere = ui.input(|input| {
-        input.pointer.any_pressed() && input.pointer.interact_pos().is_some_and(|at| !shown.response.rect.contains(at))
-    });
+    let elsewhere = is_pressed_beside(ui, shown.response.rect);
     app.is_about = stays && !elsewhere;
 }

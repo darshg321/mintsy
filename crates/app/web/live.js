@@ -28,7 +28,7 @@ export function built(about) {
 /** What is new since the last time. */
 export function changed({ volts = [], parts = {}, ports, ...rest }) {
   // what is empty may be left out
-  if (rest.findings) rest.findings = rest.findings.map((finding) => ({ parts: [], nets: [], evidence: [], cause: null, ...finding }));
+  if (rest.findings) rest.findings = rest.findings.map((finding) => ({ parts: [], nets: [], evidence: [], cause: null, over_ns: null, ...finding }));
   Object.assign(live, rest);
   for (const [net, value] of volts) live.volts[net] = value;
   Object.assign(live.parts, parts);

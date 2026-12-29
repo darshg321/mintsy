@@ -83,7 +83,7 @@ pub static DEEDS: &[Deed] = &[
     deed(
         Action::Restart,
         "Switch on from the start",
-        "As when it was loaded, with the memories as they were then",
+        "As when it was loaded. Memories keep what they hold if the board has a project",
         &["Ctrl+Shift+R"],
     ),
     deed(Action::PowerCycle, "Take all power away and back", "Memories keep what is in them", &[]),

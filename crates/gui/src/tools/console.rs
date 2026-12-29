@@ -140,6 +140,10 @@ fn clean(text: &str) -> String {
 }
 
 impl Console {
+    /// The board was built again, and prints from the start. It may have printed more than before by the time that somebody looks.
+    pub fn begin_again(&mut self) {
+        self.printed.clear();
+    }
     pub fn update(&mut self, now: &Now) {
         self.printed.resize_with(now.ports.len(), Printed::default);
         for (printed, port) in self.printed.iter_mut().zip(&now.ports) {
@@ -338,5 +342,12 @@ mod tests {
         printed.add(&Terminal { received: 4, tail: b"old\n".to_vec().into(), ..port() });
         printed.add(&Terminal { received: 3, tail: b"new".to_vec().into(), ..port() });
         assert_eq!(printed.lines, ["new"]);
+
+        let mut console = Console { printed: vec![printed], ..Console::default() };
+        console.begin_again();
+        let mut now = Now::default();
+        now.ports = vec![Terminal { received: 13, tail: b"first\nsecond\n".to_vec().into(), ..port() }];
+        console.update(&now);
+        assert_eq!(console.printed[0].lines, ["first", "second"]);
     }
 }

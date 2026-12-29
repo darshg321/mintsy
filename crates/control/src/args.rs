@@ -31,13 +31,18 @@ pub struct Arg {
     pub kind: Kind,
     /// The command cannot do without it. These come first.
     pub needed: bool,
+    /// A flag that is on until somebody says `false`.
+    pub is_on: bool,
 }
 
 pub const fn need(name: &'static str, kind: Kind, about: &'static str) -> Arg {
-    Arg { name, about, kind, needed: true }
+    Arg { name, about, kind, needed: true, is_on: false }
 }
 pub const fn may(name: &'static str, kind: Kind, about: &'static str) -> Arg {
-    Arg { name, about, kind, needed: false }
+    Arg { name, about, kind, needed: false, is_on: false }
+}
+pub const fn on(name: &'static str, about: &'static str) -> Arg {
+    Arg { name, about, kind: Kind::Flag, needed: false, is_on: true }
 }
 
 impl Kind {
@@ -107,14 +112,14 @@ pub fn place_files(wanted: &[Arg], given: &mut Map<String, Value>) {
         });
         for text in files {
             let Some((at, file)) = text.as_str().filter(|text| !text.is_empty()).map(crate::pieces::split) else { continue };
-            let Ok(whole) = host::fs::absolute(kicad::expand_home(file)) else { continue };
+            let Ok(whole) = host::fs::absolute(crate::file::expand(file)) else { continue };
             let whole = whole.to_string_lossy();
             *text = at.map_or_else(|| json!(whole), |at| json!(format!("{at:#x}={whole}")));
         }
     }
     for arg in wanted.iter().filter(|arg| matches!(arg.kind, Kind::File | Kind::NameOrFile)) {
         let Some(Value::String(file)) = given.get_mut(arg.name).filter(|file| **file != "") else { continue };
-        let Ok(whole) = host::fs::absolute(kicad::expand_home(file)) else { continue };
+        let Ok(whole) = host::fs::absolute(crate::file::expand(file)) else { continue };
         if arg.kind == Kind::File || host::fs::is_file(&whole) {
             *file = whole.to_string_lossy().into_owned();
         }

@@ -75,14 +75,8 @@ pub fn makers(_: &Args) -> Result {
 
 pub fn alone(args: &Args) -> Result {
     // switched on for a moment, with its programs: then the currents are measured and not guessed
-    let ran = World::new(super::look::plan(args)).ok().map(|mut world| {
-        let end = world.now() + WARM_UP;
-        while world.now() < end {
-            world.advance(end - world.now());
-        }
-        world
-    });
-    if let Some(mut world) = ran {
+    if let Ok(mut world) = World::new(super::look::plan(args)) {
+        world.pass(WARM_UP);
         let run = known(&mut world);
         return Task::new(&world.loaded, Some(run), chosen(&world).as_deref(), &BTreeMap::new(), args)?.done();
     }

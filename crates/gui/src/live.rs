@@ -1,5 +1,7 @@
 //! A board as it was built, and as it is now. Made on the thread that follows the board; the window only reads it.
+use crate::controls::{Group, groups};
 use crate::picture::Picture;
+use crate::read::{list, number, text, texts};
 use crate::schematic::Drawn;
 use board::needs::asks_for_one;
 use board::{BoardSpec, Ns, PartSpec, PinSpec, Screen};
@@ -22,6 +24,8 @@ pub struct Board {
     /// Nets of the schematic as nets of the board: a fault can have joined two of them.
     pub sheet_nets: Vec<Option<usize>>,
     pub settings: BTreeMap<String, Vec<Setting>>,
+    /// Those that a hand does not reach on the board itself, as they are shown together.
+    pub groups: Vec<Group>,
     pub controls: Vec<Control>,
     pub plugs: Vec<Plug>,
     /// Nets, as in `spec.nets`.
@@ -102,13 +106,6 @@ pub struct Lack {
     pub why: String,
 }
 
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
-}
-fn texts(value: &Value) -> Vec<String> {
-    value.as_array().into_iter().flatten().map(text).collect()
-}
-
 impl Board {
     /// From the results of the commands `board`, `settings` and `controls`.
     pub fn new(
@@ -147,11 +144,11 @@ impl Board {
         });
         let pads = pads.collect();
         let lacks = |of: &str| {
-            let list = about["library_lacks"][of].as_array().into_iter().flatten();
+            let list = list(&about["library_lacks"][of]);
             list.map(|lack| Lack { parts: texts(&lack["parts"]), value: text(&lack["value"]), why: text(&lack["why"]) }).collect()
         };
         let missing: Vec<Lack> = lacks("missing");
-        Self {
+        let mut board = Self {
             name: name.to_owned(),
             lacks: missing.iter().flat_map(|lack| lack.parts.iter().cloned()).collect(),
             generation: live.generation,
@@ -160,8 +157,9 @@ impl Board {
             copper,
             pins,
             settings: read_settings(&settings["settings"]),
-            controls: controls["controls"].as_array().into_iter().flatten().filter_map(read_control).collect(),
-            plugs: controls["plugs"].as_array().into_iter().flatten().map(read_plug).collect(),
+            groups: Vec::new(),
+            controls: list(&controls["controls"]).filter_map(read_control).collect(),
+            plugs: list(&controls["plugs"]).map(read_plug).collect(),
             supplies: texts(&about["supplies"]).iter().filter_map(|net| nets.get(net)).copied().collect(),
             project: about["project"]["folder"].as_str().map(PathBuf::from),
             is_elsewhere: false,
@@ -181,7 +179,9 @@ impl Board {
             picture,
             schematic,
             sheet_nets,
-        }
+        };
+        board.groups = groups(&board);
+        board
     }
 
     pub fn part(&self, name: &str) -> Option<&PartSpec> {
@@ -236,7 +236,7 @@ fn read_settings(all: &Value) -> BTreeMap<String, Vec<Setting>> {
         };
         Some(Setting { key: text(&value["key"]), name: text(&value["name"]), kind })
     };
-    let list = |list: &Value| list.as_array().into_iter().flatten().filter_map(setting).collect();
+    let list = |list: &Value| self::list(list).filter_map(setting).collect();
     all.as_object().into_iter().flatten().map(|(part, settings)| (part.clone(), list(settings))).collect()
 }
 fn read_control(value: &Value) -> Option<Control> {
@@ -276,10 +276,8 @@ pub struct Now {
     pub lamps: BTreeMap<String, Vec<Lamp>>,
     pub screens: BTreeMap<String, Arc<Screen>>,
     pub ports: Vec<Terminal>,
-    /// By part: {state, powered, plugged}.
-    parts: Map<String, Value>,
-    /// By processor.
-    status: Value,
+    /// All of it, as the board tells it.
+    live: Arc<Live>,
 }
 
 /// A finding, as the board reports it.
@@ -362,14 +360,13 @@ pub struct Lamp {
     pub share: f32,
 }
 
-static NOTHING: Value = Value::Null;
-
 impl Now {
     pub fn volts(&self, net: usize) -> Option<f32> {
         self.volts.get(net).copied().flatten()
     }
+    /// {state, powered, plugged}
     fn part(&self, name: &str) -> &Value {
-        self.parts.get(name).unwrap_or(&NOTHING)
+        &self.live.describe["parts"][name]
     }
     /// What a part says about itself.
     pub fn state(&self, part: &str) -> &Value {
@@ -377,7 +374,7 @@ impl Now {
     }
     /// What the program of a processor is doing.
     pub fn status(&self, part: &str) -> &Value {
-        &self.status[part]
+        &self.live.status[part]
     }
     pub fn is_in(&self, plug: &str) -> bool {
         self.part(plug)["plugged"] != false
@@ -401,10 +398,10 @@ impl Now {
     /// Whether a window that shows the part `open` looks the same with both. Counters that nobody sees do not count.
     pub fn looks_like(&self, other: &Self, open: Option<&str>) -> bool {
         let speed = |now: &Self| (now.running, now.speed.map(f64::to_bits), (now.ratio * 100.0).round() as i64);
-        let ports =
-            |now: &Self| now.ports.iter().map(|port| (port.received, port.baud, port.ready, port.taken)).collect::<Vec<_>>();
+        let port = |port: &Terminal| (port.received, port.baud, port.ready, port.taken, port.trouble.clone());
+        let ports = |now: &Self| now.ports.iter().map(port).collect::<Vec<_>>();
         let screens = |now: &Self| now.screens.values().map(|screen| screen.version).collect::<Vec<_>>();
-        let shown = |now: &Self, name: &str| (now.part(name).clone(), now.status(name).clone());
+        let shown = |now: &Self| open.map(|name| (now.part(name).clone(), now.status(name).clone()));
         let clock = |now: &Self| if now.running { now.ns / 1_000_000_000 } else { now.ns };
         clock(self) == clock(other)
             && speed(self) == speed(other)
@@ -416,10 +413,14 @@ impl Now {
             && self.lamps == other.lamps
             && ports(self) == ports(other)
             && screens(self) == screens(other)
-            && self.parts.len() == other.parts.len()
-            && self.parts.values().zip(other.parts.values()).all(|(a, b)| same_to_a_hand(a, b))
-            && open.is_none_or(|open| shown(self, open) == shown(other, open))
+            && parts(&self.live).count() == parts(&other.live).count()
+            && parts(&self.live).zip(parts(&other.live)).all(|((_, a), (_, b))| same_to_a_hand(a, b))
+            && shown(self) == shown(other)
     }
+}
+/// What each part says about itself, by name.
+fn parts(live: &Live) -> impl Iterator<Item = (&String, &Value)> {
+    live.describe["parts"].as_object().into_iter().flatten()
 }
 /// The same as far as the board itself shows it.
 fn same_to_a_hand(a: &Value, b: &Value) -> bool {
@@ -441,12 +442,11 @@ impl Watcher {
     pub fn new(ignored: Vec<Value>) -> Self {
         Self { ignored, ..Self::default() }
     }
-    pub fn look(&mut self, live: &Live) -> Now {
+    pub fn look(&mut self, live: &Arc<Live>) -> Now {
         let volts = |net: &String| {
             let volts = live.describe["nets"][net]["volts"].as_f64()?;
             Some(((volts * 1000.0).round() / 1000.0 + 0.0) as f32)
         };
-        let parts = live.describe["parts"].as_object().cloned().unwrap_or_default();
         Now {
             ns: live.now,
             running: live.running,
@@ -457,12 +457,11 @@ impl Watcher {
             in_computer: live.in_computer,
             kept_out: live.kept_out.clone(),
             volts: live.spec.nets.iter().map(volts).collect(),
-            problems: live.describe["findings"].as_array().into_iter().flatten().map(|finding| self.problem(finding)).collect(),
-            lamps: self.lamps(live.now, &parts),
+            problems: list(&live.describe["findings"]).map(|finding| self.problem(finding)).collect(),
+            lamps: self.lamps(live),
             screens: live.screens.clone(),
             ports: live.terminals.clone(),
-            status: live.status.clone(),
-            parts,
+            live: live.clone(),
         }
     }
 
@@ -473,9 +472,9 @@ impl Watcher {
     }
 
     /// Firmware dims LEDs by switching them, so their brightness is the share of the time since the last look.
-    fn lamps(&mut self, now: Ns, parts: &Map<String, Value>) -> BTreeMap<String, Vec<Lamp>> {
-        let mut found = BTreeMap::new();
-        for (name, part) in parts {
+    fn lamps(&mut self, live: &Live) -> BTreeMap<String, Vec<Lamp>> {
+        let (now, mut found) = (live.now, BTreeMap::new());
+        for (name, part) in parts(live) {
             let mut states = Vec::new();
             lamps_in(&part["state"], &mut states);
             if states.is_empty() {
@@ -508,7 +507,7 @@ fn lamps_in<'a>(state: &'a Value, found: &mut Vec<&'a Value>) {
 }
 
 fn course(curve: &Value) -> Option<Course> {
-    let volts: Vec<f32> = curve["volts"].as_array()?.iter().map(|volts| volts.as_f64().unwrap_or(0.0) as f32).collect();
+    let volts: Vec<f32> = list(&curve["volts"]).map(|volts| number(volts) as f32).collect();
     let step_ns = curve["step_ns"].as_f64().filter(|step| *step > 0.0)?;
     (volts.len() > 1).then(|| Course { at: text(&curve["at"]), step_ns, volts })
 }
@@ -518,7 +517,7 @@ fn problem(finding: &Value) -> Problem {
         Some("warning") => Weight::Warning,
         _ => Weight::Note,
     };
-    let evidence = finding["evidence"].as_array().into_iter().flatten();
+    let evidence = list(&finding["evidence"]);
     Problem {
         kind: text(&finding["kind"]),
         weight,
@@ -537,14 +536,14 @@ fn problem(finding: &Value) -> Problem {
 mod tests {
     use super::*;
 
-    fn live(now: Ns, lamp: &Value) -> Live {
+    fn live(now: Ns, lamp: &Value) -> Arc<Live> {
         let spec = BoardSpec { nets: vec!["A".into(), "B".into()], ..BoardSpec::default() };
         let describe = json!({
             "nets": { "A": { "volts": 3.300_04 }, "B": { "volts": null } },
             "parts": { "D1": { "powered": true, "state": lamp } },
             "findings": [{ "severity": "warning", "message": "m", "parts": ["D1"], "evidence": [{ "what": "A", "shows": "3.3 V" }], "cause": null }],
         });
-        Live { now, spec: Arc::new(spec), describe, running: true, ..Live::default() }
+        Arc::new(Live { now, spec: Arc::new(spec), describe, running: true, ..Live::default() })
     }
 
     #[test]
@@ -578,6 +577,12 @@ mod tests {
         assert!(!watcher.look(&live(1_000_000_000, &state(2))).looks_like(&b, None), "the clock shows another second");
         assert_eq!((a.volts(0), a.volts(1), a.volts(2)), (Some(3.3), None, None));
         assert_eq!((a.serious().count(), a.problems_at("D1").count(), a.problems_at("D2").count()), (1, 1, 0));
+        // a port that could not be opened says why, and nothing else about it changes
+        let mut failed = Live::clone(&live(100_000_000, &state(2)));
+        failed.terminals = vec![Terminal::default()];
+        let waits = watcher.look(&Arc::new(failed.clone()));
+        failed.terminals[0].trouble = Some("permission denied".into());
+        assert!(!watcher.look(&Arc::new(failed)).looks_like(&waits, None));
         // one that somebody ignores is not counted, but it is still there
         watcher.ignored = vec![a.problems[0].write()];
         let ignored = watcher.look(&live(1_000_000_000, &state(2)));

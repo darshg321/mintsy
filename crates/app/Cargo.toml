@@ -11,7 +11,6 @@ workspace = true
 loader.workspace = true
 control.workspace = true
 host.workspace = true
-kicad.workspace = true
 linux.workspace = true
 serde.workspace = true
 serde_json.workspace = true

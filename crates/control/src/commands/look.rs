@@ -19,7 +19,7 @@ type Result<T = Answer> = std::result::Result<T, String>;
 pub fn board_path(board: &str) -> PathBuf {
     let is_name = !board.contains('/');
     let project = known().ok().filter(|_| is_name).and_then(|known| known.named(board));
-    project.map_or_else(|| kicad::expand_home(board), |project| project.board_file())
+    project.map_or_else(|| crate::file::expand(board), |project| project.board_file())
 }
 
 pub fn plan(args: &Args) -> Plan {
@@ -38,10 +38,7 @@ pub fn looked_over(plan: Plan) -> Result<World> {
     let mut plan = Plan { blank: true, ..plan };
     plan.changes.physics = Some(Physics::Ideal);
     let mut world = World::new(plan)?;
-    let end = world.now() + LOOK_OVER;
-    while world.now() < end {
-        world.advance(end - world.now());
-    }
+    world.pass(LOOK_OVER);
     Ok(world)
 }
 
@@ -90,7 +87,7 @@ pub fn test(args: &Args) -> Result<Value> {
     let end = world.now() + args.nanoseconds("seconds")?.unwrap_or(5_000_000_000);
     while world.now() < end {
         world.advance(end - world.now());
-        for port in 0..world.ports().len() {
+        for port in 0..world.terminals.count() {
             if !world.terminals.is_open(port) {
                 world.terminals.open(port, Some(crate::serial::USUAL_BAUD));
             }
@@ -120,6 +117,13 @@ pub fn listed(findings: &[Finding], all: bool) -> Vec<Value> {
 /// The same for what was so until something was changed.
 pub fn over(findings: &[Finding], all: bool) -> Vec<Value> {
     chosen(findings, all, false)
+}
+/// Those that were not there before, or not as they are now. Their causes were places in the whole list, which they are no longer in.
+pub fn new_since(before: &[Finding], now: Vec<Finding>) -> Vec<Finding> {
+    let same =
+        |a: &Finding, b: &Finding| (a.kind, &a.message, &a.parts, a.is_open()) == (b.kind, &b.message, &b.parts, b.is_open());
+    let new = now.into_iter().filter(|finding| !before.iter().any(|old| same(old, finding)));
+    new.map(|finding| Finding { cause: None, ..finding }).collect()
 }
 fn chosen(findings: &[Finding], all: bool, open: bool) -> Vec<Value> {
     let follows = |at: usize| findings.iter().filter(|f| f.cause == Some(at)).count();
@@ -218,8 +222,6 @@ pub(super) fn lamps(describe: &Value) -> Value {
 
 // ---- commands ----------------------------------------------------------------------------------------------------
 pub fn overview(world: &mut World, full: bool) -> Value {
-    let names: Vec<String> = world.loaded.spec.parts.iter().map(|part| part.reference.clone()).collect();
-    let screens: Vec<String> = names.into_iter().filter(|part| world.board().screen(part).is_some()).collect();
     let findings = listed(&world.findings(), false);
     let status = processors(&world.status());
     let next = next_steps(world);
@@ -235,7 +237,7 @@ pub fn overview(world: &mut World, full: bool) -> Value {
         .collect();
     let mut result = json!({
         "board": spec.name, "simulated": simulated(world), "library_lacks": missing_in(&world.loaded), "processors": status,
-        "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": screens, "findings": findings,
+        "programs": programs, "plugs": plugs, "faults": spec.faults, "supplies": rails(spec), "screens": world.displays, "findings": findings,
         "notes": world.loaded.notes, "usb_in_this_computer": world.is_in_this_computer(),
     });
     if let Some(keeper) = &world.keeper {
@@ -313,7 +315,9 @@ pub(super) fn brief_state(world: &mut World, describe: &Value) -> Value {
         supplies.insert(net, value);
     }
     let ports: Vec<Value> = world.ports().iter().map(super::serial::shown).collect();
-    let [errors, warnings, notes] = [Severity::Error, Severity::Warning, Severity::Info].map(|severity| world.count(severity));
+    let findings = world.findings();
+    let count = |severity| findings.iter().filter(|finding| finding.is_open() && finding.severity == severity).count();
+    let [errors, warnings, notes] = [Severity::Error, Severity::Warning, Severity::Info].map(count);
     let mut state = json!({
         "time": seconds(world.now()), "processors": processors(&world.status()), "volts": supplies, "leds": lamps(describe),
         "without_supply": without_supply(describe), "serial_ports": ports, "trouble": world.trouble, "errors": errors,

@@ -41,15 +41,19 @@ pub fn search(args: &Args) -> Result {
     Ok(json!({ "found": found }))
 }
 
-pub fn show(args: &Args) -> Result {
-    let library = open()?;
-    let wanted = args.must("entry");
+/// The entry of this name, or the only one that is like it.
+pub fn meant<'a>(library: &'a Library, wanted: &str) -> Result<&'a Head> {
     let found = library.search(wanted);
     let only = if let [only] = found[..] { Some(only) } else { None };
-    let head = library.head(wanted).or(only).ok_or_else(|| match found.len() {
+    library.head(wanted).or(only).ok_or_else(|| match found.len() {
         0 => format!("the library has nothing like {wanted}"),
         _ => format!("{wanted} could be {}", found.iter().take(12).map(|entry| entry.id.as_str()).collect::<Vec<_>>().join(", ")),
-    })?;
+    })
+}
+
+pub fn show(args: &Args) -> Result {
+    let library = open()?;
+    let head = meant(&library, args.must("entry"))?;
     let mistake = || head.problem.as_ref().map_or_else(|| format!("cannot read {}", head.file), ToString::to_string);
     library.entry(&head.id).map(|entry| brief(&library, entry)).ok_or_else(mistake)
 }

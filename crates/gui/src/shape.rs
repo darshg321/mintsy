@@ -39,7 +39,7 @@ pub fn pieces(path: &str) -> Vec<Loop> {
             b'z' | b'Z' => {
                 at = open.first().copied().unwrap_or(at);
                 // an arc may have led back to the start: a corner that is there twice has no way out
-                while open.len() > 1 && open.last().is_some_and(|last| (last[0] - at[0]).hypot(last[1] - at[1]) < 1e-4) {
+                while open.len() > 1 && open.last().is_some_and(|last| length(last[0] - at[0], last[1] - at[1]) < 1e-4) {
                     open.pop();
                 }
                 if !open.is_empty() {
@@ -120,7 +120,7 @@ impl Words<'_> {
 /// Points on an arc of at most half a turn, clockwise as seen on the screen, without its ends.
 fn bend(out: &mut Loop, from: Point, to: Point, radius: f32) {
     let (dx, dy) = (to[0] - from[0], to[1] - from[1]);
-    let half = dx.hypot(dy) / 2.0;
+    let half = length(dx, dy) / 2.0;
     if half < 1e-6 {
         return;
     }
@@ -168,6 +168,10 @@ pub struct Patch {
     far: Vec<(f32, Self)>,
 }
 
+/// Without the care of `hypot` for numbers that are larger than any board, which takes most of its time.
+fn length(x: f32, y: f32) -> f32 {
+    (x * x + y * y).sqrt()
+}
 pub const NOWHERE: [f32; 4] = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
 pub fn around(points: impl IntoIterator<Item = Point>) -> [f32; 4] {
     points.into_iter().fold(NOWHERE, |b, [x, y]| [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)])
@@ -300,13 +304,14 @@ impl Patch {
     fn edge(&mut self, corners: &[Point]) {
         let count = corners.len();
         let next = |i: usize| if i + 1 == count { 0 } else { i + 1 };
-        let key = |p: Point| (p[0].to_bits(), p[1].to_bits());
         // KiCad joins holes to the edge of an area by a cut of no width, there and back. Nothing may fade along it.
-        let ways: HashSet<_> = (0..count).map(|i| (key(corners[i]), key(corners[next(i)]))).collect();
-        let is_cut = |i: usize| ways.contains(&(key(corners[next(i)]), key(corners[i])));
+        let twice = repeated(corners);
+        let ways = (0..count).filter(|_| !twice.is_empty()).map(|i| (key(corners[i]), key(corners[next(i)])));
+        let ways: HashSet<(u64, u64)> = ways.collect();
+        let is_cut = |i: usize| !ways.is_empty() && ways.contains(&(key(corners[next(i)]), key(corners[i])));
         let outward = |i: usize| {
             let (a, b) = (corners[i], corners[next(i)]);
-            let length = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let length = length(b[0] - a[0], b[1] - a[1]).max(1e-9);
             [(b[1] - a[1]) / length, (a[0] - b[0]) / length]
         };
         let base = self.corners.len() as u32;
@@ -369,7 +374,7 @@ impl Patch {
         let half = self.half;
         self.bounds = joined(self.bounds, [bounds[0] - half, bounds[1] - half, bounds[2] + half, bounds[3] + half]);
         let along = |a: Point, b: Point| {
-            let length = (b[0] - a[0]).hypot(b[1] - a[1]).max(1e-9);
+            let length = length(b[0] - a[0], b[1] - a[1]).max(1e-9);
             [(b[0] - a[0]) / length, (b[1] - a[1]) / length]
         };
         if self.is_hair {
@@ -474,6 +479,15 @@ const BLUNT: f32 = 1.0;
 /// Half the width of a line, below which it is all edge.
 const HAIR: f32 = 0.5;
 
+fn key(p: Point) -> u64 {
+    u64::from(p[0].to_bits()) << 32 | u64::from(p[1].to_bits())
+}
+/// The keys of corners that are there more than once, in their order. Most shapes have none.
+fn repeated(corners: &[Point]) -> Vec<u64> {
+    let mut keys: Vec<u64> = corners.iter().map(|corner| key(*corner)).collect();
+    keys.sort_unstable();
+    keys.windows(2).filter(|pair| pair[0] == pair[1]).map(|pair| pair[0]).collect()
+}
 /// Not larger than that in any direction.
 fn is_smaller(corners: &[Point], than: f32) -> bool {
     let [left, top, right, bottom] = around(corners.iter().copied());
@@ -489,16 +503,14 @@ fn without_small_corners(corners: &[Point], nothing: f32, least: usize) -> Loop 
         return corners.to_vec();
     }
     // cuts to holes are found by their corners, which have to stay
-    let key = |p: &Point| (p[0].to_bits(), p[1].to_bits());
-    let mut seen: HashSet<_> = HashSet::with_capacity(corners.len());
-    let twice: HashSet<_> = corners.iter().map(key).filter(|key| !seen.insert(*key)).collect();
+    let twice = repeated(corners);
     let mut kept: Loop = vec![corners[0]];
     let mut last = 0;
     for next in 2..corners.len() {
         let here = next - 1;
         let chord = [corners[last], corners[next]];
         let is_seen = |at: usize| distance(&chord, corners[at]) > nothing;
-        if twice.contains(&key(&corners[here])) || here - last >= MOST || (last + 1..next).any(is_seen) {
+        if twice.binary_search(&key(corners[here])).is_ok() || here - last >= MOST || (last + 1..next).any(is_seen) {
             kept.push(corners[here]);
             last = here;
         }
@@ -546,7 +558,7 @@ pub fn distance(line: &[Point], p: Point) -> f32 {
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let square = dx * dx + dy * dy;
         let share = if square > 0.0 { (((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / square).clamp(0.0, 1.0) } else { 0.0 };
-        (a[0] + share * dx - p[0]).hypot(a[1] + share * dy - p[1])
+        length(a[0] + share * dx - p[0], a[1] + share * dy - p[1])
     };
     match line {
         [only] => to(*only, *only),

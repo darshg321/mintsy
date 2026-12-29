@@ -9,9 +9,6 @@ use std::path::{Path, PathBuf};
 
 type Result<T = Value> = std::result::Result<T, String>;
 
-/// Names in a message.
-const SHORT: usize = 12;
-
 // ---- making -------------------------------------------------------------------------------------------------------------------
 
 pub fn new(args: &Args) -> Result {
@@ -257,18 +254,7 @@ pub(super) fn chosen<'a>(library: &'a Library, names: &[String], everything: boo
         }
         return Ok(all);
     }
-    let one = |name: &String| {
-        let found = library.search(name);
-        let only = if let [only] = found[..] { Some(only) } else { None };
-        library.head(name).or(only).ok_or_else(|| match found.len() {
-            0 => format!("the library has nothing like {name}"),
-            _ => format!(
-                "{name} could be {}",
-                found.iter().take(SHORT).map(|head| head.id.as_str()).collect::<Vec<_>>().join(", ")
-            ),
-        })
-    };
-    names.iter().map(one).collect()
+    names.iter().map(|name| super::library::meant(library, name)).collect()
 }
 
 /// The library, with the folder `into` if one is named.

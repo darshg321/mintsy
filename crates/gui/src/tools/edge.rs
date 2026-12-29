@@ -4,6 +4,7 @@ use crate::glance::plain;
 use crate::link::{Asked, Link};
 use crate::live::Board;
 use crate::plot::{self, Plot};
+use crate::read::{list, number, text};
 use crate::stage::Thing;
 use crate::theme::{self, Colours};
 use crate::widgets::{cut_label, dim, link, row};
@@ -42,24 +43,20 @@ struct Shown {
     neighbours: Vec<End>,
 }
 
-fn number(value: &Value) -> f64 {
-    value.as_f64().unwrap_or(0.0)
-}
 fn end(value: &Value) -> End {
-    let text = |key: &str| value[key].as_str().unwrap_or_default().to_owned();
     End {
-        pin: text("pin"),
-        net: text("net"),
-        changes: value["sees"].as_array().map_or(0, Vec::len),
+        pin: text(&value["pin"]),
+        net: text(&value["net"]),
+        changes: list(&value["sees"]).len(),
         lowest: number(&value["lowest"]),
         highest: number(&value["highest"]),
         step_ns: number(&value["step_ns"]),
-        volts: value["volts"].as_array().into_iter().flatten().map(|volts| number(volts) as f32).collect(),
+        volts: list(&value["volts"]).map(|volts| number(volts) as f32).collect(),
     }
 }
 impl Shown {
     fn read(value: &Value) -> Self {
-        let ends = |key: &str| value[key].as_array().into_iter().flatten().map(end).collect();
+        let ends = |key: &str| list(&value[key]).map(end).collect();
         let from = value["from"].as_str().unwrap_or_default();
         let (ohms, rise, volts) = (number(&value["ohms"]), number(&value["rise_ns"]), number(&value["volts"]));
         Self {

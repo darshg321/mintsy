@@ -12,7 +12,12 @@ const SHARED = ["/home/.config/", "/home/.local/"];
 
 let simulation, store, timer, kept = 0, saving = Promise.resolve();
 const again = new MessageChannel();
-again.port1.onmessage = go;
+/** It is asked for already. Every order makes a turn of its own, and each of those would go on for ever beside the others. */
+let goes_on = false;
+again.port1.onmessage = () => {
+  goes_on = false;
+  go();
+};
 
 /** Called from inside the program, while it is busy. */
 globalThis.boardsim_progress = text => say({ progress: text });
@@ -60,8 +65,11 @@ function go() {
   }
   if (performance.now() - kept > KEEP_EVERY || wait === undefined) keep();
   if (wait === undefined) return; // without a board only an order is news
-  if (wait < 1) again.port2.postMessage(0);
-  else timer = setTimeout(go, wait);
+  if (wait >= 1) timer = setTimeout(go, wait);
+  else if (!goes_on) {
+    goes_on = true;
+    again.port2.postMessage(0);
+  }
 }
 
 /** One order for a worker of its own: it gets the files, answers, and tells what it has written. */

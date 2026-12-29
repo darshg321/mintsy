@@ -8,7 +8,7 @@ use crate::middle::Middle;
 use crate::stage::Thing;
 use crate::theme;
 use crate::tools::Tool;
-use crate::widgets::dim;
+use crate::widgets::{dim, sign};
 use eframe::egui;
 use egui::{Align, Frame, Layout, Margin, Rect, RichText, Role, Sense, Stroke, Ui, WidgetInfo, pos2, vec2};
 use serde_json::json;
@@ -70,7 +70,7 @@ pub fn show(app: &mut App, ui: &mut Ui) {
                 ui.label(side);
             }
             ui.add_space(8.0);
-            supplied(app, ui, &now);
+            supplied(app, ui);
             chosen(app, ui, &board, &now);
         });
     });
@@ -171,10 +171,9 @@ fn chosen(app: &App, ui: &mut Ui, board: &Board, now: &Now) {
 }
 
 /// What all supplies deliver together.
-fn supplied(app: &mut App, ui: &mut Ui, now: &Now) {
+fn supplied(app: &mut App, ui: &mut Ui) {
     // no time passes on the board because somebody looks at it
-    let reads =
-        app.supplied.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "consumption", || json!({ "seconds": 0 }));
+    let reads = app.supplied.look(&app.link, &app.now, EVERY, "consumption", || json!({ "seconds": 0 }));
     let Some(supplies) = reads.and_then(|reads| reads["supplies"].as_array()) else { return };
     let sum: f64 = supplies.iter().filter_map(|supply| supply["watts"].as_f64()).sum();
     ui.label(RichText::new(watts(sum)).font(theme::mono())).on_hover_text("What the supplies deliver");
@@ -199,8 +198,7 @@ pub fn notice(app: &mut App, ui: &mut Ui) {
                 .show(ui, |ui| {
                     ui.set_max_width(420.0);
                     ui.horizontal_top(|ui| {
-                        let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-                        icons::draw(ui.painter(), field, Icon::Warning, c.warning);
+                        sign(ui, Icon::Warning, c.warning);
                         ui.add(egui::Label::new(&message).wrap().selectable(true));
                         close = icons::button(ui, Icon::Close, "Close this message", "", false).clicked();
                     });

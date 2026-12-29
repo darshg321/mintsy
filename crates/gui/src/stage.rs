@@ -157,6 +157,7 @@ impl Stage {
                 (self.back, self.view) = (self.first.back, View::default());
             }
             self.board = Some(key.clone());
+            (self.clicked, self.pointed) = (None, None); // places in the lists of the other one
         }
         self.signs.update(ui, scene, area.size(), self.layers.is_on(Kind::Plugs));
         let is_new = self.view.area != Some(area) && self.view.is_given(area, size_of(scene.board));

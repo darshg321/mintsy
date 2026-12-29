@@ -8,17 +8,12 @@ use crate::live::{Board, Grip, Now};
 use crate::stage::{Done, Thing};
 use crate::theme;
 use crate::tools::Tool;
-use crate::widgets::dim;
+use crate::widgets::{dim, menu_line as line};
 use eframe::egui;
 use egui::containers::menu::SubMenuButton;
-use egui::{Button, Popup, Ui, vec2};
+use egui::{Popup, Ui};
 use serde_json::json;
 
-/// A line of a menu with its key. Returns whether it was clicked.
-fn line(ui: &mut Ui, text: &str, key: &str) -> bool {
-    let key = dim(ui, key);
-    ui.add_sized(vec2(ui.available_width(), theme::ROW), Button::new(text).right_text(key)).clicked()
-}
 fn deed(ui: &mut Ui, keys: &Keys, action: Action, wanted: &mut Option<Action>) {
     if line(ui, deed_of(action).name, &keys.words(action)) {
         *wanted = Some(action);

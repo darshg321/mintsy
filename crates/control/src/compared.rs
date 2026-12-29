@@ -25,6 +25,8 @@ pub enum Deed {
     Set(String, String, Value),
     Plug(String, bool),
 }
+/// Who pulls at a slider sets it many times in this time, and only where it is then counts.
+const PULL: Ns = 100_000_000;
 /// More than any hand does.
 const DEEDS: usize = 20_000;
 
@@ -37,10 +39,10 @@ pub struct Story {
 }
 impl Story {
     pub fn add(&mut self, at: Ns, deed: Deed) {
-        // somebody who pulls at a slider: only where it stays counts
-        if let (Some((_, Deed::Set(part, key, value))), Deed::Set(new_part, new_key, new)) = (self.deeds.last_mut(), &deed)
+        if let (Some((last, Deed::Set(part, key, value))), Deed::Set(new_part, new_key, new)) = (self.deeds.last_mut(), &deed)
             && (&*part, &*key) == (new_part, new_key)
             && value.is_f64()
+            && at < *last + PULL
         {
             value.clone_from(new);
         } else if self.deeds.len() < DEEDS {
@@ -193,5 +195,22 @@ impl Task {
             "did_not_appear": unseen.into_iter().map(as_line).collect::<Vec<_>>(),
             "about": "Two fresh boards with the programs, faults, plugs, presses and settings of this one, at the same times. Nothing is known about what did not appear in that time. What was sent over a serial port or USB is not repeated.",
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_slider_that_is_pulled_is_one_deed_and_one_that_is_moved_again_later_two() {
+        let mut story = Story::default();
+        let mut set = |ms: Ns, value: f64| story.add(ms * 1_000_000, Deed::Set("U1".into(), "celsius".into(), json!(value)));
+        (0..5).for_each(|step| set(1_000 + 16 * step, 60.0 + step as f64));
+        // it was that hot for four seconds, and what came of it has to come again
+        set(5_000, 25.0);
+        let told: Vec<_> = story.deeds.iter().map(|(at, deed)| (at / 1_000_000, deed.clone())).collect();
+        let celsius = |value: f64| Deed::Set("U1".into(), "celsius".into(), json!(value));
+        assert_eq!(told, [(1_000, celsius(64.0)), (5_000, celsius(25.0))]);
     }
 }

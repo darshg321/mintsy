@@ -19,6 +19,7 @@ use crate::icons::{self, Icon};
 use crate::keys::Action;
 use crate::live::{Board, Now};
 use crate::theme;
+use crate::widgets::menu_line;
 use eframe::egui;
 use egui::{Align, Frame, Layout, Margin, RichText, Role, ScrollArea, Sense, Stroke, Ui, WidgetInfo, vec2};
 
@@ -74,7 +75,7 @@ impl Tool {
             Self::Signals => !board.spec.nets.is_empty(),
             Self::Power => !board.supplies.is_empty() || feed::is_needed(now),
             Self::Radiation => board.laid,
-            Self::Around => board.laid || !crate::controls::groups(board).is_empty(),
+            Self::Around => board.laid || !board.groups.is_empty(),
             Self::Programs => !board.spec.processors.is_empty(),
             Self::Faults => !board.spec.parts.is_empty(),
         }
@@ -139,8 +140,7 @@ pub fn dock(app: &mut App, ui: &mut Ui, tool: Tool, board: &Board, now: &Now) {
         egui::Popup::menu(&button).gap(4.0).show(|ui| {
             ui.set_min_width(160.0);
             for other in more {
-                if ui.add_sized(vec2(ui.available_width(), theme::ROW), egui::Button::new(other.title()).right_text("")).clicked()
-                {
+                if menu_line(ui, other.title(), "") {
                     app.open(Some(other));
                 }
             }

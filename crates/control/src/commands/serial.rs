@@ -92,7 +92,7 @@ const CLOSED_AGAIN: &str = "the port was closed, and it is again: `serial open` 
 
 fn take(world: &mut World, port: usize, until: Option<&str>, was_closed: bool) -> Result<Value> {
     let text = String::from_utf8_lossy(&world.terminals.read(port)).into_owned();
-    let shown = &world.ports()[port];
+    let shown = world.terminals.about(port);
     let mut result = json!({ "port": shown.name, "time": seconds(world.now()), "text": text });
     if let Some(until) = until {
         result["found"] = json!(text.contains(until));
@@ -164,21 +164,21 @@ pub fn write(world: &mut World, args: &Args) -> Result {
     let was_closed = !world.terminals.is_open(port);
     let send = move |world: &mut World| {
         world.terminals.send(&mut world.computer, port, text.as_bytes()).map(|()| {
-            let mut result = json!({ "port": world.ports()[port].name, "sent_bytes": text.len() });
-            if was_closed && world.ports()[port].baud.is_none() {
+            let mut result = json!({ "port": world.terminals.about(port).name, "sent_bytes": text.len() });
+            if was_closed && world.terminals.about(port).baud.is_none() {
                 result["note"] = json!(format!("{CLOSED_AGAIN}, to hear an answer too"));
             }
             Answer::Now(result)
         })
     };
-    if !was_closed || !world.ports()[port].ready {
+    if !was_closed || !world.terminals.about(port).ready {
         return send(world);
     }
     world.terminals.borrow(port);
     world.collect();
-    let early = move |world: &mut World| world.terminals.is_ready(port) || world.ports()[port].trouble.is_some();
+    let early = move |world: &mut World| world.terminals.is_ready(port) || world.terminals.about(port).trouble.is_some();
     let then = move |world: &mut World| {
-        let trouble = world.ports()[port].trouble.clone();
+        let trouble = world.terminals.about(port).trouble.clone();
         let result = trouble.map_or_else(|| send(world), |why| Err(format!("the port cannot be opened: {why}")));
         world.terminals.give_back(port);
         result
@@ -190,12 +190,12 @@ pub fn open(world: &mut World, args: &Args) -> Result {
     let port = world.terminals.find(args.text("port"))?;
     let baud = args.whole("baud").and_then(|baud| u32::try_from(baud).ok()).unwrap_or(USUAL_BAUD);
     world.terminals.open(port, Some(baud.clamp(50, 12_000_000)));
-    Ok(Answer::Now(shown(&world.ports()[port])))
+    Ok(Answer::Now(shown(world.terminals.about(port))))
 }
 pub fn close(world: &mut World, args: &Args) -> Result {
     let port = world.terminals.find(args.text("port"))?;
     world.terminals.open(port, None);
-    Ok(Answer::Now(shown(&world.ports()[port])))
+    Ok(Answer::Now(shown(world.terminals.about(port))))
 }
 
 #[cfg(test)]
@@ -235,6 +235,11 @@ mod tests {
         world.terminals.open(0, Some(USUAL_BAUD));
         assert!(matches!(read(&mut world, &Args::default()), Ok(Answer::Now(_))));
         assert!(world.terminals.is_open(0));
+
+        // the board is built again, and nothing of it is in this computer any more
+        world.rebuild(world.plan.clone()).unwrap();
+        world.collect();
+        assert_eq!(world.terminals.count(), 0);
         std::fs::remove_file(board).unwrap();
         std::fs::remove_file(program).unwrap();
     }

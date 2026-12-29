@@ -18,6 +18,11 @@ pub fn sentence(text: &str) -> String {
     }
     text[..1].to_ascii_uppercase() + &text[1..]
 }
+/// Whatever it begins with.
+pub fn capital(text: &str) -> String {
+    let mut letters = text.chars();
+    letters.next().map_or_else(String::new, |first| first.to_uppercase().chain(letters).collect())
+}
 pub fn count(number: usize, one: &str) -> String {
     if number == 1 { format!("1 {one}") } else { format!("{number} {one}s") }
 }
@@ -35,11 +40,14 @@ pub fn volts(value: Option<f32>) -> String {
         format!("{value:.2} V")
     }
 }
+/// A number without zeros at the end that say nothing.
+pub fn trimmed(text: &str) -> &str {
+    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.') } else { text }
+}
 /// Three digits that say something: 1230, 12.3, 0.0123.
-fn three(value: f64) -> String {
+pub fn three(value: f64) -> String {
     let digits = if value == 0.0 { 0 } else { (2 - value.abs().log10().floor() as i32).clamp(0, 9) as usize };
-    let text = format!("{value:.digits$}");
-    if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text }
+    trimmed(&format!("{value:.digits$}")).to_owned()
 }
 fn small(value: f64, unit: &str) -> String {
     let size = value.abs();

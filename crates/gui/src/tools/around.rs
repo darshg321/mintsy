@@ -1,6 +1,6 @@
 //! What the sensors feel, what the board has to stand, and settings of parts that a hand cannot reach on it.
 use crate::app::App;
-use crate::controls::{self, groups};
+use crate::controls;
 use crate::live::{Board, Now};
 use crate::theme;
 use eframe::egui;
@@ -16,8 +16,8 @@ enum Block<'a> {
 }
 
 pub fn show(app: &mut App, ui: &mut Ui, board: &Board, now: &Now) {
-    let groups = groups(board);
-    let mut blocks: Vec<(Block, usize)> = groups.iter().map(|group| (Block::Settings(group), group.settings.len() + 1)).collect();
+    let mut blocks: Vec<(Block, usize)> =
+        board.groups.iter().map(|group| (Block::Settings(group), group.settings.len() + 1)).collect();
     if super::harsh::is_offered(board) {
         blocks.extend([(Block::Discharge, 4), (Block::Transmitter, 4)]);
     }

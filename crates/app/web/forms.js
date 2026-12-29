@@ -3,7 +3,7 @@ import { call, h } from "/dom.js";
 
 /** What was typed, as the kind of value that the argument wants. An empty field is left out. */
 export function read(arg, field) {
-  if (arg.kind === "flag") return field.checked || undefined;
+  if (arg.kind === "flag") return field.checked === arg.on ? undefined : field.checked;
   const text = field.value.trim();
   if (!text) return undefined;
   if (arg.kind === "number" || arg.kind === "whole") return Number(text);
@@ -28,8 +28,8 @@ export function makeForm(command, names) {
   const suggest = { net: "form-nets", nets: "form-nets", at: "form-nets", against: "form-nets", part: "form-parts", processor: "form-parts" };
   const field = (arg) => {
     const own = { "aria-label": arg.name, required: arg.needed };
-    if (arg.kind === "flag") return h("input", { type: "checkbox", "aria-label": arg.name });
-    if (arg.choices) return h("select", own, ...arg.choices.map((choice) => h("option", { value: choice }, choice)));
+    if (arg.kind === "flag") return Object.assign(h("input", { type: "checkbox", "aria-label": arg.name }), { checked: arg.on });
+    if (arg.choices) return h("select", own, ...(arg.needed ? arg.choices : ["", ...arg.choices]).map((choice) => h("option", { value: choice }, choice)));
     if (arg.kind === "table") return h("textarea", { ...own, rows: 3, placeholder: "NAME=VALUE, one per line" });
     return h("input", { ...own, list: suggest[arg.name], autocomplete: "off", spellcheck: "false", placeholder: arg.kind === "texts" ? "several with commas" : "" });
   };
@@ -60,7 +60,7 @@ export function makeForm(command, names) {
     button.disabled = false;
   }
   form.addEventListener("submit", submit);
-  // a question without arguments is asked at once; what changes the board waits for a click
-  if (!fields.some(({ arg }) => arg.needed) && /^(What|List|How|Everything|Serial ports|USB)/.test(command.about)) submit();
+  // what changes the board waits for a click
+  if (command.asks) submit();
   return [h("p", { class: "dim" }, `${command.about}.`), form, picture, result, list("form-parts", names.parts), list("form-nets", names.nets)];
 }

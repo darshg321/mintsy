@@ -110,7 +110,7 @@ For a phone or another computer. `boardsim run BOARD` prints its address; `board
 by dropping its folder. It also answers in the Tailscale network, on a phone as well.
 
 There is no password: whoever is in your Tailscale network can use the page. From another computer or a phone a board can be loaded by
-its path, used and measured, but not `exec`, `program`, dropping a board, or writing files (`crates/app/src/callers.rs`).
+its path, used and measured, but not `exec`, `program`, `usb connect`, dropping a board, or files of the computer (`crates/app/src/callers.rs`).
 `--listen 127.0.0.1` keeps the page to this computer.
 
 - Point at a pad or a trace: net, voltage, level. Click it: everything on that net, and recording it. Click a part: its state,

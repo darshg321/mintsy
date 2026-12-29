@@ -4,6 +4,8 @@ use crate::shape::{Loop, Point, around, doubled_area, is_inside};
 pub struct Edge {
     /// Of the board and its cut-outs.
     loops: Vec<Loop>,
+    /// Its sides, each with its left, top, right and bottom.
+    sides: Vec<([f32; 4], (Point, Point))>,
     /// The same area without the cut-outs, in pieces without corners that go inwards.
     pieces: Vec<Loop>,
 }
@@ -46,14 +48,15 @@ impl Edge {
                 pieces.push(piece);
             }
         }
-        Self { loops, pieces }
+        let sides = loops.iter().flat_map(|area| sides(area)).map(|(a, b)| (around([a, b]), (a, b))).collect();
+        Self { loops, sides, pieces }
     }
     fn has(&self, point: Point) -> bool {
         self.loops.iter().filter(|area| is_inside(area, point)).count() % 2 == 1
     }
     /// The sides of the edge near something.
     fn near(&self, bounds: [f32; 4]) -> Vec<(Point, Point)> {
-        self.loops.iter().flat_map(|area| sides(area)).filter(|(a, b)| overlaps(around([*a, *b]), bounds)).collect()
+        self.sides.iter().filter(|(own, _)| overlaps(*own, bounds)).map(|(_, side)| *side).collect()
     }
 
     pub fn lines(&self, lines: Vec<Loop>) -> Vec<Loop> {

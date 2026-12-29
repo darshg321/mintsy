@@ -2,6 +2,7 @@
 use crate::app::App;
 use crate::link::Asked;
 use crate::live::{Board, Now};
+use crate::read::{list, text};
 use crate::theme;
 use crate::title::short_path;
 use crate::tools::Tool;
@@ -86,8 +87,7 @@ impl App {
         let Some((chip, files, _)) = self.programs.brought.take() else { return };
         let pieces: Vec<Piece> = match answer {
             Ok(plan) => {
-                let text = |value: &Value| value.as_str().unwrap_or_default().to_owned();
-                let files = plan["files"].as_array().into_iter().flatten();
+                let files = list(&plan["files"]);
                 files.map(|piece| Piece { at: text(&piece["at"]), file: text(&piece["file"]).into() }).collect()
             }
             Err(error) => {

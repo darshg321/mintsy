@@ -5,6 +5,7 @@ use crate::glance::plain;
 use crate::icons::{self, Icon};
 use crate::link::Asked;
 use crate::live::{Board, Now};
+use crate::read::{list, texts};
 use crate::stage::Thing;
 use crate::theme;
 use crate::widgets::{cut_label, dim, link};
@@ -74,14 +75,14 @@ impl Signals {
                 "levels" => false,
                 _ => return None,
             };
-            let nets: Vec<&str> = line["nets"].as_array().into_iter().flatten().filter_map(Value::as_str).map(plain).collect();
+            let nets: Vec<&str> = list(&line["nets"]).filter_map(Value::as_str).map(plain).collect();
             let when = line["when"].as_str().unwrap_or_default().replace('T', " ");
             let about = nets.join(", ");
             let more = if nets.len() > 4 { " ..." } else { "" };
             let says = format!("{when}   {}{more}", nets[..nets.len().min(4)].join(", "));
             Some(Earlier { name: line["name"].as_str()?.to_owned(), is_volts, says, about })
         };
-        self.earlier = answer["recordings"].as_array().into_iter().flatten().filter_map(line).collect();
+        self.earlier = list(&answer["recordings"]).filter_map(line).collect();
     }
 
     pub fn record(&mut self, app: &crate::link::Link) {
@@ -201,9 +202,8 @@ pub fn prepare(app: &mut App, board: &Board) {
         app.signals.nets.retain(|net| board.net(net).is_some());
         return;
     }
-    let kept: Vec<String> =
-        app.kept("nets").as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect();
-    let mut nets: Vec<String> = kept.into_iter().filter(|net| board.net(net).is_some()).collect();
+    let mut nets = texts(app.kept("nets"));
+    nets.retain(|net| board.net(net).is_some());
     if nets.is_empty() {
         let chips = chips(board);
         // a bus says more than two loose wires

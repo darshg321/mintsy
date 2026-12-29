@@ -211,7 +211,7 @@ impl Site {
             return self.desk.call(name, given);
         }
         let path = given.get("board").and_then(Value::as_str).unwrap_or_default().to_owned();
-        given.insert("board".into(), json!(files::expand(&path)));
+        given.insert("board".into(), json!(control::file::expand(&path)));
         // The page shows one board. The one before would go on running where nobody sees it, and take the computer's time.
         let before = self.desk.session().map(|(name, _)| name);
         let result = self.desk.call(name, given)?;
@@ -271,9 +271,7 @@ impl Site {
         if let Some((_, drawing)) = known.as_ref().filter(|(old, _)| *old == version) {
             return Ok(drawing.clone());
         }
-        let mut drawing = kicad::draw(&files.pcb).map_err(|error| format!("{error:#}"))?;
-        drawing.add_inner(&files.inner);
-        let drawing = Arc::new(serde_json::to_vec(&drawing).map_err(|error| error.to_string())?);
+        let drawing = Arc::new(serde_json::to_vec(&files.drawing()?).map_err(|error| error.to_string())?);
         *known = Some((version, drawing.clone()));
         Ok(drawing)
     }
@@ -319,9 +317,9 @@ fn commands(is_here: bool) -> Value {
             let choices = if let Kind::One(choices) = arg.kind { json!(choices) } else { Value::Null };
             let kind = format!("{:?}", arg.kind);
             let kind = kind.split('(').next().unwrap_or_default().to_lowercase();
-            json!({ "name": arg.name, "about": arg.about, "needed": arg.needed, "kind": kind, "choices": choices })
+            json!({ "name": arg.name, "about": arg.about, "needed": arg.needed, "on": arg.is_on, "kind": kind, "choices": choices })
         };
-        json!({ "name": command.name, "word": command.word(), "about": command.about, "args": command.args.iter().filter(|arg| is_here || callers::takes(arg.name)).map(arg).collect::<Vec<_>>() })
+        json!({ "name": command.name, "word": command.word(), "about": command.about, "asks": command.is_question(), "args": command.args.iter().filter(|arg| is_here || callers::takes(arg.name)).map(arg).collect::<Vec<_>>() })
     };
     all().iter().filter(|command| is_here || callers::offers(command)).map(command).collect()
 }

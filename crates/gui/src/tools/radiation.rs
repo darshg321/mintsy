@@ -1,15 +1,16 @@
 //! What the board sends out as radio noise, against the limits for homes: over the frequency, and wire by wire.
 use crate::app::App;
-use crate::glance::plain;
-use crate::icons::{self, Icon};
+use crate::glance::{capital, plain};
+use crate::icons::Icon;
 use crate::link::Asked;
 use crate::live::Board;
 use crate::plot::{Axis, Plot};
+use crate::read::{list, number, text, texts};
 use crate::stage::Thing;
 use crate::theme::{self, Colours};
-use crate::widgets::{cut_label, dim, row};
+use crate::widgets::{cut_label, dim, row, sign};
 use eframe::egui;
-use egui::{Align, Align2, Button, Layout, Rect, RichText, ScrollArea, Sense, Stroke, Ui, vec2};
+use egui::{Align, Align2, Button, Layout, RichText, ScrollArea, Stroke, Ui, vec2};
 use serde_json::{Value, json};
 
 /// Board time in which edges are counted.
@@ -50,15 +51,8 @@ struct Seen {
     about: String,
 }
 
-fn number(value: &Value) -> f64 {
-    value.as_f64().unwrap_or(0.0)
-}
-fn text(value: &Value) -> String {
-    value.as_str().unwrap_or_default().to_owned()
-}
 impl Seen {
     fn read(value: &Value) -> Self {
-        let list = |value: &Value| value.as_array().cloned().unwrap_or_default();
         let line = |line: &Value| Line {
             mhz: number(&line[0]),
             field: [number(&line[1]), number(&line[2]), number(&line[3])],
@@ -84,9 +78,9 @@ impl Seen {
         Self {
             verdict: text(&value["verdict"]),
             worst,
-            names: list(&value["limits"]).iter().map(text).collect(),
-            lines: list(&value["spectrum"]).iter().map(line).collect(),
-            wires: list(&value["wires"]).iter().filter(|wire| wire["net"].is_string()).map(wire).collect(),
+            names: texts(&value["limits"]),
+            lines: list(&value["spectrum"]).map(line).collect(),
+            wires: list(&value["wires"]).filter(|wire| wire["net"].is_string()).map(wire).collect(),
             about: text(&value["about"]),
         }
     }
@@ -202,11 +196,8 @@ fn verdict(ui: &mut Ui, seen: &Seen, c: &Colours) {
     if seen.verdict.is_empty() {
         return;
     }
-    let (field, _) = ui.allocate_exact_size(vec2(18.0, 21.0), Sense::hover());
-    icons::draw(ui.painter(), Rect::from_center_size(field.center(), vec2(17.0, 17.0)), icon, colour);
-    let mut capital = seen.verdict.chars();
-    let says: String = capital.next().map_or_default(|first| first.to_uppercase().chain(capital).collect());
-    ui.label(format!("{says}.")).on_hover_text(&seen.worst);
+    sign(ui, icon, colour);
+    ui.label(format!("{}.", capital(&seen.verdict))).on_hover_text(&seen.worst);
     let text = dim(ui, "Field in dBµV/m, 3 m away.");
     cut_label(ui, text);
 }

@@ -88,7 +88,7 @@ impl Far {
             }
         } else if let Some(number) = head["draw"].as_u64() {
             let mut answer = Parcel::new(json!({ "is": "drawn", "number": number }));
-            answer.head["drawing"] = drawing(&mut answer, Path::new(head["file"].as_str().unwrap_or_default()));
+            answer.head["drawing"] = drawing(&mut answer, kicad::draw(Path::new(head["file"].as_str().unwrap_or_default())).ok());
             self.out.push(answer);
         } else if let Some(path) = head["give"].as_str() {
             let what = head["for"].as_str().unwrap_or_default().to_owned();
@@ -177,7 +177,7 @@ impl Far {
                 Err(error) => parcel.head["trouble"] = json!(error),
             }
         }
-        parcel.head["drawing"] = drawing(&mut parcel, &live.drawn.pcb);
+        parcel.head["drawing"] = drawing(&mut parcel, live.drawn.drawing().ok());
         let schematic = kicad::draw_schematic(&live.drawn.schematic, live.drawn.variant.as_deref()).ok();
         let schematic = schematic.and_then(|schematic| serde_json::to_vec(&schematic).ok());
         parcel.head["schematic"] = schematic.map_or(Value::Null, |schematic| json!(parcel.add(schematic)));
@@ -206,8 +206,8 @@ impl Far {
     }
 }
 
-/// Adds the drawing of a board file, and returns its place. `null` without one.
-fn drawing(parcel: &mut Parcel, pcb: &Path) -> Value {
-    let drawing = kicad::draw(pcb).ok().and_then(|drawing| serde_json::to_vec(&drawing).ok());
+/// Adds a drawing, and returns its place. `null` without one.
+fn drawing(parcel: &mut Parcel, drawing: Option<kicad::Drawing>) -> Value {
+    let drawing = drawing.and_then(|drawing| serde_json::to_vec(&drawing).ok());
     drawing.map_or(Value::Null, |drawing| json!(parcel.add(drawing)))
 }
