@@ -41,6 +41,8 @@ use machine::Machine;
 
 /// How often a computer looks after its transfers: a microframe of high-speed USB.
 pub const FRAME: Ns = 125_000;
+/// And how long the board runs at a time while nobody uses its devices.
+const QUIET: Ns = 1_000_000;
 
 /// A board that computers can be plugged into, and the only way for them to let time pass.
 pub trait Board {

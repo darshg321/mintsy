@@ -1,11 +1,11 @@
 //! MOSFETs as switches: channel, body diode, gate limits.
 use crate::passive::Junction;
-use board::{Branch, Ctx, Kind, Ns, Part, PartSpec, PinId, Severity};
+use board::{Branch, Ctx, Kind, Part, PartSpec, PinId, Severity};
+use kit::electrical::PATIENCE;
 use serde_json::{Value, json};
 
 /// A gate floats until the firmware has set up its pins, and passes every voltage on its way up behind a capacitor. Only what lasts is worth
 /// a word.
-const PATIENCE: Ns = 1_000_000_000;
 const LOOK_AGAIN: u32 = 0;
 
 /// What is wrong with the voltage at the gate, if it stays like that.

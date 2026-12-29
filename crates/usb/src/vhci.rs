@@ -9,7 +9,7 @@ use crate::pace::Pace;
 use crate::sleep::Sleep;
 use crate::usbip::Device;
 use crate::watchdog::Watchdog;
-use crate::{Board, FRAME};
+use crate::{Board, FRAME, QUIET};
 use board::{Control, Ns};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Read, Write};
@@ -422,9 +422,7 @@ fn connect(hub: &Hub, high_speed: bool) -> io::Result<Plugged> {
     Ok(Plugged { port, device: Device::new(Wire(Arc::new(ours))), since: Instant::now(), greeted: false })
 }
 
-/// How long the board runs at a time while nobody uses its devices.
-const QUIET: Ns = 1_000_000;
-/// It is taken for used until nothing has happened for this long.
+/// The board is taken for used until nothing has happened for this long.
 const RESTS_AFTER: Ns = 20_000_000;
 
 /// Runs the board for this long, as fast as the real one or slower, with its devices plugged in.

@@ -7,7 +7,7 @@ use crate::ftdi_sio::FtdiSio;
 use crate::jobs::{Ending, Jobs};
 use crate::port::Port;
 use crate::transfer::{SETTLE, Transfer};
-use crate::{Board, FRAME, Settings};
+use crate::{Board, FRAME, QUIET, Settings};
 use board::{Line, Ns, UsbFunction};
 
 enum Driver {
@@ -104,9 +104,6 @@ pub struct Computer {
     finished: Vec<(u64, Ending)>,
     changes: u64,
 }
-
-/// How often the computer looks while nobody uses a device.
-const QUIET: Ns = 1_000_000;
 
 /// Chips whose USB side is not simulated look like this to the system: "ttyUSB" for their own drivers.
 const USB: usize = 0;

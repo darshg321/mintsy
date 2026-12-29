@@ -246,6 +246,22 @@ fn an_i2s_amplifier_takes_channel_and_gain_from_its_straps() {
 }
 
 /// Bits of a microphone at one clock edge, as +1 and -1.
+/// It loses its supply in the middle of a tone and gets it back: without sound it takes next to nothing, not what a sleeping chip would take
+/// at half a volt.
+#[test]
+fn an_i2s_amplifier_without_supply_takes_no_current() {
+    const CHIP: &str = "U1 I2sAmp VDD=/5V GND=GND BCLK=/BCK LRCLK=/WS DIN=/DATA SD_MODE=/3V3 GAIN_SLOT=/GAIN OUTP=/LP OUTN=/LM";
+    let mut rig = Rig::new(&[&[CHIP, SPEAKERS[0]]]);
+    let milliamps = |rig: &Rig| rig.fabric.describe()["parts"]["P2"]["state"]["amps"].as_f64().expect("a number") * 1e3;
+    let before = milliamps(&rig);
+    rig.play(20, [(-20.0, 1000.0), SILENT]);
+    rig.fabric.set("P2", "connected", &json!(false)).expect("a setting");
+    rig.finish();
+    rig.fabric.set("P2", "connected", &json!(true)).expect("a setting");
+    rig.finish();
+    assert!((milliamps(&rig) - before).abs() < 0.05, "{} mA, {before} mA before", milliamps(&rig));
+}
+
 fn listen(fabric: &mut Fabric, hz: u32, ms: u64, rising: bool) -> Vec<f64> {
     let (clock, data) = (Some(pin(fabric, "BCK")), Some(pin(fabric, "IN")));
     let mut stream = Vec::new();

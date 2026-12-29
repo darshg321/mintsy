@@ -7,13 +7,12 @@ mod bytes;
 use crate::passive::Junction;
 use board::{Clock, Ctx, Kind, Level, Ns, Part, PartSpec, PinId, SerialByte, Severity, Story, Wave};
 use bytes::Bytes;
+use kit::electrical::PATIENCE;
 use library::logic::{Out, Row};
 use library::{Cell as CellText, Library};
 use serde_json::{Map, Value, json};
 use std::rc::Rc;
 
-/// Time a floating or half-way input gets before it is reported: firmware has to set up its pins first.
-const PATIENCE: Ns = 1_000_000_000;
 /// SN74HC14 datasheet: 1.6 V and 2.5 V typical at 4.5 V, as shares of the supply.
 const SCHMITT: [f64; 2] = [0.36, 0.56];
 /// The diode between an input and the supply in a family without `input_max`: SN74HC08 datasheet, absolute maximum

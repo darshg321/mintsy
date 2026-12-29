@@ -128,6 +128,8 @@ impl Part for I2sAmp {
             }
             return;
         }
+        // without this it would go to sleep in the dark, and take the current for that from a supply that is not there
+        ctx.cancel(FLUSH);
         self.consumer.forget();
         if let Some((_, resistor)) = &self.gain {
             ctx.open_branch(*resistor);

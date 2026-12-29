@@ -62,6 +62,11 @@ impl LowInput {
     }
 }
 
+/// The voltage at the input of a converter that does not run because of it: there is one, but less than it starts at.
+pub(crate) fn too_low(running: bool, input: Option<f64>, start: f64) -> Option<f64> {
+    input.filter(|volts| !running && *volts > 0.5 && *volts < start)
+}
+
 /// The pin that switches a regulator on.
 struct Enable {
     /// On for sure from here, off for sure up to there. In between it stays as it is, and is off at first.
@@ -486,7 +491,7 @@ impl Part for Buck {
             self.enable.check(ctx, self.wiring.as_ref().and_then(|(pins, _)| pins.enable));
         } else if token == LowInput::LOOK_AGAIN {
             self.settle(ctx);
-            self.low.look_again(ctx, self.vin.filter(|vin| !self.running && *vin > 0.5 && *vin < self.vin_min));
+            self.low.look_again(ctx, too_low(self.running, self.vin, self.vin_min));
             self.check(ctx);
         } else if self.wiring.as_mut().is_some_and(|(_, output)| output.retry()) {
             self.settle(ctx);
@@ -526,7 +531,7 @@ impl Part for Buck {
         }
         let input = ctx.net_name(pins.input);
         let sensed = pins.feedback.and_then(|pin| ctx.volts(pin));
-        let is_low = self.low.is_wrong(ctx, self.vin.filter(|vin| !self.running && *vin > 0.5 && *vin < self.vin_min));
+        let is_low = self.low.is_wrong(ctx, too_low(self.running, self.vin, self.vin_min));
         match self.vin {
             Some(vin) if is_low => {
                 let needed = self.vin_min;
