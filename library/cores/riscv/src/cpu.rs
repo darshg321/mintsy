@@ -15,8 +15,8 @@ use corekit::runs::Flow;
 pub struct Cpu {
     pub(crate) config: Config,
     pub(crate) core: usize,
-    /// x0 to x31, and at `NOWHERE` what is written to x0. Twice as long as needed, so that an index needs no check.
-    pub(crate) x: [u32; 64],
+    /// x0 to x31, and at `NOWHERE` what is written to x0. As long as a `u8` reaches, so that an index needs no check.
+    pub(crate) x: [u32; 256],
     /// Machine mode, otherwise user mode.
     pub(crate) machine: bool,
     pub(crate) mstatus: u32,
@@ -92,7 +92,7 @@ impl Cpu {
         Self {
             config,
             core,
-            x: [0; 64],
+            x: [0; 256],
             machine: true,
             mstatus: MPP,
             mtvec: config.mtvec.1,

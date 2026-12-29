@@ -60,17 +60,17 @@ impl Cpu {
             while let Some(op) = ops.next() {
                 macro_rules! d {
                     () => {
-                        self.x[usize::from(op.d % 64)]
+                        self.x[usize::from(op.d)]
                     };
                 }
                 macro_rules! s {
                     () => {
-                        self.x[usize::from(op.s % 64)]
+                        self.x[usize::from(op.s)]
                     };
                 }
                 macro_rules! t {
                     () => {
-                        self.x[usize::from(op.t % 64)]
+                        self.x[usize::from(op.t)]
                     };
                 }
                 // Number of instructions up to and including this one.
