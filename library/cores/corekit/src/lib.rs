@@ -12,6 +12,7 @@
 mod events;
 mod memory;
 mod poll;
+pub mod program;
 
 pub use events::{Events, NEVER};
 pub use memory::{Access, BlockId, MapError, Memory, PAGE};

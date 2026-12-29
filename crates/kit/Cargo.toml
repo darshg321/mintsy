@@ -10,4 +10,5 @@ workspace = true
 
 [dependencies]
 board.workspace = true
+corekit.workspace = true
 serde_json.workspace = true
