@@ -110,11 +110,7 @@ impl<M: Model> Member<M> {
     fn plan(&mut self, before: &[Self], now: Ns) {
         let known = self.feeds.iter().map(|(from, _)| before[*from].horizon).min().unwrap_or(Ns::MAX);
         let waves = &self.waves;
-        let is_moved = |(from, list): &(usize, Vec<(Signal, Signal)>)| {
-            let theirs = &before[*from].waves;
-            list.iter().any(|(there, here)| theirs.moves(*there) || theirs.now(*there) != waves.now(*here))
-        };
-        let is_moved = self.feeds.iter().any(is_moved);
+        let is_moved = self.feeds.iter().any(|(from, list)| before[*from].waves.has_news_for(waves, list));
         self.sources.pass(now);
         let feeds = &self.feeds;
         let planned = self.sources.plan_ahead(&mut self.waves, known, is_moved, |waves| {

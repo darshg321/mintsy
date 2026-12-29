@@ -386,11 +386,14 @@ impl<M: Model> Waves<M> {
     pub(crate) fn now(&self, name: u32) -> bool {
         self.wave[name as usize].bit(self.here)
     }
-    /// Will it change in what is left of the block?
-    pub(crate) fn moves(&self, name: u32) -> bool {
-        let wave = self.wave[name as usize];
+    /// Has any of these signals another level somewhere in what is left of the block than the one that `ours` took from it has now?
+    /// `pairs`: names here and there.
+    pub(crate) fn has_news_for(&self, ours: &Self, pairs: &[(u32, u32)]) -> bool {
         let ahead = Wave::first(self.limit + 1) & !Wave::first(self.here);
-        !((wave ^ Wave::splat(wave.bit(self.here))) & ahead).is_low()
+        pairs.iter().any(|(here, there)| {
+            let known = Wave::splat(ours.now(*there));
+            !((self.wave[*here as usize] ^ known) & ahead).is_low()
+        })
     }
     /// The next step at which `advance` has to stop: with a change, or the last one. `None` when the block is used up.
     #[inline]
@@ -421,48 +424,47 @@ impl<M: Model> Waves<M> {
     /// there just before it. `pairs`: names there and here. Between `lay` and `compute`.
     pub(crate) fn take(&mut self, theirs: &Self, pairs: &[(u32, u32)]) {
         self.has_news = true;
-        let mut places = [0_u8; POSITIONS];
-        let mut place = theirs.here;
-        for (position, slot) in places.iter_mut().enumerate().take(self.steps + 1) {
-            let is_over = |time: Ns| match self.times.get(position).filter(|_| position < self.steps) {
-                Some(step) => time < *step,
-                // after the last step
-                None => time <= self.times[self.steps - 1],
-            };
-            while place < theirs.limit && is_over(theirs.times[place]) {
-                place += 1;
-            }
-            *slot = place as u8;
-        }
-        places[self.steps..].fill(place as u8);
         let first = theirs.here;
-        let count = place - first + 1;
+        // where each of their steps begins to show here, the present position there first
+        let (mut shows, mut count) = ([0_u16; POSITIONS], 1);
+        let mut from = 0;
+        for time in &theirs.times[first..theirs.limit] {
+            // after the last step of a block there is one more position
+            if *time > self.times[self.steps - 1] {
+                break;
+            }
+            from += self.times[from..self.steps].partition_point(|step| step <= time);
+            shows[count] = from as u16;
+            count += 1;
+        }
+        let shows = &shows[..count];
         if count <= RUNS {
             // few steps there: for four of them at a time the positions here at which they show, for each of their 16 values
-            let mut runs = [Wave::LOW; RUNS];
-            let mut start = 0;
-            for (run, place) in runs.iter_mut().zip(first..=place) {
-                let end = places.partition_point(|other| usize::from(*other) <= place);
-                *run = Wave::first(end) & !Wave::first(start);
-                start = end;
-            }
-            let mut tables = [[Wave::LOW; 16]; RUNS / 4];
-            for (table, runs) in tables.iter_mut().zip(runs.as_chunks::<4>().0).take(count.div_ceil(4)) {
+            let mut waves = std::mem::take(&mut self.locals);
+            waves.clear();
+            waves.resize(pairs.len(), Wave::LOW);
+            let after = |step: usize| shows.get(step).map_or(Wave::LOW, |from| !Wave::first(usize::from(*from)));
+            for step in (0..count).step_by(4) {
+                let mut table = [Wave::LOW; 16];
                 for value in 1..16_usize {
                     let lowest = value.trailing_zeros() as usize;
-                    table[value] = table[value & (value - 1)] | runs[lowest];
+                    table[value] = if value.is_power_of_two() {
+                        after(step + lowest) & !after(step + lowest + 1)
+                    } else {
+                        table[value & (value - 1)] | table[1 << lowest]
+                    };
+                }
+                for (wave, (there, _)) in waves.iter_mut().zip(pairs) {
+                    *wave |= table[(theirs.wave[*there as usize].from(first + step) & 15) as usize];
                 }
             }
-            for (there, here) in pairs {
-                let mut bits = theirs.wave[*there as usize].from(first);
-                let mut wave = Wave::LOW;
-                for table in tables.iter().take(count.div_ceil(4)) {
-                    wave |= table[(bits & 15) as usize];
-                    bits >>= 4;
-                }
-                self.store(*here, wave);
-            }
+            waves.iter().zip(pairs).for_each(|(wave, (_, here))| self.store(*here, *wave));
+            self.locals = waves;
             return;
+        }
+        let mut places = [0_u8; POSITIONS];
+        for (step, from) in shows.iter().enumerate() {
+            places[usize::from(*from)..].fill((first + step) as u8);
         }
         for pairs in pairs.chunks(64) {
             let theirs = blocks::numbers(pairs.iter().map(|(there, _)| theirs.wave[*there as usize]), POSITIONS);
