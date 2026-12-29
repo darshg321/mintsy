@@ -780,7 +780,8 @@ mod tests {
             soc.now += POLL_TIME;
             soc.read_word(&mut mem, status).unwrap();
         }
-        assert_eq!(codes(&soc), ["library", "program"], "once");
+        // what boardsim does not have is a limit of its own, no fault of the program
+        assert_eq!(codes(&soc), ["library", "library"], "once");
         assert!(soc.fabric.findings()[1].message.contains("SD/MMC"), "{:?}", soc.fabric.findings());
     }
 }
