@@ -218,9 +218,9 @@ pub(crate) struct Core {
     /// Clocks that run right now, and the last timer token given to one.
     pub clocks: Vec<Running>,
     pub clock_token: u32,
-    /// Pins that want edges or bits, and how many of them are on each signal.
+    /// Pins that want edges or bits. And how many there are on each signal, and among them of parts that run no program.
     pub edge_pins: u32,
-    pub edge_pins_on: Vec<u32>,
+    pub edge_pins_on: Vec<[u32; 2]>,
     pub ears: Vec<Ear>,
     pub plays: Vec<Play>,
     pub trace: Trace,

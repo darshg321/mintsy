@@ -473,11 +473,7 @@ impl Core {
     /// passes on levels and not bytes. `signals` are those of MOSI and MISO.
     pub fn behind_logic(&self, link: &SpiLink, [output, input]: [u32; 2]) -> bool {
         let own = PartId(link.part);
-        let hears = |signal: u32| {
-            let mut pins = self.paths.signal_pins.of(signal).iter().copied();
-            self.has_edge_pin(signal, None)
-                && pins.any(|pin| self.pins[pin as usize].processor == NONE && self.pin_info[pin as usize].hears_bits())
-        };
+        let hears = |signal: u32| self.edge_pins_on.get(signal as usize).is_some_and(|[_, parts]| *parts > 0);
         let sent = !joined(output, link.input) && hears(output) && self.driver(link.input, own).is_some();
         sent || (input != NONE && !joined(input, link.output) && hears(link.output))
     }
