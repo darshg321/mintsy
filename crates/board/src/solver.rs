@@ -429,7 +429,6 @@ impl Solver {
         self.stiff.get(net as usize).copied().unwrap_or(false)
     }
 
-    /// Returns false when nothing changed.
     /// Notes from now on who moves which signal. Without signals it does not.
     pub fn follow_movers(&mut self, signals: Vec<u32>) {
         self.movers = vec![Mover::default(); signals.len()];
@@ -440,6 +439,7 @@ impl Solver {
         let signal = *self.signals.get(net as usize)?;
         self.movers.get(signal as usize).copied().filter(|mover| mover.pin != NONE)
     }
+    /// Returns false when nothing changed.
     pub fn set_drive(&mut self, pin: usize, drive: Drive) -> bool {
         if !self.loose_pins.is_empty()
             && let Some(kept) = self.loose_pins.get_mut(&pin)

@@ -52,6 +52,8 @@ pub(crate) struct Paths {
     /// Without those that touch a supply.
     joins: Vec<Join>,
     signal: Vec<u32>,
+    /// The nets of each signal.
+    pub signal_nets: Lists,
     /// Pins of processors and of parts with a model, per signal.
     pub signal_pins: Lists,
     video: Vec<u32>,
@@ -75,7 +77,9 @@ impl Paths {
             Lists::new(supply.len(), pins.filter(|(group, _)| *group != NONE))
         };
         let [signal_pins, video_pins, link_pins] = [&signal, &video, &link].map(|group| pins(group));
-        Self { signal_pins, video_pins, link_pins, joins, signal, video, link }
+        let nets = signal.iter().enumerate().filter(|(_, signal)| **signal != NONE).map(|(net, signal)| (*signal, net as u32));
+        let signal_nets = Lists::new(supply.len(), nets);
+        Self { joins, signal, signal_nets, signal_pins, video, video_pins, link, link_pins }
     }
     pub fn signal_of(&self, net: u32) -> u32 {
         self.signal.get(net as usize).copied().unwrap_or(NONE)

@@ -203,7 +203,7 @@ impl Core {
         let step = (after * 4.0).max(20e-9) / POINTS as f64;
         let course: Vec<f32> = supply.course(chip, step, POINTS).iter().map(|dip| (volts + dip) as f32).collect();
         let curve = Curve::new(self.label(pins[0]), step * 1e9, &course);
-        self.report(Severity::Error, Kind::Power, &[&part, &net], || {
+        self.report(Severity::Error, Kind::Power, &[&part, &net, "sag"], || {
             Story::new(format!("{net} sags at {part} when the currents on it change"))
                 .volts("for a moment", Some(volts + dip))
                 .volts("needed", Some(least))

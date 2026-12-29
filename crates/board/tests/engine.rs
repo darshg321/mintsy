@@ -499,6 +499,33 @@ fn spi_mistakes_are_explained() {
     assert_eq!(codes(&fabric), ["conflict U2 U3"]);
 }
 
+/// The first is the worse one, and says nothing about the second.
+#[test]
+fn two_troubles_of_one_part_do_not_hide_each_other() {
+    let says = |fabric: &Fabric, words: &str| fabric.findings().iter().any(|finding| finding.message.contains(words));
+    let mut fabric = board(&[
+        "PS1 Supply OUT=+3V3",
+        "PS2 Supply OUT=GND volts:0",
+        "PS3 Supply OUT=+12V volts:12",
+        "U1 MCU PB0=/CS PA5=/SCK PA7=/MOSI PA6=/MISO PA1=/OUT",
+        "U2 Chip VCC=+3V3 GND=GND CS=/CS SCK=/SCK SDI=/MOSI SDO=/MISO",
+        "R1 Resistor 1=/OUT 2=+12V ohms:20",
+    ]);
+    let cs = pin(&fabric, "PB0");
+    fabric.drive(cs, 0.0, 30.0);
+    fabric.report(Severity::Error, Kind::Limits, &["U2"], || "U2 gets far too hot");
+    let wires = ["PA5", "PA7", "PA6"].map(|name| Some(pin(&fabric, name)));
+    fabric.spi_transfer(wires[0], wires[1], wires[2], 0x55, 50_000_000, 0);
+    assert!(says(&fabric, "the clock of U2 is faster"), "{:?}", fabric.findings());
+    // more current than an output can take, at a voltage that its pin does not survive
+    let out = pin(&fabric, "PA1");
+    fabric.limit_volts(out, -0.3, 4.0);
+    fabric.drive(out, 0.0, 30.0);
+    fabric.advance_to(30_000_000);
+    assert!(says(&fabric, "/OUT is outside of what U1 pin"), "{:?}", fabric.findings());
+    assert!(says(&fabric, "has to deliver more current"), "{:?}", fabric.findings());
+}
+
 #[test]
 fn a_select_that_only_floats_is_no_selection() {
     let mut fabric = board(&[

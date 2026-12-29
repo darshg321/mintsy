@@ -201,7 +201,7 @@ impl Fabric {
 
     pub(crate) fn update_power(&mut self, index: usize) {
         let info = &self.core.part_info[index];
-        let on = info.rails.iter().all(|rail| self.core.rail_ok(rail));
+        let on = !info.loose && info.rails.iter().all(|rail| self.core.rail_ok(rail));
         if on == info.powered {
             return;
         }

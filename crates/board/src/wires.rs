@@ -60,6 +60,8 @@ struct Way {
     reply: Rc<Reply>,
     /// Volts of a high level.
     high: f64,
+    /// Whether it swings beyond what the inputs survive has been looked at.
+    judged: bool,
 }
 
 #[derive(Default)]
@@ -104,7 +106,9 @@ impl Wires {
             course.bent.iter_mut().for_each(|bent| bent.told = false);
             course.hits.iter_mut().for_each(|hit| hit.told = false);
         }
+        self.ways.iter_mut().for_each(|way| way.judged = false);
         self.grounds.iter_mut().flatten().for_each(|ground| ground.told = false);
+        self.transfers.tell_again();
     }
     pub fn is_on(&self) -> bool {
         self.copper.is_some()
@@ -180,18 +184,21 @@ impl Core {
     fn kept_way(&mut self, net: u32, mover: Mover) -> Option<u32> {
         let signal = self.paths.signal_of(net);
         let shelf = self.wires.of.get(signal as usize)?;
-        if let Some(index) = shelf.iter().find(|index| self.wires.ways[**index as usize].mover == mover) {
-            return Some(*index);
-        }
-        if shelf.len() >= DRIVERS {
+        let known = shelf.iter().copied().find(|index| self.wires.ways[*index as usize].mover == mover);
+        if known.is_none() && shelf.len() >= DRIVERS {
             return None;
         }
-        // without copper it counts as ideal, and nobody asks again
-        let way = self.work_out(signal, mover).unwrap_or_else(|| Way::ideal(mover));
-        let index = self.wires.ways.len() as u32;
-        self.wires.ways.push(way);
-        self.wires.of[signal as usize].push(index);
-        self.check_overshoot(index);
+        let index = known.unwrap_or_else(|| {
+            // without copper it counts as ideal, and nobody asks again
+            let way = self.work_out(signal, mover).unwrap_or_else(|| Way::ideal(mover));
+            self.wires.ways.push(way);
+            let index = self.wires.ways.len() as u32 - 1;
+            self.wires.of[signal as usize].push(index);
+            index
+        });
+        if !std::mem::replace(&mut self.wires.ways[index as usize].judged, true) {
+            self.check_overshoot(index);
+        }
         Some(index)
     }
     /// What the last edge on a net does, and the pin that made it.
@@ -229,8 +236,8 @@ impl Core {
 
     /// Everything that holds a net now: pins, and resistors and other parts that lead somewhere else.
     fn holds(&self, signal: u32) -> Vec<(PinId, f64)> {
-        let nets = (0..self.nets.len() as u32).filter(|net| self.paths.signal_of(*net) == signal);
-        nets.flat_map(|net| self.holds_net(net, |far| self.paths.signal_of(far) != signal)).collect()
+        let nets = self.paths.signal_nets.of(signal).iter();
+        nets.flat_map(|net| self.holds_net(*net, |far| self.paths.signal_of(far) != signal)).collect()
     }
     /// What holds all the other signals.
     pub fn holds_beside(&self, signal: u32) -> Vec<(PinId, f64)> {
@@ -296,7 +303,7 @@ impl Core {
                 .collect(),
             hits: self.hits(&reply, if up { high } else { -high }),
         };
-        Some(Way { mover, up: course(true), down: course(false), high, reply: Rc::new(reply) })
+        Some(Way { mover, up: course(true), down: course(false), high, reply: Rc::new(reply), judged: false })
     }
     pub fn input(&self, pin: PinId) -> Input {
         let pin = &self.pins[pin.0 as usize];
@@ -421,7 +428,7 @@ impl Core {
 
 impl Way {
     fn ideal(mover: Mover) -> Self {
-        Self { mover, up: Course::default(), down: Course::default(), reply: Rc::default(), high: 0.0 }
+        Self { mover, up: Course::default(), down: Course::default(), reply: Rc::default(), high: 0.0, judged: true }
     }
     fn is_calm(&self) -> bool {
         [&self.up, &self.down].iter().all(|course| course.bent.is_empty() && course.hits.is_empty())
@@ -515,9 +522,8 @@ impl Fabric {
             && let Some(shelf) = self.core.wires.of.get_mut(signal as usize)
         {
             shelf.clear();
-            let nets = 0..self.core.nets.len();
-            for net in nets.filter(|net| self.core.paths.signal_of(*net as u32) == signal) {
-                self.core.nets[net].calm = [Mover::default(); 2];
+            for net in self.core.paths.signal_nets.of(signal) {
+                self.core.nets[*net as usize].calm = [Mover::default(); 2];
             }
             self.core.wires.transfers = Transfers::default();
             self.spi.iter_mut().for_each(|link| link.way = NONE);

@@ -367,7 +367,7 @@ impl Common {
                 Level::Floating => {
                     if self.sheet.address_open.is_none() {
                         let (name, label) = (&self.reference, ctx.pin_label(pin));
-                        ctx.report(Severity::Error, Kind::Level, &[name], || {
+                        ctx.report(Severity::Error, Kind::Level, &[name, &label], || {
                             format!("{label} floats, so the I2C address of {name} is undefined")
                         });
                     }
@@ -384,13 +384,13 @@ impl Common {
     fn too_early(&self, ctx: &mut Ctx) {
         if let Some(pin) = self.reset_pin.filter(|pin| ctx.level(*pin) == Level::Low) {
             let (name, label) = (&self.reference, ctx.pin_label(pin));
-            ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+            ctx.report(Severity::Warning, Kind::Silent, &[name, &label], || {
                 format!("{name} was addressed while {label} is low, which holds it in reset")
             });
             return;
         }
         let (name, time) = (&self.reference, self.sheet.start_up as f64 / 1e6);
-        ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+        ctx.report(Severity::Warning, Kind::Silent, &[name, "start-up"], || {
             format!("{name} was addressed too soon after power-up or a reset, when it does not answer yet (it needs {time} ms)")
         });
     }
@@ -597,7 +597,7 @@ impl<D: Device> I2cTarget for Shell<D> {
         let deselected = self.common.select.is_none_or(|select| ctx.level(select) == Level::High);
         if !D::SPI_MODES.is_empty() && D::CS_SELECTS_SPI && (self.locked || !deselected) {
             let name = &self.common.reference;
-            ctx.report(Severity::Error, Kind::Silent, &[name], || {
+            ctx.report(Severity::Error, Kind::Silent, &[name, "port"], || {
                 format!("{name} is addressed over I2C, but its CS pin is or was low, so it listens to SPI")
             });
             return false;

@@ -15,9 +15,8 @@ use crate::{
     Wave,
 };
 use std::cmp::Reverse;
-use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, BinaryHeap, HashMap, VecDeque};
-use std::hash::{BuildHasherDefault, DefaultHasher, Hasher};
+use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 use std::rc::Rc;
 
 pub(crate) enum Command {
@@ -199,8 +198,8 @@ pub(crate) struct Core {
     /// And how it shows itself.
     pub habits: Vec<Habit>,
     pub hand: Hand,
-    /// Keyed by a hash of code and refs, so that counting a repeat allocates nothing.
-    finding_index: HashMap<u64, usize, BuildHasherDefault<DefaultHasher>>,
+    /// By `finding_key`, so that counting a repeat allocates nothing.
+    finding_index: BTreeMap<u64, usize>,
     /// Nets to look at for electrical abuse once everything has settled.
     pub suspects: Vec<u32>,
     /// Electrical parts with a change of current that was too small to pass on at once.
@@ -219,8 +218,9 @@ pub(crate) struct Core {
     /// Clocks that run right now, and the last timer token given to one.
     pub clocks: Vec<Running>,
     pub clock_token: u32,
-    /// Pins that want edges or bits.
+    /// Pins that want edges or bits, and how many of them are on each signal.
     pub edge_pins: u32,
+    pub edge_pins_on: Vec<u32>,
     pub ears: Vec<Ear>,
     pub plays: Vec<Play>,
     pub trace: Trace,
@@ -248,14 +248,11 @@ pub(crate) fn show_amps(amps: f64) -> String {
     if amps >= 1.0 { format!("{amps:.1} A") } else { format!("{:.0} mA", amps * 1e3) }
 }
 
-fn finding_key(kind: Kind, refs: &[&str]) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    hasher.write(kind.name().as_bytes());
-    for reference in refs {
-        hasher.write_u8(0xFF);
-        hasher.write(reference.as_bytes());
-    }
-    hasher.finish()
+/// What a finding is known by. Programs repeat a mistake with every byte, so this has to be quick (FNV-1a).
+pub(crate) fn finding_key(kind: Kind, refs: &[&str]) -> u64 {
+    let add = |sum: u64, byte: u8| (sum ^ u64::from(byte)).wrapping_mul(0x0100_0000_01B3);
+    let start = add(0xCBF2_9CE4_8422_2325, kind as u8);
+    refs.iter().fold(start, |sum, name| name.bytes().fold(add(sum, 0xFF), add))
 }
 
 impl Core {
@@ -290,7 +287,7 @@ impl Core {
             found_at: Vec::new(),
             habits: Vec::new(),
             hand: Hand::default(),
-            finding_index: HashMap::default(),
+            finding_index: BTreeMap::new(),
             suspects: Vec::new(),
             later: Vec::new(),
             reactions: Vec::new(),
@@ -302,6 +299,7 @@ impl Core {
             clocks: Vec::new(),
             clock_token: 0,
             edge_pins: 0,
+            edge_pins_on: Vec::new(),
             ears: Vec::new(),
             plays: Vec::new(),
             trace: Trace::default(),
@@ -334,6 +332,11 @@ impl Core {
     /// The signal a pin is part of: its net and those joined to it by small resistors. `NONE` if unconnected.
     pub fn signal(&self, pin: PinId) -> u32 {
         self.paths.signal_of(self.net(pin))
+    }
+    /// The net that a pin is soldered to, also while the plug that it is a contact of is pulled out.
+    pub fn home(&self, pin: PinId) -> u32 {
+        let net = self.net(pin);
+        if net == NONE { self.pin_info[pin.0 as usize].home } else { net }
     }
     pub fn info(&self, pin: PinId) -> &PartInfo {
         &self.part_info[self.pins[pin.0 as usize].part.0 as usize]
@@ -431,6 +434,8 @@ impl Core {
     }
 
     // ---- findings and trace ----------------------------------------------------------------------------------
+    /// One finding for each kind and `refs`. Names of parts, nets and pins among them say where it is; any other word only tells apart what is
+    /// wrong there, and keeps two troubles of one part from hiding each other.
     pub fn report<S: Into<Story>>(&mut self, severity: Severity, kind: Kind, refs: &[&str], story: impl FnOnce() -> S) {
         // right before a change only what is known already is asked for: two outputs that meet for a moment are no finding
         if self.known(severity, kind, refs) || self.hand.before && self.index_of(kind, refs).is_none() {
@@ -457,11 +462,14 @@ impl Core {
     }
     /// The same was reported before and only has to be counted. Spares making a long story.
     pub fn known(&mut self, severity: Severity, kind: Kind, refs: &[&str]) -> bool {
+        self.known_by(severity, finding_key(kind, refs))
+    }
+    pub(crate) fn known_by(&mut self, severity: Severity, key: u64) -> bool {
         let is_same = |index: &usize| {
             let old = &self.findings[*index];
             old.severity >= severity && old.is_open() && !self.is_from_before(*index)
         };
-        match self.index_of(kind, refs).filter(is_same) {
+        match self.finding_index.get(&key).copied().filter(is_same) {
             Some(index) => self.note_again(index),
             // after a change it is told anew: what stands in it may be another thing now
             None => return false,

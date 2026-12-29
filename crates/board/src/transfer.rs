@@ -134,6 +134,13 @@ struct I2cWay {
 }
 
 impl Transfers {
+    /// What does not arrive as it was sent is worked out once more, and told with that.
+    pub fn tell_again(&mut self) {
+        self.spi.retain(|way| way.bits.is_none());
+        self.serial.retain(|way| way.late.is_empty());
+        self.i2c.clear();
+        self.clocks.clear();
+    }
     /// A byte went over the wires of an SPI chip.
     #[inline]
     pub fn count_spi(&mut self, way: u32, sent: u8, heard: u8) {
@@ -305,7 +312,7 @@ impl Core {
                 late.push((pin, rises > falls));
                 let (at, net) = (self.label(pin), self.net_name(self.net(pin)).to_owned());
                 let slow = rises.max(falls) * 1e6;
-                self.report(Severity::Error, Kind::Signal, &[&at, &net], || {
+                self.report(Severity::Error, Kind::Signal, &[&at, &net, "characters"], || {
                     Story::new(format!("the edges on {net} are too slow for characters at {baud} baud"))
                         .shows(at.clone(), format!("{slow:.2} µs until an edge is seen"))
                         .shows("a bit", format!("{:.2} µs", bit * 1e6))
@@ -348,7 +355,7 @@ impl Core {
             let severity = if late { Severity::Error } else { Severity::Warning };
             let curve =
                 Curve::new(at.clone(), reply.0.step * 1e9, &arrival.volts.iter().map(|v| v * reply.1 as f32).collect::<Vec<_>>());
-            self.report(severity, Kind::Signal, &[&at, &net], || {
+            self.report(severity, Kind::Signal, &[&at, &net, "rise"], || {
                 Story::new(format!("{net} rises too slowly for an I2C bus at {} kHz", hz / 1000))
                     .shows("rise", format!("{:.0} ns", rise * 1e9))
                     .shows("allowed", format!("{:.0} ns", allowed * 1e9))

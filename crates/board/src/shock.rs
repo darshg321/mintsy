@@ -15,6 +15,9 @@ const CLAMPED: f64 = 15.0;
 /// discharge is about five times that of the body model at the same voltage.
 const PIN_KILOVOLTS: f64 = 2.0 / 5.0;
 
+/// Goes with the pin and the net of a finding of this file.
+const DISCHARGE: &str = "discharge";
+
 /// A field around the board: megahertz-steady, like that of a phone or a transmitter nearby.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Air {
@@ -86,7 +89,7 @@ impl Fabric {
             struck.push(Struck { pin: at, volts, changes: 0, breaks });
             if breaks {
                 let (label, net) = (self.core.label(at), self.core.net_name(self.core.net(at)).to_owned());
-                self.core.report(Severity::Error, Kind::Limits, &[&label, &net], || {
+                self.core.report(Severity::Error, Kind::Limits, &[&label, &net, DISCHARGE], || {
                     Story::new(format!("a discharge at {net} gets to {label} without anything that limits it"))
                         .shows("discharge", format!("{kilovolts:.0} kV"))
                         .shows("survives about", format!("{PIN_KILOVOLTS:.1} kV of a contact discharge"))
@@ -122,7 +125,7 @@ impl Fabric {
             }
             struck.push(Struck { pin, volts: rest + highest, changes: changes.len(), breaks: false });
             let (label, net) = (self.core.label(pin), self.core.net_name(self.core.net(pin)).to_owned());
-            self.core.report(Severity::Warning, Kind::Signal, &[&label, &net], || {
+            self.core.report(Severity::Warning, Kind::Signal, &[&label, &net, DISCHARGE], || {
                 Story::new(format!("a discharge beside {net} looks like a signal to {label}"))
                     .shows(label.clone(), format!("{} changes, up to {highest:.1} V", changes.len()))
             });

@@ -74,17 +74,29 @@ fn part(reference: &str, model: &str) -> PartSpec {
     let pins = NETS.iter().map(|net| PinSpec { number: (*net).into(), name: (*net).into(), net: Some((*net).into()) }).collect();
     PartSpec { reference: reference.into(), model: model.into(), pins, ..PartSpec::default() }
 }
+/// A plug that gives the board its supply.
+struct Plug;
+impl Part for Plug {
+    fn start(&mut self, ctx: &mut Ctx) {
+        ctx.drive(ctx.pin("+5V").unwrap(), 5.0, 0.05);
+    }
+}
 /// U1 sends, U2 is a processor that listens, U3 a memory chip.
 fn board() -> Fabric {
+    let contact = PinSpec { number: "1".into(), name: "+5V".into(), net: Some("+5V".into()) };
+    let plug = PartSpec { external: true, pins: vec![contact], ..part("J1", "Plug") };
     let spec = BoardSpec {
         name: "test".into(),
         processors: vec!["U1".into(), "U2".into()],
-        nets: NETS.map(String::from).to_vec(),
-        parts: vec![part("U1", "MCU"), part("U2", "MCU"), part("U3", "Memory")],
+        nets: NETS.iter().chain(&["+5V"]).map(ToString::to_string).collect(),
+        parts: vec![part("U1", "MCU"), part("U2", "MCU"), part("U3", "Memory"), plug],
         faults: Vec::new(),
     };
-    let models: board::ModelFactory =
-        |spec| (spec.model == "Memory").then(|| Box::new(Memory { pins: None, got: Vec::new() }) as Box<dyn Part>);
+    let models: board::ModelFactory = |spec| match spec.model.as_str() {
+        "Memory" => Some(Box::new(Memory { pins: None, got: Vec::new() })),
+        "Plug" => Some(Box::new(Plug)),
+        _ => None,
+    };
     let mut fabric = Fabric::new(&spec, models).unwrap();
     for (net, volts) in [("GND", 0.0), ("SCK", 0.0), ("MOSI", 0.0), ("CS", 0.0), ("TX", 3.3)] {
         let pin = at(&fabric, "U1", net);
@@ -148,6 +160,30 @@ fn a_clock_that_rings_makes_two_bits_of_each() {
     // back to ideal wires
     fabric.lay(None);
     assert_eq!(send(&mut fabric, &[0x3C]), [0x96]);
+}
+
+/// How characters arrive is worked out once, but what is wrong with it stays wrong when a computer has written another program.
+#[test]
+fn characters_that_come_too_slowly_do_so_with_the_next_program_too() {
+    let mut fabric = board();
+    let copper = drawn(&fabric, "TX", slow, 8000.0);
+    fabric.lay(Some(Box::new(copper)));
+    let (tx, listener) = (at(&fabric, "U1", "TX"), fabric.part("U2").unwrap());
+    fabric.advance_to(1_000);
+    let mut run = || {
+        for _ in 0..50 {
+            // half a microsecond for a bit, and the way down takes a third longer than the way up
+            fabric.send_serial(tx, SerialByte::new(0x55, 2_000_000));
+            fabric.advance_to(fabric.now() + 100_000_000);
+            fabric.inspect();
+        }
+        fabric.loads(listener, true);
+        fabric.loads(listener, false);
+        let is_it = |finding: &&board::Finding| finding.kind == Kind::Signal && finding.is_about("U2");
+        fabric.findings().iter().find(is_it).unwrap().is_open()
+    };
+    assert!(run());
+    assert!(run());
 }
 
 #[test]

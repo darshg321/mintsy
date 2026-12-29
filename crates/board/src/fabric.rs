@@ -348,6 +348,7 @@ impl Fabric {
         let listening: Vec<bool> =
             core.pins.iter().map(|p| p.processor != NONE || is_listener(core, &self.parts, p.part)).collect();
         core.paths = Paths::new(std::mem::take(&mut core.joins), &pin_net, &listening, &supply);
+        core.count_edge_pins();
 
         let electrical =
             core.pins.iter().filter(|p| p.net != NONE && !p.logic_only && core.part_info[p.part.0 as usize].electrical);
@@ -530,11 +531,11 @@ impl Fabric {
         self.core.limit_volts(pin, min, max);
         self.settle();
     }
-    /// What happened to the pins of a processor since it last asked, in the order it happened.
     /// Highest voltage that an input reads as low, and lowest that it reads as high. Without it they are those of 3.3 V logic.
     pub fn set_thresholds(&mut self, pin: PinId, vil_max: f64, vih_min: f64) {
         self.core.set_thresholds(pin, vil_max, vih_min);
     }
+    /// What happened to the pins of a processor since it last asked, in the order it happened.
     pub fn take_events(&mut self, processor: PartId) -> Vec<PinEvent> {
         self.core.events_of(processor).map_or_default(std::mem::take)
     }
@@ -683,7 +684,6 @@ impl Fabric {
         if !self.core.part_info[index].external {
             return Err(format!("{reference} is soldered on"));
         }
-        self.core.judged_pulls.clear();
         self.before_change();
         self.move_plug(part, plugged)?;
         self.core.part_info[index].out = !plugged;
@@ -900,7 +900,6 @@ impl Fabric {
     }
 }
 
-/// Parts the fabric handles itself or that have nothing to simulate.
 /// Names of the two ends of each resistor in an array.
 fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
     let end = |name: &str| part.pins.iter().map(|pin| pin.name.as_str()).find(|own| *own == name);
@@ -909,6 +908,7 @@ fn pack_of(part: &PartSpec) -> Vec<(&str, &str)> {
     firsts.filter_map(|first| Some((first, far(first)?))).collect()
 }
 
+/// Parts the fabric handles itself or that have nothing to simulate.
 const NEED_NO_MODEL: [&str; 8] =
     ["Resistor", "ResistorPack", "Ferrite", "Capacitor", "Crystal", "Connector", "TestPoint", "Module"];
 
