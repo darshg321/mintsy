@@ -80,6 +80,9 @@ impl<A: Arch> Cpu<A> {
     /// The enabled pending exception that would be taken first: lowest priority value, then lowest number.
     pub(crate) fn next_exception(&self) -> Option<(u32, i32)> {
         let scs = &self.scs;
+        if !scs.any_ready() {
+            return None;
+        }
         let irqs = (0..IRQ_WORDS)
             .flat_map(|word| bits(scs.pending[word] & scs.enabled[word]).map(move |bit| 16 + word as u32 * 32 + bit));
         bits(scs.ready_system())
