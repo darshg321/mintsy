@@ -41,7 +41,7 @@ impl<const N: usize> Events<N> {
         if at <= self.next {
             self.next = at;
         } else if before == self.next {
-            self.next = self.earliest(|_| true);
+            self.next = self.at.iter().copied().fold(NEVER, Cycles::min);
         }
     }
 
