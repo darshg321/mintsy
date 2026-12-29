@@ -17,6 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 pub struct Trouble {
     pub kind: Kind,
     pub message: String,
+    /// What it is about, in a word: findings of the same kind about the same things count as one.
+    pub about: String,
 }
 
 /// A clock that comes from nowhere in the fabric.
@@ -278,8 +280,8 @@ fn outs(database: &Database) -> BTreeMap<Name, Out> {
 const JTAG: [&str; 9] = ["JTDI", "JTCK", "JRTI2", "JRTI1", "JSHIFT", "JUPDATE", "JRSTN", "JCE2", "JCE1"];
 
 impl<'a> Builder<'a> {
-    pub fn trouble(&mut self, kind: Kind, message: impl Into<String>) {
-        self.circuit.troubles.insert(Trouble { kind, message: message.into() });
+    pub fn trouble(&mut self, kind: Kind, about: &str, message: impl Into<String>) {
+        self.circuit.troubles.insert(Trouble { kind, message: message.into(), about: about.into() });
     }
 
     // ---- wires ---------------------------------------------------------------------------------------------
@@ -456,6 +458,7 @@ impl<'a> Builder<'a> {
                 let cell = self.database.name(net.name).rsplit('_').next().unwrap_or_default();
                 self.trouble(
                     Kind::Library,
+                    cell,
                     format!("the design uses the cell {cell}, which is not simulated: its outputs stay low"),
                 );
             }
@@ -576,7 +579,7 @@ impl<'a> Builder<'a> {
         if has(self, &format!("REG{k}.LSRMODE"), "PRLD") && reset != LOW {
             // the reset loads the other input
             if is_async {
-                self.trouble(Kind::Library, "the design loads flip-flops without a clock, which is not simulated");
+                self.trouble(Kind::Library, "flip-flops", "the design loads flip-flops without a clock, which is not simulated");
             }
             let other = self.mux_input(row, column, n);
             d = self.gate(&[d, other, reset], 0b1100_1010);
@@ -651,6 +654,7 @@ impl<'a> Builder<'a> {
         if [pin(self, "SOURCEA"), pin(self, "SOURCEB")].iter().any(|source| *source != LOW && *source != HIGH) {
             self.trouble(
                 Kind::Library,
+                "multiplier",
                 "the design switches a multiplier to the operands of its neighbour, which is not simulated",
             );
         }
@@ -730,12 +734,16 @@ impl<'a> Builder<'a> {
         let pin = |builder: &mut Self, name: &str| builder.wire(row, column, &format!("{name}_CLKDIV{n}"));
         let (clock, reset, align) = (pin(self, "CLKI"), pin(self, "JRST"), pin(self, "JALIGNWD"));
         if align != LOW && align != HIGH {
-            self.trouble(Kind::Library, "the design shifts the phase of a clock divider, which is not simulated");
+            self.trouble(
+                Kind::Library,
+                "divider phase",
+                "the design shifts the phase of a clock divider, which is not simulated",
+            );
         }
         let group = self.group(row, column, 1);
         let side = if column < self.device.columns / 2 { "L" } else { "R" };
         if group.is(self.database, &format!("CLKDIV_{side}{n}.DIV"), "3.5") {
-            self.trouble(Kind::Library, "the design divides a clock by 3.5, which is simulated as a division by 2");
+            self.trouble(Kind::Library, "divider", "the design divides a clock by 3.5, which is simulated as a division by 2");
         }
         let next = self.not(out);
         self.flop(Flop {
@@ -794,7 +802,7 @@ impl<'a> Builder<'a> {
         let moves = is("DPHASE_SOURCE", "ENABLED");
         if pll.feedback == 4 {
             let text = "a PLL takes its feedback from outside; it is simulated as if that path did not divide";
-            self.trouble(Kind::Library, text);
+            self.trouble(Kind::Library, "PLL", text);
         }
         let pin = |builder: &mut Self, name: &str| builder.wire(row, column, &format!("{name}_PLL"));
         pll.reference = pin(self, "CLKI");

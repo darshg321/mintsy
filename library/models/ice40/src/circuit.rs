@@ -208,7 +208,11 @@ impl Builder {
         }
         let at = pad.pio;
         if pad.differential {
-            self.trouble(Kind::Library, format!("the differential input at IO block {},{} is read as a plain input", at.x, at.y));
+            self.trouble(
+                Kind::Library,
+                "differential input",
+                format!("the differential input at IO block {},{} is read as a plain input", at.x, at.y),
+            );
         }
         let input = self.circuit.logic.new_signal();
         let [enable, input_clock, output_clock, latch] =
@@ -278,8 +282,8 @@ impl Builder {
         }
     }
 
-    fn trouble(&mut self, kind: Kind, message: String) {
-        self.circuit.troubles.push(Trouble { kind, message });
+    fn trouble(&mut self, kind: Kind, about: &'static str, message: String) {
+        self.circuit.troubles.push(Trouble { kind, message, about });
     }
 
     fn special(&mut self, cell: &Special, netlist: &Netlist) {

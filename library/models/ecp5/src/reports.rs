@@ -61,15 +61,15 @@ impl Ecp5 {
         self.failure = Some(story.sentence.clone());
         let story = self.with_supply(story, BANK_8);
         let kind = if is_empty { Kind::Program } else { Kind::Silent };
-        board.report(Severity::Error, kind, &[name], || story);
+        board.report(Severity::Error, kind, &[name, "bitstream"], || story);
     }
     pub(crate) fn report_design(&self, design: &Design, board: &mut Fabric) {
         let name = &self.name;
         for trouble in &design.troubles {
-            board.report(Severity::Warning, trouble.kind, &[name], || format!("{name}: {}", trouble.message));
+            board.report(Severity::Warning, trouble.kind, &[name, &trouble.about], || format!("{name}: {}", trouble.message));
         }
         if design.engine.oscillates() {
-            board.report(Severity::Warning, Kind::Program, &[name], || {
+            board.report(Severity::Warning, Kind::Program, &[name, "gates"], || {
                 format!("gates of the design in {name} drive each other in a circle and never settle")
             });
         }
