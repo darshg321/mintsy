@@ -100,7 +100,7 @@ impl Guard {
         }
         ctx.let_go();
         let (name, why) = (ctx.reference(), self.broken.borrow().clone().unwrap_or_default());
-        ctx.report(Severity::Error, Kind::Program, &[&name], || {
+        ctx.report(Severity::Error, Kind::Program, &[&name, "model"], || {
             format!(
                 "the model of {name} has a bug and stopped: {why}. {name} is dead from here on, the rest of the board goes on"
             )

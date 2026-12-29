@@ -67,7 +67,7 @@ impl Fabric {
                 continue;
             }
             let name = self.core.part_info[index].reference.clone();
-            self.core.report(Severity::Error, Kind::Limits, &[&name], || {
+            self.core.report(Severity::Error, Kind::Limits, &[&name, "heat"], || {
                 Story::new(format!("{name} gets far too hot"))
                     .shows("power", format!("{watts:.2} W"))
                     .shows("temperature, estimated", format!("{coolest:.0} °C to {hottest:.0} °C"))

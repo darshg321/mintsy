@@ -255,3 +255,17 @@ fn a_chip_that_is_off_is_quiet() {
     bench.board.set("T1", "low", &json!(false)).unwrap();
     assert_eq!(look(&mut bench, 50).0, "running");
 }
+
+/// USB lines that are the wrong way round are the worse trouble, and say nothing about the enable pin that is held low later.
+#[test]
+fn an_enable_pin_and_usb_lines_are_two_troubles() {
+    let button = part("T1", "Terminal", &[("TX", "EN"), ("RX", "GPIO43")], &json!({}));
+    let crossed = part("PC1", "UsbHost", &[("DP", "GPIO19"), ("DM", "GPIO20"), ("GND", "GND")], &json!({}));
+    let pads = ["GPIO19", "GPIO20", "GPIO43"];
+    let mut bench = with(&[PULL_UP], Some(&Firmware::default()), &pads, vec![button, crossed]);
+    bench.after(200);
+    bench.board.set("T1", "low", &json!(true)).unwrap();
+    bench.after(1_000);
+    let told: Vec<_> = bench.board.findings().iter().map(|finding| finding.brief()).collect();
+    assert!(["silent U1 USB", "silent U1 EN"].iter().all(|one| told.iter().any(|own| own == one)), "{told:?}");
+}

@@ -169,7 +169,7 @@ impl Part for Relay {
                 format!("the coil of {name} gets {volts:.1} V but is rated for {rated:.0} V: it overheats")
             });
         } else if !self.pulled && volts > rated * 0.3 {
-            ctx.report(Severity::Warning, Kind::Limits, &[&name], || {
+            ctx.report(Severity::Warning, Kind::Limits, &[&name, "its pull-in"], || {
                 format!("the coil of {name} only gets {volts:.1} V and needs {needed:.1} V to pull in: the relay stays off")
             });
         }

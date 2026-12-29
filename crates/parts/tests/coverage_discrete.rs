@@ -201,3 +201,13 @@ fn a_transistor_can_have_two_troubles() {
     ]);
     assert_eq!(codes(&fabric), ["limits"; 2], "{:#?}", fabric.findings());
 }
+
+/// It carries more than its rating, and what that makes of it in its small case is another thing.
+#[test]
+fn a_diode_can_get_too_much_current_and_too_hot() {
+    let diode = "D1 Diode A=/D K=GND vf:0.7 ohms:0.05 amps_max:1";
+    let mut fabric = board(&["B1 Battery POS=/A NEG=GND volts:12", "R1 Resistor 1=/A 2=/D ohms:1", diode]);
+    fabric.inspect();
+    let about: Vec<_> = fabric.findings().iter().filter(|f| f.is_about("D1")).map(|f| f.brief()).collect();
+    assert_eq!(about, ["limits D1", "limits D1 heat"]);
+}

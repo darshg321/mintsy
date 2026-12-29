@@ -129,7 +129,7 @@ impl Enable {
         let name = ctx.reference();
         match ctx.volts(pin) {
             None if !self.floating_on && ctx.pins_connected(pin) == 0 => {
-                ctx.report(Severity::Warning, Kind::Power, &[&name], || {
+                ctx.report(Severity::Warning, Kind::Power, &[&name, "its enable pin"], || {
                     format!("{name} stays off: its enable pin is not connected, and nothing inside pulls it up")
                 });
             }
@@ -342,7 +342,7 @@ impl Part for Ldo {
             && output.mode == Mode::Holding
         {
             let (name, net, volts) = (ctx.reference(), ctx.net_name(pins.input), self.wanted);
-            ctx.report(Severity::Warning, Kind::Power, &[&name], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name, "its input"], || {
                 format!("{name} cannot hold {volts:.2} V: its input {net} is only {vin:.2} V, so it delivers {out:.2} V")
             });
         }
@@ -523,7 +523,7 @@ impl Part for Buck {
         let rated = self.vin_rated.max(self.ratio_min * self.target.unwrap_or(0.0));
         if let Some(vin) = self.vin.filter(|v| self.running && !straining && *v < rated - 0.01) {
             let (input, target) = (ctx.net_name(pins.input), self.target.unwrap_or(0.0));
-            ctx.report(Severity::Warning, Kind::Power, &[&name], || {
+            ctx.report(Severity::Warning, Kind::Power, &[&name, "its input"], || {
                 format!(
                     "{name} needs {rated:.1} V in to hold {target:.2} V under load, but {input} is {vin:.2} V: the output may sag"
                 )
@@ -535,7 +535,7 @@ impl Part for Buck {
         match self.vin {
             Some(vin) if is_low => {
                 let needed = self.vin_min;
-                ctx.report(Severity::Error, Kind::Power, &[&name], || {
+                ctx.report(Severity::Error, Kind::Power, &[&name, "its start"], || {
                     format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")
                 });
             }
@@ -543,7 +543,7 @@ impl Part for Buck {
                 let net = ctx.net_name(output.pin);
                 let volts = ctx.volts(output.pin).unwrap_or(0.0);
                 if sensed.is_some_and(|v| v > self.vref * 0.3) {
-                    ctx.report(Severity::Warning, Kind::Power, &[&name], || {
+                    ctx.report(Severity::Warning, Kind::Power, &[&name, "its voltage"], || {
                         format!("{name} cannot reach its set voltage from {vin:.2} V in: {net} only gets {volts:.2} V")
                     });
                 } else {

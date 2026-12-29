@@ -113,7 +113,7 @@ impl Boost {
 #[cold]
 fn broke_down(ctx: &mut Ctx, pins: &Pins, least: f64) {
     let (name, input, net) = (ctx.reference(), ctx.net_name(pins.input), ctx.net_name(pins.out));
-    ctx.report(Severity::Error, Kind::Power, &[&name, &net], || {
+    ctx.report(Severity::Error, Kind::Power, &[&name, &net, "its restarts"], || {
         format!(
             "{net} breaks down: what hangs on it draws more than comes in at {input}, which falls below the {least:.1} V that \
              {name} needs. {name} switches off, starts again and breaks down again, and everything on {net} restarts with it"
@@ -228,7 +228,7 @@ impl Part for Boost {
         let low = too_low(self.running, self.vin, self.start_volts);
         if let (Some(vin), true) = (low, self.low.is_wrong(ctx, low)) {
             let needed = self.start_volts;
-            ctx.report(Severity::Error, Kind::Power, &[&name], || {
+            ctx.report(Severity::Error, Kind::Power, &[&name, "its start"], || {
                 format!("{name} stays off: {input} is {vin:.2} V and it starts at {needed:.2} V")
             });
         }

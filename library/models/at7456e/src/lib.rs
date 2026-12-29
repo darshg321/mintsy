@@ -280,7 +280,7 @@ impl At7456e {
         match clock {
             None => {
                 self.state = State::NoClock;
-                ctx.report(Severity::Error, Kind::Silent, &[name], || {
+                ctx.report(Severity::Error, Kind::Silent, &[name, "clock"], || {
                     format!("{name} has no clock: it does not answer and gives no video")
                 });
             }
@@ -778,7 +778,7 @@ impl SpiTarget for At7456e {
                 if self.state == State::Starting && !self.early_access {
                     self.early_access = true;
                     let name = &self.reference;
-                    ctx.report(Severity::Warning, Kind::Silent, &[name], || {
+                    ctx.report(Severity::Warning, Kind::Silent, &[name, "start-up"], || {
                         format!("{name} was addressed within 50 ms of power-up or reset and ignored it")
                     });
                 }

@@ -219,3 +219,18 @@ fn a_3v3_bus_on_1v8_io_is_reported() {
     b.drive("SCK", 3.3);
     assert!(b.found("limits"));
 }
+
+/// Asked too early at first, and later locked to SPI.
+#[test]
+fn one_silence_does_not_hide_the_other() {
+    let mut pins = PINS;
+    pins[3].1 = "CS";
+    let mut b = i2c_bench(&pins);
+    b.wait(1500 * US);
+    assert_eq!(b.i2c_read(0x76, 0xD0, 1), None);
+    b.wait(20 * MS);
+    b.drive("CS", 0.0);
+    assert_eq!(b.i2c_read(0x76, 0xD0, 1), None);
+    let about: Vec<_> = b.fabric.findings().iter().take(2).map(|finding| finding.brief()).collect();
+    assert_eq!(about, ["silent U2 start-up", "silent U2 CSB"]);
+}
