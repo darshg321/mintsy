@@ -56,6 +56,7 @@ fn symbols() -> Vec<Component> {
                 bridged: Vec::new(),
                 arrow: symbol.arrow,
                 marks: None,
+                ..Component::default()
             });
         }
     }

@@ -112,6 +112,7 @@ fn from_board(wanted: &str, board: &Path) -> Result<Unknown> {
         description: part.description.clone(),
         fields: part.fields.iter().map(|(name, value)| (name.clone(), value.clone())).collect(),
         pads: part.pins.iter().map(pad).collect(),
+        drawn: kicad::shape::drawn(part),
     })
 }
 

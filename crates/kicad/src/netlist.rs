@@ -22,6 +22,8 @@ pub struct Component {
     pub arrow: Option<[String; 2]>,
     /// The same from its footprint, where that has a mark.
     pub marks: Option<[String; 2]>,
+    /// Where the pads of a small footprint are, in millimetres from its middle and before it is turned.
+    pub places: BTreeMap<String, (f64, f64)>,
 }
 
 #[derive(Debug, Clone, Default)]
