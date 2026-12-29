@@ -1,4 +1,5 @@
 //! The format of an entry. DESIGN.md, "Parts library", explains it for people who write one.
+use board::needs::Without;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::BTreeMap;
@@ -183,6 +184,29 @@ cited! {
         outputs: Vec<String>,
         rows: Vec<String>,
     }
+
+    /// A capacitor that the datasheet asks for: `[[capacitor]]`. What the fields mean stands at `board::needs::Need`.
+    #[derive(Debug, Clone, Deserialize, Serialize)]
+    Capacitor {
+        /// Pin by its role, or `coil` for the output of a converter behind its coil.
+        at: String,
+        /// Pin at the other end, if that is not the ground.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        to: String,
+        /// The smallest that will do, in microfarads; 0 if the datasheet says that none is needed.
+        uf: f64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        left_uf: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        uf_max: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        ohms: Option<[f64; 2]>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        mm: Option<f64>,
+        /// What the datasheet says about the part without it.
+        #[serde(default)]
+        without: Without,
+    }
 }
 
 /// A part that a module consists of, for modules that are small boards: `[[inside]]`.
@@ -302,6 +326,9 @@ entry_structs! {
     params: Map<String, Value>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     cell: Vec<Cell>,
+    /// Capacitors that the part needs at its pins.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    capacitor: Vec<Capacitor>,
     #[serde(skip_serializing_if = "Option::is_none")]
     value: Option<ValueOf>,
     /// The value is missing or unreadable and that is fine: say this in the coverage report.
@@ -398,12 +425,20 @@ fn add_cells(params: &mut Map<String, Value>, cells: &[Cell]) {
     }
 }
 
+/// A variant that lists its own has none of those of the entry.
+fn add_capacitors(params: &mut Map<String, Value>, capacitors: &[Capacitor]) {
+    if !capacitors.is_empty() {
+        params.insert(board::needs::PARAM.to_owned(), serde_json::to_value(capacitors).unwrap_or_default());
+    }
+}
+
 impl Entry {
     /// Params a part gets when nothing but the entry is known.
     pub fn defaults(&self) -> Map<String, Value> {
         let mut params = plain(&self.rules);
         params.extend(self.params.clone());
         add_cells(&mut params, &self.cell);
+        add_capacitors(&mut params, &self.capacitor);
         params
     }
 
@@ -413,6 +448,7 @@ impl Entry {
         params.extend(plain(&own.rules));
         params.extend(own.params.clone());
         add_cells(&mut params, &own.cell);
+        add_capacitors(&mut params, &own.capacitor);
         let mut functions = self.functions.clone();
         functions.extend(own.functions.clone());
         Rule {

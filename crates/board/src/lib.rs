@@ -22,6 +22,7 @@ mod measure;
 mod media;
 mod model;
 mod module;
+pub mod needs;
 mod noise;
 mod part;
 mod paths;

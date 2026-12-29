@@ -1,5 +1,5 @@
 //! Looks for mistakes in an entry. A typo in a role name would silently leave a chip pin dead, so be strict.
-use crate::entry::{Cell, Cite, Entry, Match, Package, Trust};
+use crate::entry::{Capacitor, Cell, Cite, Entry, Match, Package, Trust};
 use crate::logic::{self, Row};
 use crate::models::{self, Model};
 use std::collections::BTreeMap;
@@ -134,6 +134,7 @@ fn check(entry: &Entry, note: &mut dyn FnMut(Checked)) {
     for (index, cell) in entry.cell.iter().enumerate() {
         note(known_document(entry, &cell.cite(), at!["cell", index, "datasheet"]));
     }
+    capacitors(entry, None, &entry.capacitor, at!["capacitor"], note);
     if !entry.family.is_empty() {
         return note(family(entry));
     }
@@ -152,6 +153,7 @@ fn check(entry: &Entry, note: &mut dyn FnMut(Checked)) {
         for (name, figure) in &own.rules {
             note(sourced(entry, &figure.cite(), at!["match", index, "rules", name], ""));
         }
+        capacitors(entry, Some(own), &own.capacitor, at!["match", index, "capacitor"], note);
         note(one_match(entry, own, index));
     }
 }
@@ -219,6 +221,36 @@ fn family(entry: &Entry) -> Checked {
     match models::FAMILY_FIGURES.iter().find(|name| !entry.rules.contains_key(**name)) {
         Some(name) => fail(at!["rules"], format!("the figure {name} is missing")),
         None => Ok(()),
+    }
+}
+
+/// Capacitors at pins that there are, of a size that there is.
+fn capacitors(entry: &Entry, own: Option<&Match>, list: &[Capacitor], path: Vec<Step>, note: &mut dyn FnMut(Checked)) {
+    use board::needs::BEHIND_COIL;
+    let name = own.map(|own| &own.model).filter(|model| !model.is_empty()).unwrap_or(&entry.model);
+    let model = models::known(name);
+    let packages =
+        || entry.package.iter().chain(own.into_iter().flat_map(|own| &own.package)).flat_map(|package| package.pads.values());
+    let is_pin = |role: &str| {
+        // of a model that is not loaded yet nobody knows the pins
+        model.is_none_or(|model| model.roles.contains(&role) || (role == BEHIND_COIL && model.roles.contains(&"SW")))
+            || entry.pads.values().chain(packages()).any(|own| own == role)
+    };
+    for (index, one) in list.iter().enumerate() {
+        let path = step(&path, at![index]);
+        note(sourced(entry, &one.cite(), path.clone(), "at"));
+        for (field, role) in [("at", &one.at), ("to", &one.to)].into_iter().filter(|(_, role)| !role.is_empty()) {
+            if !is_pin(role) {
+                note(fail(step(&path, at![field]), format!("model {name} has no pin {role}")));
+            }
+        }
+        // 1 F is a million of these
+        if !(0.0..1e6).contains(&one.uf)
+            || one.left_uf.is_some_and(|left| left > one.uf)
+            || one.uf_max.is_some_and(|most| most < one.uf)
+        {
+            note(fail(step(&path, at!["uf"]), "is no capacitance in microfarads that fits the others"));
+        }
     }
 }
 

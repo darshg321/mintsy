@@ -165,6 +165,7 @@ impl Fabric {
     pub fn new(spec: &BoardSpec, models: ModelFactory) -> Result<Self, String> {
         let net_ids: HashMap<&str, u32> = spec.nets.iter().enumerate().map(|(i, n)| (n.as_str(), i as u32)).collect();
         let mut core = Core::new();
+        core.asked = crate::needs::asked(spec);
         core.nets = spec
             .nets
             .iter()

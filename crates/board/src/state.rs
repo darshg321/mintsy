@@ -163,6 +163,8 @@ pub(crate) struct Core {
     pub lacking: Vec<Option<Ns>>,
     /// Parts that do nothing here, though they do on the real board.
     pub unknown: Vec<crate::unknown::Unknown>,
+    /// Capacitors that data sheets ask for, until they have been looked at.
+    pub asked: Vec<crate::needs::Asked>,
     /// Who needs a supply without saying so, sorted by net.
     pub takers: Vec<crate::takers::Taker>,
     /// I2C buses whose pull-ups have been looked at: the lines, the speed, and what pulled each of them then.
@@ -260,6 +262,7 @@ impl Core {
             depths: Vec::new(),
             lacking: Vec::new(),
             unknown: Vec::new(),
+            asked: Vec::new(),
             takers: Vec::new(),
             judged_pulls: Vec::new(),
             joins: Vec::new(),
