@@ -105,12 +105,7 @@ impl Cpu {
         if self.pmp.allows_page(address, Want::Read, self.data_as_machine()) && !self.triggers.near(address, false) {
             self.loads.keep(address, at);
         }
-        let value = match width {
-            Width::Byte => mem.read_u8(address).map(u32::from),
-            Width::Half => mem.read_u16(address).map(u32::from),
-            Width::Word => mem.read_u32(address),
-        };
-        value.map_err(failed)
+        mem.load(address, width).map_err(failed)
     }
 
     #[cold]
@@ -156,11 +151,7 @@ impl Cpu {
             self.stores.keep(address, at);
         }
         let before = mem.contents();
-        let done = match width {
-            Width::Byte => mem.write_u8(address, value as u8),
-            Width::Half => mem.write_u16(address, value as u16),
-            Width::Word => mem.write_u32(address, value),
-        };
+        let done = mem.store(address, width, value);
         // code has changed: this run may be the one
         self.bus_used |= mem.contents() != before;
         done.map_err(failed)

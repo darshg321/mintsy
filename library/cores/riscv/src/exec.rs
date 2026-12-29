@@ -6,45 +6,12 @@
 use crate::cpu::Cpu;
 use crate::csr::Moment;
 use crate::op::Kind;
-use crate::runs::{Detail, Run, Runs};
+use crate::runs::{Runs, find};
 use crate::trap::{Fault, cause};
 use crate::trigger::Access;
 use crate::{Bus, Cycles, Memory, Width};
 use corekit::Arrival;
-
-/// Why the hot loop ended.
-#[derive(Debug)]
-pub(crate) enum Flow {
-    /// `Cpu::limit` was reached.
-    Limit,
-    /// There is no code at `Cpu::pc`.
-    Fetch,
-    Breakpoint,
-}
-
-/// What to do with a run that cannot simply be executed to its end.
-enum Careful {
-    /// Execute this many operations.
-    Cut(usize),
-    /// An exception instead: go here.
-    Jump(u32),
-    Breakpoint,
-}
-
-/// Where a run ends if no branch leaves it.
-#[derive(Clone, Copy)]
-struct End {
-    next: u32,
-    cycles: i64,
-    count: u64,
-}
-
-impl End {
-    fn at(runs: &Runs, run: Run, pc: u32, count: usize) -> Self {
-        let before = runs.before(run, count);
-        Self { next: pc.wrapping_add(before.offset.into()), cycles: before.cycles.into(), count: count as u64 }
-    }
-}
+use corekit::runs::{Careful, Detail, End, Flow, Run};
 
 impl Cpu {
     /// Run until `limit`, or until something needs the outer loop.
@@ -60,7 +27,7 @@ impl Cpu {
             }
             let mut run = runs.table[Runs::slot(pc)];
             if run.pc != pc {
-                match runs.find(mem, &self.config, pc, self.room(pc)) {
+                match find(runs, mem, &self.config, pc, self.room(pc)) {
                     Some(found) => run = found,
                     None => break Flow::Fetch,
                 }
@@ -73,7 +40,7 @@ impl Cpu {
                     Careful::Cut(at) => {
                         let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
                         ops = cut;
-                        end = End::at(runs, run, pc, at);
+                        end = runs.end(run, pc, at);
                     }
                     Careful::Jump(target) => {
                         pc = target;
@@ -166,10 +133,10 @@ impl Cpu {
                             left = self.aim(self.target.wrapping_sub(left as u64));
                             if end.cycles > left {
                                 let index = index!();
-                                let at = Self::last_before(runs, run, index, total, left);
+                                let at = runs.last_before(run, index, total, left);
                                 ops = ops.get(..at - index).unwrap_or(ops);
                                 total = at;
-                                end = End::at(runs, run, pc, at);
+                                end = runs.end(run, pc, at);
                             }
                         }
                     };
@@ -371,11 +338,6 @@ impl Cpu {
         flow
     }
 
-    /// The largest number of operations, at least `at_least`, that are over when `left` cycles have passed.
-    fn last_before(runs: &Runs, run: Run, at_least: usize, count: usize, left: i64) -> usize {
-        (at_least..count).find(|&index| i64::from(runs.before(run, index).cycles) >= left).unwrap_or(count)
-    }
-
     /// Time runs out within this run, or somebody wants to stop at an instruction.
     #[cold]
     #[inline(never)]
@@ -392,7 +354,7 @@ impl Cpu {
             }
             return Careful::Cut(1);
         }
-        Careful::Cut(Self::last_before(runs, run, 1, run.count.into(), left))
+        Careful::Cut(runs.last_before(run, 1, run.count.into(), left))
     }
 
     /// The loop being watched has come round, see `corekit::Poll::arrive`.
@@ -404,10 +366,14 @@ impl Cpu {
         // writing any other register spoils the round
         let others = [self.mstatus, self.mie, self.mscratch, self.mepc, self.mcause, self.mtval];
         state[32..38].copy_from_slice(&others);
-        if self.poll.takes_command()
-            && let Some(instructions) = self.commands(&state, mem, bus, arrival)
-        {
-            return Some((0, instructions));
+        if self.poll.takes_command() {
+            let since_ever = Arrival { count: self.instructions + arrival.count, ..arrival };
+            if let Some((cycles, instructions)) = self.poll.commands(self.core, &state, mem, bus, since_ever, self.until) {
+                // moves the time, but not what is left of it
+                self.target += cycles;
+                self.bus_used = true;
+                return Some((0, instructions));
+            }
         }
         let was_active = self.poll.active;
         let skipped = self.poll.arrive(&state, mem, arrival, room);
@@ -415,21 +381,6 @@ impl Cpu {
             self.stores.clear(); // so that it hears of every store
         }
         skipped
-    }
-
-    /// The loop gives a command in every round. Skips those that would be the same: moves `target`, and with it the time, and returns
-    /// the instructions.
-    fn commands<B: Bus>(&mut self, state: &[u32; 40], mem: &Memory, bus: &mut B, arrival: Arrival) -> Option<u64> {
-        let arrival = Arrival { count: self.instructions + arrival.count, ..arrival };
-        let round = self.poll.round(state, mem, arrival);
-        let limit = bus.again(self.core, arrival.time);
-        let ((cycles, instructions), limit) = (round?, limit?.min(self.until));
-        let rounds = limit.saturating_sub(arrival.time).checked_div(cycles).filter(|rounds| *rounds != 0)?;
-        bus.pass(self.core, rounds * cycles);
-        self.poll.passed(rounds * cycles, rounds * instructions);
-        self.target += rounds * cycles;
-        self.bus_used = true;
-        Some(rounds * instructions)
     }
 
     fn divide_time(&self, kind: Kind, dividend: u32, divisor: u32) -> i64 {

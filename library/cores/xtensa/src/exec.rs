@@ -6,45 +6,11 @@
 use crate::access::Fault;
 use crate::cpu::{Cpu, NO_LOOP, PS_CALLINC_SHIFT, PS_EXCM, PS_WOE, cause};
 use crate::op::{B4CONST, B4CONSTU, Kind};
-use crate::runs::{Detail, Run, Runs, need};
+use crate::runs::{Runs, find, need, split};
 use crate::system::Outcome;
 use crate::{Bus, Cycles, Memory, Width, timing};
 use corekit::Arrival;
-
-/// Why the hot loop ended.
-#[derive(Debug)]
-pub(crate) enum Flow {
-    /// `Cpu::limit` was reached.
-    Limit,
-    /// There is no code at `Cpu::pc`.
-    Fetch,
-    Breakpoint,
-    Lockup(String),
-}
-
-/// What to do with a run that cannot simply be executed to its end.
-enum Careful {
-    /// Execute this many operations.
-    Cut(usize),
-    /// An exception instead: go here.
-    Jump(u32),
-    Breakpoint,
-}
-
-/// Where a run ends if no branch leaves it.
-#[derive(Clone, Copy)]
-struct End {
-    next: u32,
-    cycles: i64,
-    count: u64,
-}
-
-impl End {
-    fn at(runs: &Runs, run: Run, pc: u32, count: usize) -> Self {
-        let before = runs.before(run, count);
-        Self { next: pc.wrapping_add(before.offset.into()), cycles: before.cycles.into(), count: count as u64 }
-    }
-}
+use corekit::runs::{Careful, Detail, End, Flow, Run};
 
 impl Cpu {
     /// Run until `limit`, or until something needs the outer loop.
@@ -63,7 +29,7 @@ impl Cpu {
                 if !self.may_fetch(pc) {
                     break Flow::Fetch;
                 }
-                match runs.find(mem, pc) {
+                match find(runs, mem, pc) {
                     Some(found) => run = found,
                     None => break Flow::Fetch,
                 }
@@ -79,7 +45,7 @@ impl Cpu {
                     Careful::Cut(at) => {
                         let Some(cut) = runs.ops.get(start..start + at) else { break Flow::Fetch };
                         ops = cut;
-                        end = End::at(runs, run, pc, at);
+                        end = runs.end(run, pc, at);
                     }
                     Careful::Jump(target) => {
                         pc = target;
@@ -201,10 +167,10 @@ impl Cpu {
                             left = self.aim(self.target.wrapping_sub(left as u64));
                             if end.cycles > left {
                                 let index = index!();
-                                let at = Self::last_before(runs, run, index, total, left);
+                                let at = runs.last_before(run, index, total, left);
                                 ops = ops.get(..at - index).unwrap_or(ops);
                                 total = at;
-                                end = End::at(runs, run, pc, at);
+                                end = runs.end(run, pc, at);
                             }
                         }
                     };
@@ -651,11 +617,6 @@ impl Cpu {
         flow
     }
 
-    /// How many operations of the run may be executed: the first `at least`, and then as long as time is left.
-    fn last_before(runs: &Runs, run: Run, at_least: usize, count: usize, left: i64) -> usize {
-        (at_least..count).find(|&index| i64::from(runs.before(run, index).cycles) >= left).unwrap_or(count)
-    }
-
     /// Something about this run needs a closer look: it does not fit into the time left, a loop ends inside, or it uses
     /// something it cannot have.
     #[cold]
@@ -693,10 +654,10 @@ impl Cpu {
         if distance < u32::from(run.length)
             && let Some(inside) = (1..count).find(|&index| u32::from(runs.before(run, index).offset) == distance)
         {
-            runs.split(mem, pc, self.loop_end);
+            split(runs, mem, pc, self.loop_end);
             count = inside;
         }
         let denied = (0..count).find(|&index| runs.before(run, index).needs & self.denied != 0).unwrap_or(count);
-        Careful::Cut(Self::last_before(runs, run, 1, denied, left))
+        Careful::Cut(runs.last_before(run, 1, denied, left))
     }
 }

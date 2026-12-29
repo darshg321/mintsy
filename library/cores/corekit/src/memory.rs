@@ -10,7 +10,7 @@
 use std::ops::Range;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::BusError;
+use crate::{BusError, Width};
 
 const PAGE_BITS: u32 = 12;
 /// Mappings are made of pages of this many bytes.
@@ -349,6 +349,26 @@ impl Memory {
     fast_access!(load8, store8, get8, put8, read_u8, write_u8, u8, 1);
     fast_access!(load16, store16, get16, put16, read_u16, write_u16, u16, 2);
     fast_access!(load32, store32, get32, put32, read_u32, write_u32, u32, 4);
+
+    /// `read_u8`, `read_u16` or `read_u32`.
+    #[inline]
+    pub fn load(&self, address: u32, width: Width) -> Result<u32, BusError> {
+        match width {
+            Width::Byte => self.read_u8(address).map(u32::from),
+            Width::Half => self.read_u16(address).map(u32::from),
+            Width::Word => self.read_u32(address),
+        }
+    }
+
+    /// `write_u8`, `write_u16` or `write_u32` of the low bits.
+    #[inline]
+    pub fn store(&mut self, address: u32, width: Width, value: u32) -> Result<(), BusError> {
+        match width {
+            Width::Byte => self.write_u8(address, value as u8),
+            Width::Half => self.write_u16(address, value as u16),
+            Width::Word => self.write_u32(address, value),
+        }
+    }
 
     /// Core: sixteen bytes at a multiple of that, for the vector extension. As `load32` and `store32`.
     #[inline(always)]

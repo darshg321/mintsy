@@ -1,7 +1,7 @@
 //! Small programs, assembled with Espressif's toolchain (`.spike/esp32c3/progs.sh` has the sources).
 
 use super::{Device, RAM, machine};
-use crate::{Access, Bus, BusError, Config, Cycles, Interrupts, Memory, Stop, Width};
+use crate::{Access, Bus, BusError, Config, Core, Cycles, Interrupts, Memory, Stop, Width};
 
 #[rustfmt::skip]
 mod code {

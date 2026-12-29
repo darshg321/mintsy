@@ -4,7 +4,7 @@
 use std::f64::consts::TAU;
 
 use crate::replay::{CODE, DATA, EXIT, NoBus, hex, jump, memory};
-use crate::{Cpu, sr};
+use crate::{Core, Cpu, sr};
 
 /// `dl_bitrev2r_sc16_aes3_(data, n, log2n)`, and at 0x68 `dl_fft2r_sc16_dif_aes3_(data, table, shift, log2n, n)`: bytes 0 to 0x150 of
 /// `dl_fft2r_sc16_aes3.S.obj` in `libespressif__dl_fft.a` (esp32s3-libs 4.0.0; the component `espressif/dl_fft` has the MIT license).

@@ -65,11 +65,7 @@ impl Cpu {
             return self.load_unaligned(mem, bus, address, bytes, now);
         }
         let value = if plain {
-            match width {
-                Width::Byte => mem.read_u8(address).map(u32::from),
-                Width::Half => mem.read_u16(address).map(u32::from),
-                Width::Word => mem.read_u32(address),
-            }
+            mem.load(address, width)
         } else {
             self.bus_used = true;
             if self.poll.active && !bus.steady(self.core(), address) {
@@ -130,15 +126,7 @@ impl Cpu {
         } else if self.poll.active {
             self.poll.store(mem, address);
         }
-        let done = if plain {
-            match width {
-                Width::Byte => mem.write_u8(address, value as u8),
-                Width::Half => mem.write_u16(address, value as u16),
-                Width::Word => mem.write_u32(address, value),
-            }
-        } else {
-            bus.write(mem, self.core(), address, width, value, now)
-        };
+        let done = if plain { mem.store(address, width, value) } else { bus.write(mem, self.core(), address, width, value, now) };
         done.map_err(|_| self.refused(bus, address))
     }
 

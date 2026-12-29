@@ -52,5 +52,5 @@ mod vector_tests;
 #[cfg(test)]
 mod watch_tests;
 
-pub use corekit::{Access, BlockId, Bus, BusError, Cycles, MapError, Memory, PAGE, Stop, Width};
+pub use corekit::{Access, BlockId, Bus, BusError, Core, Cycles, MapError, Memory, PAGE, Stop, Width};
 pub use cpu::{Cpu, Exception};

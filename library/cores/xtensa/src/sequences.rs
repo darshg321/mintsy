@@ -6,7 +6,7 @@
 
 use crate::replay::{CODE, EXIT, NoBus, jump, memory};
 use crate::softfloat::{DIVIDE_BY_ZERO, INEXACT, INVALID, OVERFLOW, SIGN, UNDERFLOW};
-use crate::{Cpu, Memory, sr};
+use crate::{Core, Cpu, Memory, sr};
 
 // Machine code of the functions in libgcc.a of esp-x32 2512 (GCC 15.2.0, multilib esp32s3): `objcopy -O binary -j .text`.
 const DIVSF3: &str = "3621005012fa5023fa7032fab042fa3051fa30546a0063fa0072fab021fa60656a3051fa3000fa6082fa60546a30086ad071fa60656a00846a30\

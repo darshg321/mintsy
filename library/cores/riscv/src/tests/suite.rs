@@ -2,7 +2,7 @@
 //! `NAME.bin` files, linked for 0x8000_0000 in the environment "p". See `.spike/esp32c3/suite.sh`.
 
 use super::{Device, machine};
-use crate::{Config, Stop};
+use crate::{Config, Core, Stop};
 
 /// Where the environment "p" keeps the number of the test, and 1 at the end.
 const GP: usize = 3;

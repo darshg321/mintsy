@@ -3,7 +3,7 @@
 
 use self::program::*;
 use crate::replay::{CODE, DATA, EXIT, VECTORS, jump, memory};
-use crate::{Access, Bus, BusError, Cpu, Cycles, Memory, Stop, Width, sr};
+use crate::{Access, Bus, BusError, Core, Cpu, Cycles, Memory, Stop, Width, sr};
 
 /// A register that changes at some times and one that counts, as peripherals do.
 const STATUS: u32 = 0x6000_0000;
@@ -309,4 +309,20 @@ fn half_an_instruction_is_an_exception() {
     assert_eq!(cpu.run(&mut mem, &mut gate, 1000), Stop::Deadline);
     let last = cpu.last_exception().map(|e| (e.name(), e.pc, e.address));
     assert_eq!(last, Some(("InstrPIFAddrError", FLASH + 0xFFE, FLASH + 0x1000)));
+}
+
+/// A breakpoint stops at the first instruction of the boot ROM too, after every reset.
+#[test]
+fn breakpoints_survive_a_reset() {
+    let mut mem = memory();
+    mem.write(CODE, &jump(CODE, CODE)).unwrap();
+    let mut cpu = Cpu::new(0);
+    cpu.set_breakpoint(CODE, true);
+    for _ in 0..2 {
+        cpu.reset();
+        cpu.set_pc(CODE);
+        let mut gate = Gate { open: true, waits: false, written: 0 };
+        let until = cpu.cycles() + 100;
+        assert_eq!(cpu.run(&mut mem, &mut gate, until), Stop::Breakpoint { pc: CODE });
+    }
 }
