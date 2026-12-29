@@ -202,9 +202,11 @@ impl<M: Model> Fleet<M> {
             if !is_clock && is_new {
                 member.waves.set(input, level);
             }
-            reached |= u64::from(is_clock || is_behind || member.waves.is_taken()) << index;
             // what is left of its block, if it goes on with it
-            member.horizon = member.waves.next_event().and(member.waves.last_time()).unwrap_or(self.now);
+            let horizon = member.waves.next_event().and(member.waves.last_time()).unwrap_or(self.now);
+            // others have counted on what it had until its horizon
+            let is_shorter = std::mem::replace(&mut member.horizon, horizon) > horizon;
+            reached |= u64::from(is_clock || is_behind || is_shorter || member.waves.is_taken()) << index;
         }
         for member in self.members.iter_mut().filter(|member| is_clock && !member.waves.is_unused(input)) {
             member.waves.set(input, level);
