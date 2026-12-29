@@ -38,9 +38,9 @@ pub use args::{Arg, Args, Kind};
 pub use commands::{Answer, Command, Does, Wait};
 pub use desk::{Asked, Desk, Keep, Page};
 pub use line::HOLD;
-pub use pieces::is_program;
 #[cfg(target_os = "linux")]
 pub use line::hold;
+pub use pieces::is_program;
 pub use serial::Terminal;
 pub use session::{Drawn, Live, Session, Watch, turn};
 pub use wire::{Remote, keep_apart, running};

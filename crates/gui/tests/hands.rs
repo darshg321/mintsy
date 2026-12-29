@@ -491,7 +491,6 @@ fn a_problem_that_is_ignored_is_not_counted_but_still_shown() {
     bench.wait("both problems", |app| app.now.serious().count() >= 2);
     bench.pass(100);
     bench.key(CTRL_SHIFT, Key::D);
-    let count = bench.app().now.serious().count();
     let message = bench.app().now.serious().next().unwrap().message.clone();
     let at = bench.harness.get_all_by_label(&message).next().unwrap().rect().center();
     bench.harness.event(Event::PointerMoved(at));
@@ -507,7 +506,8 @@ fn a_problem_that_is_ignored_is_not_counted_but_still_shown() {
     }
     bench.harness.step();
     bench.click_on("Ignore it for this project");
-    bench.wait("one less", |app| app.now.serious().count() < count);
+    // others may come meanwhile, as the board goes on
+    bench.wait("it to be gone", |app| app.now.serious().all(|problem| problem.message != message));
     assert!(bench.is_there("1 ignored for this project"));
 }
 
@@ -585,7 +585,12 @@ fn a_program_in_several_files_is_dropped_at_once() {
     let mut app = vec![0; 300];
     app[0] = 0xE9;
     app[0x20..0x24].copy_from_slice(&0xABCD_5432_u32.to_le_bytes());
-    let files = [put("current.bin", &app), put("0-bootloader.bin", &[0xE9; 9]), put("notes.pdf", b""), put("8000-partitions.bin", b"\xAA\x50")];
+    let files = [
+        put("current.bin", &app),
+        put("0-bootloader.bin", &[0xE9; 9]),
+        put("notes.pdf", b""),
+        put("8000-partitions.bin", b"\xAA\x50"),
+    ];
     // somebody drops them on the window: the picture that is no program does not matter
     #[derive(Debug)]
     struct Dropped(std::path::PathBuf);
@@ -638,7 +643,16 @@ fn a_knob_is_turned_with_the_wheel_and_around() {
     let label = bench.harness.query_all_by_label_contains("Knob RV").next().unwrap().accesskit_node().label().unwrap();
     let knob = label.rsplit_once(',').unwrap().0.trim_start_matches("Knob ").split(' ').next().unwrap().to_owned();
     let place = |bench: &Bench| bench.harness.query_all_by_label_contains(&format!("Knob {knob}")).next().unwrap().rect();
-    let stands = |bench: &Bench| bench.harness.query_all_by_label_contains(&format!("Knob {knob}")).next().unwrap().accesskit_node().numeric_value().unwrap();
+    let stands = |bench: &Bench| {
+        bench
+            .harness
+            .query_all_by_label_contains(&format!("Knob {knob}"))
+            .next()
+            .unwrap()
+            .accesskit_node()
+            .numeric_value()
+            .unwrap()
+    };
     let (at, before, view) = (place(&bench).center(), stands(&bench), place(&bench));
     bench.harness.event(Event::PointerMoved(at));
     bench.harness.step();
@@ -646,6 +660,7 @@ fn a_knob_is_turned_with_the_wheel_and_around() {
         unit: egui::MouseWheelUnit::Line,
         delta: vec2(0.0, lines),
         phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Wheel,
         modifiers: Modifiers::NONE,
     };
     for _ in 0..2 {

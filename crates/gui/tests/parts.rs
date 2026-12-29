@@ -6,6 +6,7 @@ use eframe::egui;
 use egui::accesskit::Role;
 use egui::{Event, Key, Modifiers, PointerButton, pos2};
 use egui_kittest::kittest::Queryable as _;
+use gui::stage::Thing;
 use serde_json::json;
 
 /// A regulator that nobody knows, and one of the library.
@@ -172,6 +173,26 @@ fn something_new_goes_into_any_connector() {
 }
 
 /// The same project again, after a change in `KiCad`: the board is switched on as it is drawn now.
+/// The display of the demo board: its module lies as in the hand, and somebody can turn it all the same.
+#[test]
+fn the_picture_of_a_display_can_be_turned() {
+    let mut bench = Bench::empty(gui::shelf::Shelf::none());
+    bench.app_mut().look(concat!(env!("CARGO_MANIFEST_DIR"), "/../../boards/demo/board.toml"));
+    bench.wait("the board", |app| app.now.screens.contains_key("DS1"));
+    let size = |app: &gui::app::App| app.now.screens.get("DS1").map(|screen| (screen.width, screen.height));
+    assert_eq!((size(bench.app()), &bench.app().now.state("DS1")["turned"]), (Some((128, 64)), &serde_json::json!(0)));
+    bench.app_mut().choose(Some(Thing::part("DS1")));
+    bench.wait_for("Turn its picture");
+    bench.click_on("Turn its picture");
+    bench.wait("it to stand on its side", |app| size(app) == Some((64, 128)) && app.now.state("DS1")["turned"] == 90);
+    for _ in 0..3 {
+        let before = bench.app().now.state("DS1")["turned"].clone();
+        bench.click_on("Turn its picture");
+        bench.wait("the next quarter", |app| app.now.state("DS1")["turned"] != before);
+    }
+    assert_eq!(size(bench.app()), Some((128, 64)), "four quarters are none");
+}
+
 #[test]
 fn a_board_that_is_opened_again_is_read_again() {
     let mut bench = bench();

@@ -204,6 +204,11 @@ fn title(ui: &mut Ui, name: &str, about: &str) {
         ui.label(about);
     });
 }
+/// The picture of a display a quarter further, clockwise. It is kept with the project.
+pub fn turn_picture(now: &Now, name: &str) -> Done {
+    let turned = now.state(name)["turned"].as_u64().unwrap_or(0);
+    Done::Tell("set", json!({ "part": name, "key": "turned", "value": (turned + 90) % 360 }))
+}
 /// What a hand can do to a part.
 fn hand(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, name: &str, done: &mut Option<Done>) {
     match board.control(name).map(|control| &control.is) {
@@ -226,6 +231,9 @@ fn hand(ui: &mut Ui, board: &Board, now: &Now, hands: &Hands, keys: &Keys, name:
             }
         }
         _ => {}
+    }
+    if now.screens.contains_key(name) && line(ui, "Turn its picture", "") {
+        *done = Some(turn_picture(now, name));
     }
     for plug in board.plugs.iter().filter(|plug| plug.name == name || plug.at.iter().any(|at| at == name)) {
         let is_in = now.is_in(&plug.name);

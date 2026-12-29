@@ -306,7 +306,7 @@ fn knob(
     if response.hovered() {
         let rest = ui.scope_id().with(("wheel", part));
         let moved = notches(ui) + ui.data(|data| data.get_temp::<f32>(rest)).unwrap_or(0.0);
-        // a touchpad sends many small ones
+        // some wheels turn in small parts of a step
         let steps = if clicks { moved.trunc() } else { moved };
         let goes = steps != 0.0 && (key * steps).abs() >= 0.02;
         ui.data_mut(|data| {
@@ -335,12 +335,14 @@ fn knob(
     response.on_hover_ui(|ui| icons::hint(ui, &format!("{name}, {stands}"), "Drag or wheel"));
 }
 
-/// How far the wheel has been turned since the last picture, away from the hand.
+/// How far the wheel has been turned since the last picture, away from the hand. Two fingers on a touchpad move the board, over a knob too.
 fn notches(ui: &Ui) -> f32 {
     ui.input(|input| {
         let turned = |event: &egui::Event| match event {
-            egui::Event::MouseWheel { unit, delta, modifiers, .. } if !modifiers.command => {
-                Some(if *unit == egui::MouseWheelUnit::Point { delta.y / 50.0 } else { delta.y })
+            egui::Event::MouseWheel { unit, delta, modifiers, .. }
+                if !modifiers.command && *unit != egui::MouseWheelUnit::Point =>
+            {
+                Some(delta.y)
             }
             _ => None,
         };

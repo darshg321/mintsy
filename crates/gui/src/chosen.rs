@@ -213,7 +213,8 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
     }
     if let Some(settings) = board.settings.get(name) {
         // plugs and buttons have a place of their own
-        let own: Vec<_> = settings.iter().filter(|setting| !["connected", "closed"].contains(&setting.key.as_str())).collect();
+        let own: Vec<_> =
+            settings.iter().filter(|setting| !["connected", "closed", "turned"].contains(&setting.key.as_str())).collect();
         if !own.is_empty() {
             rule(ui);
             for setting in own {
@@ -227,6 +228,9 @@ fn part(app: &mut App, ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: O
         let (field, _) = ui.allocate_exact_size(egui::vec2(wide, wide * 0.75), egui::Sense::hover());
         ui.painter().rect_filled(field, 4.0, crate::signs::SCREEN);
         app.stage.show_picture(ui, name, field);
+        if now.screens.contains_key(name) && link(ui, "Turn its picture").on_hover_text("By a quarter. It is kept").clicked() {
+            app.carry_out(crate::menus::turn_picture(now, name));
+        }
     }
     let reads =
         app.detail.part.look(&app.link, if now.running { EVERY } else { EVERY * 5 }, "part", || json!({ "part": name })).cloned();
@@ -382,7 +386,8 @@ fn pins(ui: &mut Ui, board: &Board, now: &Now, name: &str, pad: Option<&str>, re
     let width = |ui: &Ui, text: String| ui.painter().layout_no_wrap(text, theme::mono(), c.ink).size().x;
     let level = |pin: &board::PinSpec| pin.net.as_ref().and_then(|net| board.net(net)).map(|net| volts(now.volts(net)));
     let value = spec.pins.iter().filter_map(level).map(|text| width(ui, text)).fold(0.0, f32::max);
-    let current = spec.pins.iter().filter_map(|pin| amps_of(&pin.number)).map(|amps| width(ui, self::amps(amps))).fold(0.0, f32::max);
+    let current =
+        spec.pins.iter().filter_map(|pin| amps_of(&pin.number)).map(|amps| width(ui, self::amps(amps))).fold(0.0, f32::max);
     let kept = ui.scope_id().with(("columns", name));
     let [value, current] = ui.data_mut(|data| {
         let widest: &mut [f32; 2] = data.get_temp_mut_or_default(kept);

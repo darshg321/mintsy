@@ -2,6 +2,9 @@
 //! module: from the body that the footprint draws beside the pins, or from the order of the pins on a header, on which a module
 //! can only sit in one way. But through the holes of a header it can come from either side. One that is drawn on the back is there
 //! because the module is; one on the front says nothing, so there the picture stays as the chip gives it, and somebody can turn it.
+//!
+//! What hangs upside down is turned for that. A display that stands on its side, as on a Corne, is read by whoever turns his head: its
+//! picture stays as he sees it then.
 use board::{BoardSpec, Edge, Mount, Screen};
 use kicad::{Drawing, PartDrawing};
 use std::collections::BTreeMap;
@@ -83,8 +86,8 @@ fn turns(mount: &Mount, footprint: &Footprint, pad_of: impl Fn(&str) -> Option<S
     Some(turn(reads, towards([to_x - x, to_y - y])))
 }
 
-/// For each display that lies otherwise than in the hand: by how many degrees its picture is turned clockwise, as somebody sees it
-/// who looks at the side of the board on which the display is. `mounts` by part, `sits_at` where plugs are.
+/// The displays that hang upside down, and by how many degrees their pictures are turned for that, as somebody sees them who looks at the
+/// side of the board on which the display is. `mounts` by part, `sits_at` where plugs are.
 pub fn turned(
     spec: &BoardSpec,
     mounts: &BTreeMap<String, Mount>,
@@ -106,7 +109,7 @@ pub fn turned(
             let net = net(role)?;
             at.pins.iter().find(|pin| pin.net.as_ref() == Some(&net)).map(|pin| pin.number.clone())
         })?;
-        (quarters > 0).then(|| (name.clone(), u16::from(quarters) * 90))
+        (quarters == 2).then(|| (name.clone(), 180))
     });
     turned.collect()
 }

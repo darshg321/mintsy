@@ -180,7 +180,8 @@ pub fn program(world: &mut World, args: &Args) -> Result {
     } else {
         old
     };
-    let file = if pieces.is_empty() { given.first().map_or_default(PathBuf::from) } else { world.keep_image(&processor, &pieces)? };
+    let file =
+        if pieces.is_empty() { given.first().map_or_default(PathBuf::from) } else { world.keep_image(&processor, &pieces)? };
     let program = Program {
         processor: processor.clone(),
         file,

@@ -73,7 +73,10 @@ fn read_list(file: &Path) -> Option<Vec<(u64, String)>> {
         of_idf.chain(parts.filter_map(|part| Some((part["offset"].as_u64()?, part["path"].as_str()?.to_owned())))).collect()
     } else {
         // "--flash_mode dio --flash_size 2MB", then a line for each file
-        text.lines().filter_map(|line| line.split_once(' ')).filter_map(|(at, file)| Some((number(at)?, file.trim().to_owned()))).collect()
+        text.lines()
+            .filter_map(|line| line.split_once(' '))
+            .filter_map(|(at, file)| Some((number(at)?, file.trim().to_owned())))
+            .collect()
     };
     (!entries.is_empty()).then_some(entries)
 }
@@ -273,9 +276,9 @@ pub fn image(pieces: &[Piece]) -> Vec<u8> {
     }
     image
 }
-/// What the image is called: after the largest of them, which is the application.
+/// What the image is called: after the application, or the largest of them.
 pub fn name(pieces: &[Piece]) -> String {
-    let main = pieces.iter().max_by_key(|piece| piece.bytes.len());
+    let main = pieces.iter().max_by_key(|piece| (is_app(&piece.bytes), piece.bytes.len()));
     let stem = main.and_then(|piece| piece.file.file_stem()).map_or_default(|stem| stem.to_string_lossy().into_owned());
     format!("{}{MERGED}", stem.trim_end_matches(".merged"))
 }
@@ -354,7 +357,9 @@ mod tests {
         let image = image(&pieces);
         assert_eq!((image.len(), image[0], image[600], image[0x8000]), (0x1_0000 + 5000, IMAGE, 0xFF, 0xAA));
         assert_eq!((name(&pieces).as_str(), image[0x1_0000 + 4999]), ("10000-current.merged.bin", 7));
-        for (name, at) in [("app_0x210000.bin", Some(0x21_0000)), ("2024-firmware.bin", None), ("firmware.bin", None), ("ada.bin", None)] {
+        for (name, at) in
+            [("app_0x210000.bin", Some(0x21_0000)), ("2024-firmware.bin", None), ("firmware.bin", None), ("ada.bin", None)]
+        {
             assert_eq!(in_name(Path::new(name)), at, "{name}");
         }
     }
@@ -396,7 +401,10 @@ mod tests {
         // no list, but names that say it; and one that has all of it already
         empty.put("0-bootloader.bin", &loader());
         empty.put("10000-current.bin", &app());
-        assert_eq!(places(std::slice::from_ref(&given)), [(0, "0-bootloader.bin".into()), (0x1_0000, "10000-current.bin".into())]);
+        assert_eq!(
+            places(std::slice::from_ref(&given)),
+            [(0, "0-bootloader.bin".into()), (0x1_0000, "10000-current.bin".into())]
+        );
         assert!(is_program(&empty.0) && is_program(&folder.0));
         empty.put("x.ino.merged.bin", &[1, 2, 3]);
         let whole = gather(&[given]).unwrap();
