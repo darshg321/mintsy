@@ -56,10 +56,9 @@ impl Triggers {
     pub fn enter(&mut self) {
         self.control = if self.control & MTE != 0 { MPTE } else { 0 };
     }
+    /// "The value of mpte is automatically popped back" (C3 TRM, register 1.11), a zero as well.
     pub fn leave(&mut self) {
-        if self.control & MPTE != 0 {
-            self.control |= MTE;
-        }
+        self.control = if self.control & MPTE != 0 { MTE } else { 0 };
     }
 
     fn active(&self, what: u32) -> impl Iterator<Item = &(u32, u32)> {
@@ -120,6 +119,20 @@ fn mask(control: u32, value: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A handler may switch them on for itself: after MRET they are as they were before the trap.
+    #[test]
+    fn a_trap_and_its_end_leave_the_switch_as_it_was() {
+        for before in [0, MTE] {
+            let mut triggers = Triggers::new(8);
+            triggers.write(0x7A5, before);
+            triggers.enter();
+            assert_eq!(triggers.read(0x7A5), Some(before << 4));
+            triggers.write(0x7A5, before << 4 | MTE);
+            triggers.leave();
+            assert_eq!(triggers.read(0x7A5), Some(before));
+        }
+    }
 
     /// As ESP-IDF watches the end of a stack: 32 bytes from 0x3FC8_1020 on, stores, machine mode.
     #[test]
