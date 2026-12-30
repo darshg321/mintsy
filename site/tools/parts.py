@@ -27,9 +27,8 @@ def choices(facts):
     for file in files:
         theme = tomllib.loads(file.read_text())
         table = theme["colours"]
-        dots = "".join(f'<i style="background:{table[name]}"></i>' for name in ("panel", "ink", "accent", "warning", "error"))
-        out.append(f'<label><input type="radio" name="theme" id="theme-{file.stem}"><span style="background:{table["ground"]};color:{table["ink"]}">'
-                   f'{html.escape(theme["name"])}<b>{dots}</b></span></label>')
+        out.append(f'<label title="{html.escape(theme["name"])}"><input type="radio" name="theme" id="theme-{file.stem}"><span style="background:{table["ground"]}">'
+                   f'<i style="background:{table["accent"]}"></i><b class="unseen">{html.escape(theme["name"])}</b></span></label>')
     return "".join(out)
 
 
@@ -52,14 +51,53 @@ def said(name):
     return make
 
 
-def quote(facts):
-    """One figure of one entry, as the library has it."""
+# In which package each family is drawn: one that the library has for it.
+PACKAGES = {"AVR": ("qfp", 32), "ECP5": ("bga", 256), "ESP32-C3": ("qfn", 32), "ESP32-S3": ("qfn", 56), "iCE40": ("qfn", 48), "RP2040": ("qfn", 56),
+            "STM32F1": ("qfp", 48), "STM32F4": ("qfp", 64)}
+
+
+def package(kind, pins):
+    """A package from above, in thin lines."""
+    if kind == "bga":
+        side = round(pins ** .5)
+        balls = "".join(f"M{12 + at * 40 / (side - 1):.1f} {12 + row * 40 / (side - 1):.1f}h0" for row in range(side) for at in range(side))
+        return f'<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="6.5" y="6.5" width="51" height="51" rx="2"/><path stroke-width="1.5" d="{balls}"/></svg>'
+    side = pins // 4
+    body, reach = (12.5, 6) if kind == "qfp" else (7.5, -4)
+    room = 64 - 2 * body - 8
+    legs = ""
+    for at in range(side):
+        along = body + 4 + at * room / (side - 1)
+        legs += (f"M{along:.1f} {body - reach if reach > 0 else body + 1.5:.1f}v{abs(reach)}M{along:.1f} {64 - body if reach > 0 else 64 - body - 5.5:.1f}v{abs(reach)}"
+                 f"M{body - reach if reach > 0 else body + 1.5:.1f} {along:.1f}h{abs(reach)}M{64 - body if reach > 0 else 64 - body - 5.5:.1f} {along:.1f}h{abs(reach)}")
+    middle = f'<circle cx="{body + 6}" cy="{body + 6}" r="1.6"/>' if kind == "qfp" else '<rect x="20.5" y="20.5" width="23" height="23"/>'
+    return f'<svg viewBox="0 0 64 64" aria-hidden="true"><rect x="{body}" y="{body}" width="{64 - 2 * body}" height="{64 - 2 * body}" rx="2"/>{middle}<path d="{legs}"/></svg>'
+
+
+def chips(facts):
+    """The families of processors that run their programs."""
+    names = re.split(r", | and ", families(facts))
+    if left := set(names) ^ set(PACKAGES):
+        raise SystemExit(f"PACKAGES in tools/parts.py does not fit the library: {', '.join(sorted(left))}")
+    return "<ul>" + "".join(f"<li>{package(*PACKAGES[name])}{html.escape(name)}</li>" for name in names) + "</ul>"
+
+
+def cards(facts):
+    """Three ways further from the front page, each with a figure of its own."""
     entry = next(entry for entry in facts["entries"] if entry["name"] == "TMP117")
     rule, sheet = entry["rules"]["active_ua"], entry["datasheet"][0]
-    return (f'<div class="quote"><div><small>TMP117, supply current while it measures</small><p class="big">{rule["value"]} µA</p></div>'
-            f'<div><small>{html.escape(sheet["title"])}, revision {html.escape(sheet["revision"])}, page {rule["page"]}, {html.escape(rule["source"])}</small>'
-            f'<blockquote>{html.escape(rule["quote"])}</blockquote></div>'
-            f'<div><small>Compared with the document by</small><p>somebody other than the author, {html.escape(entry["checked"].split(",")[0])}</p></div></div>')
+    calls = data(facts, "trial")
+    begin, end = calls[0][0], calls[-1][0]
+    strokes = "".join(f"M{(at - begin) / (end - begin) * 1000:.1f} {40 if wrong else 12}V60" for at, _, wrong in calls)
+    lacks = "".join(f"<li>{SIGNS['not here']}{html.escape(what)}</li>" for what in ("radio", "the inside of a transistor", "exact temperatures"))
+    whole = [("library.html", f'<p class="big">{rule["value"]} µA</p><p>{html.escape(sheet["title"])}, page {rule["page"]}<br>“{html.escape(rule["quote"])}”</p>',
+              "Every figure has a page", f"{facts['parts']} parts, {facts['with_sheet']} of them written from a datasheet."),
+             ("agents.html", f'<svg class="ticks" viewBox="0 0 1000 60" preserveAspectRatio="none" aria-hidden="true"><path class="axis" d="M0 60H1000"/><path d="{strokes}"/></svg>'
+              f'<p class="ends"><span>0:00</span><span>{len(calls)} calls</span><span>{(end - begin) // 60:.0f}:{(end - begin) % 60:02.0f}</span></p>',
+              "Everything is a command", "An agent taught it an unknown sensor in seven minutes, over MCP."),
+             ("limits.html", f"<ul>{lacks}</ul>", "What it does not know", "The plain list of what is left out or only estimated.")]
+    return '<section class="cards wide" aria-label="More about it">' + "".join(
+        f'<a class="card" href="@/{to}"><div class="art">{art}</div><div class="words"><h3>{title}</h3><p>{text}</p></div></a>' for to, art, title, text in whole) + "</section>"
 
 
 def verdicts(facts):
@@ -92,11 +130,6 @@ def trial(facts):
     return (f'<figure class="shot"><div class="trial" tabindex="0"><svg viewBox="0 0 {wide} {line + 28}" role="img" aria-label="Timeline of {len(calls)} calls in {end // 60:.0f} minutes and {end % 60:.0f} seconds">'
             f'{notes}{ticks}<path class="axis" d="M0 {line}.5H{wide}"/>{minutes}</svg></div>'
             f'<figcaption>{len(calls)} calls to mintsy, {end // 60:.0f} minutes and {end % 60:.0f} seconds from the first to the last. Each stroke is one. Between them the agent thinks, reads and writes. Short strokes were refused, with a sentence that says what to do instead.</figcaption></figure>')
-
-
-def gaps(facts):
-    points = data(facts, "gaps")
-    return '<ul class="gaps">' + "".join(f"<li><b>{html.escape(what)}</b> <span>{html.escape(why.replace('FAMILIES', families(facts)))}</span></li>" for what, why in points) + "</ul>"
 
 
 def entry(facts):
@@ -261,7 +294,7 @@ def sizes(facts):
         one = facts["packages"][kind]
         file = one["file"].name
         typed = command.format(file, re.sub(r"\.tar\..*", "", file))
-        out.append(f'<div><h2>{title}</h2><p><a class="button" href="files/{file}" download>Download the {"package" if kind == "deb" else "archive"}, {one["size"]}</a></p>'
+        out.append(f'<div><h2>{title}</h2><p><a class="button{' first-choice' if kind == "deb" else ''}" href="files/{file}" download>Download the {"package" if kind == "deb" else "archive"}, {one["size"]}</a></p>'
                    f'<p class="small quiet">{how}</p><pre class="said" tabindex="0"><b>{html.escape(typed)}</b></pre>'
                    f'<p class="sum"><span>SHA-256</span> {one["sum"]}</p></div>')
     return f'<div class="rows packages" style="--n:2">{"".join(out)}</div>'
@@ -368,8 +401,8 @@ def spectrum(facts):
 
 
 PARTS = {"ours": lambda facts: boards(facts, True), "clock": clock, "follow": lambda facts: signals.follow(facts["here"] / "data/signals.json"), "edge": edge, "spectrum": spectrum, "boards": boards, "credits": credits, "theme_credits": theme_credits, "processors": processors, "commands": commands, "tools": tools, "guide_entry": guide("entry"), "guide_model": guide("model"), "guide_test": guide("test"), "sizes": sizes,
-         "themes": choices, "iceprog": said("iceprog"), "swapped": said("swapped"), "loaded": said("loaded"), "quote": quote, "verdicts": verdicts, "trial": trial,
-         "gaps": gaps, "entry": entry, "proofs": proofs, "makers": makers, "folklore": folklore, "shelf": shelf, "limits": limits}
+         "themes": choices, "iceprog": said("iceprog"), "swapped": said("swapped"), "loaded": said("loaded"), "chips": chips, "cards": cards, "verdicts": verdicts, "trial": trial,
+         "entry": entry, "proofs": proofs, "makers": makers, "folklore": folklore, "shelf": shelf, "limits": limits}
 
 
 def part(facts, name):

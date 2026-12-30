@@ -36,6 +36,8 @@ for (const shot of document.querySelectorAll("[data-film]")) {
   shot.querySelector("a.film")?.remove();
   show();
   new IntersectionObserver(([seen]) => {
+    // Its place may have been taken by the board itself.
+    if (!shot.contains(still)) return;
     if (!seen.isIntersecting) video?.pause();
     else if (!stopped) play();
   }, { threshold: 0.35 }).observe(shot);
@@ -43,9 +45,13 @@ for (const shot of document.querySelectorAll("[data-film]")) {
 
 // A board that runs in the page itself, only after somebody has asked for it.
 for (const place of document.querySelectorAll("[data-live]")) {
-  place.querySelector("a.button").addEventListener("click", event => {
+  place.querySelector("[data-start]")?.addEventListener("click", event => {
+    if (event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     const still = place.querySelector("picture");
+    place.querySelector("video")?.pause();
+    place.querySelector(".shot button")?.remove();
+    place.querySelector("figcaption")?.replaceChildren("Everything is computed on your computer.");
     const { width, height } = place.querySelector("img");
     const frame = document.createElement("iframe");
     Object.assign(frame, { src: place.dataset.live, title: "Mintsy with the demo board" });
@@ -55,3 +61,9 @@ for (const place of document.querySelectorAll("[data-live]")) {
     event.currentTarget.remove();
   });
 }
+
+// The keys that stand on the buttons.
+addEventListener("keydown", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.target.closest?.("input:not([type=radio]), textarea, select")) return;
+  [...document.querySelectorAll("a[data-key]")].find(one => one.dataset.key === event.key.toLowerCase() && one.offsetParent)?.click();
+});

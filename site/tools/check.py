@@ -132,7 +132,7 @@ def contrast(one, other):
 
 
 def colours():
-    for name, theme in build.themes().items():
+    for name, theme in (build.themes() | {f"mintsy page, {kind}": theme for kind, theme in build.own().items()}).items():
         table = dict(re.findall(r"--([\w-]+):(#\w+)", build.colours(theme)))
         for front, back, least in (("ink", "ground", 4.5), ("dim", "ground", 4.5), ("dim", "panel", 4.5), ("dim", "field", 4.5), ("accent", "ground", 4.5),
                                    ("on-accent", "accent", 4.5), ("trace", "ground", 1.5), ("warning", "ground", 3)):
@@ -190,7 +190,7 @@ def in_browser():
 
 
 def live():
-    """Whether the board at the end of the front page starts when somebody asks for it."""
+    """Whether the board on the front page starts when somebody asks for it."""
     from browser import Browser, served
     if not (SITE / "try").exists():
         print("note: no online version here, the live board was not tried")
@@ -198,7 +198,7 @@ def live():
     with served(SITE) as address, Browser(webgl=True) as browser:
         page = browser.page(1280, 900)
         page.open(f"{address}/index.html")
-        page.run("document.querySelector('.live a.button').click()")
+        page.run("document.querySelector('.live [data-start]').click()")
         for _ in range(60):
             time.sleep(1)
             seconds = page.run("document.querySelector('.live iframe').contentWindow.mintsy?.about?.()?.seconds ?? 0")
