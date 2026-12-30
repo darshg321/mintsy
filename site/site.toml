@@ -15,3 +15,22 @@ trial_lines = 428
 tested = "Ubuntu 22.04 and 24.04, Debian 12, Fedora 45 and Arch Linux"
 # What the .deb takes on the disk; asked from the package itself, if it is there.
 installed = "81 MB"
+
+# The grounds and lines of the page, calmer than those of the app, which looks sunk into it. Everything else is from the themes "Mintsy dark" and "Mintsy light".
+[dark]
+ground = "#1b1d20"
+panel = "#1f2124"
+field = "#141618"
+hover = "#282b2f"
+line = "#2a2d31"
+ink = "#eceef0"
+dim = "#a0a6ae"
+
+[light]
+ground = "#fcfcfb"
+panel = "#f6f6f4"
+field = "#ffffff"
+hover = "#eff0ef"
+line = "#e5e6e8"
+ink = "#131416"
+dim = "#595e67"

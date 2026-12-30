@@ -45,7 +45,9 @@ def colours(theme):
     table = theme["colours"] | theme["board"]
     dark = theme["dark"]
     table["on-accent"] = table["ground"] if dark else "#ffffff"
-    table["rim"] = mix(table["ink"], table["ground"], .17)
+    table["rim"] = mix(table["ink"], table["ground"], .15)
+    table["node"] = mix(table["ink"], table["ground"], .3)
+    table["dots"] = mix(table["ink"], table["ground"], .13)
     table["trace"] = mix(table["ink"], table["ground"], .42)
     return "".join(f"--{name}:{value};" for name, value in table.items()) + f"color-scheme:{'dark' if dark else 'light'}"
 
@@ -55,13 +57,22 @@ def themes():
     return {file.stem: tomllib.loads(file.read_text()) for file in files}
 
 
+def own():
+    """The two themes of the page itself: those of the app, with the calmer grounds and lines of site.toml."""
+    every, mine = themes(), tomllib.loads((HERE / "site.toml").read_text())
+    return {kind: every[f"mintsy-{kind}"] | {"colours": every[f"mintsy-{kind}"]["colours"] | mine[kind]} for kind in ("dark", "light")}
+
+
 def style():
-    every = themes()
+    every, page = themes(), own()
     # Dark first. The light one follows the computer, and the choice of a theme on the front page beats both.
-    out = [f":root{{{colours(every['mintsy-dark'])}}}",
-           f"@media (prefers-color-scheme:light){{:root{{{colours(every['mintsy-light'])}}}}}"]
+    out = [f":root{{{colours(page['dark'])}}}", f"@media (prefers-color-scheme:light){{:root{{{colours(page['light'])}}}}}"]
     out += [f":root:has(#theme-{name}:checked){{{colours(theme)}}}" for name, theme in every.items()]
-    return "\n".join(out) + "\n" + (HERE / "style.css").read_text()
+    sheet = (HERE / "style.css").read_text()
+    # A theme that is chosen would win over a measure of the same name.
+    if both := set(re.findall(r"(--[\w-]+):", colours(page["dark"]))) & set(re.findall(r"(?:^|[{;])\s*(--[\w-]+):", sheet, re.M)):
+        raise SystemExit(f"style.css sets what is a colour of the themes: {', '.join(sorted(both))}")
+    return "\n".join(out) + "\n" + sheet
 
 
 class Page:
@@ -105,7 +116,7 @@ class Site:
         picture = (f'<picture>{self.sources(name, up)}<img src="{up}media/{name}.webp" width="{wide}" height="{tall}" '
                    f'alt="{html.escape(alt)}" decoding="async"{late}{soon}></picture>')
         below = f"<figcaption>{caption.strip()}</figcaption>" if caption.strip() else ""
-        return f'<figure class="shot"{inner}>{picture}{below}</figure>'
+        return f'<figure class="shot" style="--w:{wide};--h:{tall}"{inner}>{picture}{below}</figure>'
 
     def clip(self, up, name, alt, caption):
         """A picture that a script turns into a moving one. Without the script, or for who wants less motion, it stays a picture with a link."""
@@ -163,7 +174,7 @@ class Site:
         mark = (HERE / "mark.svg").read_text()
         menu = "".join(self.links(MENU, page))
         ends = f'<a href="{page.up}{self.facts["try"]}">Try it online</a>'
-        get = f'<a class="button" href="{page.up}download.html">Download</a>'
+        get = f'<a class="button" href="{page.up}download.html" data-key="d">Download <kbd>D</kbd></a>'
         foot = "".join(
             f"<div><h2>{title}</h2><ul>{''.join(f'<li>{link}</li>' for link in self.links(entries, page))}</ul></div>" for title, entries in FOOT)
         title = "Mintsy" if page.file == "index.html" else f"{page.title} - Mintsy"
@@ -176,7 +187,7 @@ class Site:
 <meta name="description" content="{html.escape(page.about)}">
 <meta name="color-scheme" content="dark light">
 <link rel="icon" href="{page.up}mark.svg" type="image/svg+xml">
-<link rel="preload" href="{page.up}type/park.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="{page.up}type/{"serif-italic" if page.file == "index.html" else "serif"}.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="preload" href="{page.up}type/plex.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{page.up}style.css">
 <script src="{page.up}site.js" defer></script>
@@ -184,7 +195,7 @@ class Site:
 <body>
 <a class="skip" href="#main">To the content</a>
 <header class="head"><div class="wide">
-<a class="name" href="{page.up}index.html">{mark}mintsy</a>
+<a class="name" href="{page.up}index.html">{mark}Mintsy</a>
 <nav aria-label="Main">{menu}<span class="gap"></span>{ends}{get}</nav>
 <details><summary>Menu</summary><div>{menu}{ends}<a href="{page.up}download.html">Download</a></div></details>
 </div></header>
@@ -192,7 +203,7 @@ class Site:
 {body}
 </main>
 <footer class="foot"><div class="wide">
-<div><a class="name" href="{page.up}index.html">{mark}mintsy</a><p>{self.facts['about']}</p></div>
+<div><a class="name" href="{page.up}index.html">{mark}Mintsy</a><p>{self.facts['about']}</p></div>
 {foot}
 </div></footer>
 </body>
@@ -219,6 +230,7 @@ class Site:
         shutil.copy(HERE / "site.js", self.out)
         shutil.copy(HERE / "mark.svg", self.out)
         shutil.copytree(HERE / "type", self.out / "type")
+        shutil.copytree(HERE / "art", self.out / "art")
         (self.out / "media").mkdir()
         for name in sorted(self.used):
             shutil.copy(HERE / "media" / name, self.out / "media")

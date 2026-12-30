@@ -1,4 +1,5 @@
 """The lines between the sections of the site: real signals, recorded on a board in the simulator (data/signals.json, from record.py)."""
+import html
 import json
 
 WIDTH, HIGH, LOW = 4400, 6, 34
@@ -34,8 +35,8 @@ def draw(file, name):
         step = (end - start) / (len(values) - 1)
         path = [f"M0 {y(values[0]):.1f}"] + [f"L{x(start + at * step):.1f} {y(value):.1f}" for at, value in enumerate(values)] + [f"H{WIDTH}"]
         soft = ' class="soft"'
-    return (f'<div class="signal"><svg style="--from:{left:.0f}px" viewBox="0 0 {WIDTH} 40" width="{WIDTH}" height="40" aria-hidden="true"><path{soft} d="{"".join(path)}"/></svg>'
-            f'<p><span>{signal["says"]}</span><span>{signal["where"]}</span></p></div>')
+    return (f'<div class="signal wide" title="{html.escape(signal["says"])} ({html.escape(signal["where"])})"><svg style="--from:{left:.0f}px" viewBox="0 0 {WIDTH} 40" width="{WIDTH}" height="40" '
+            f'preserveAspectRatio="none" aria-hidden="true"><path{soft} d="{"".join(path)}"/></svg></div>')
 
 
 def follow(file):

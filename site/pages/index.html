@@ -1,145 +1,86 @@
 title: Mintsy
-about: mintsy runs your KiCad board with its real firmware on your computer. Press its buttons, plug in its cables, measure its nets and see what is wrong before you order it.
+about: Mintsy runs your KiCad board with its real firmware on your computer. Press its buttons, plug in its cables, measure its nets and see what is wrong before you order it.
 ---
-<section class="first wide">
-  <div class="say">
-    <h1>Switch it on before you order it.</h1>
-    <div>
-      <p class="lead">mintsy runs a KiCad board with its real, unmodified firmware on your computer. You press its buttons, plug in its cables and measure its nets. It tells you when something is wrong.</p>
-      <p class="buttons"><a class="button" href="@/download.html">Download for Linux</a> <a class="button plain" href="@/{{try}}">Try it in the browser</a></p>
-    </div>
-  </div>
-  <x-clip name="hero" alt="The app with a circuit board that fills the window: a display with a small game of bricks, a row of lights, three buttons and a knob. The pointer turns the knob and the bat follows; it presses a button and the ball flies; it presses another one and the display shows 25.0 degrees.">The demo board that comes with Mintsy. Its firmware runs on a model of the processor, reads the knob and the sensor, and draws on the display. In the game, the knob moves the bat.</x-clip>
+<section class="first live wide" data-live="{{live}}">
+  <div class="title"><h1>Switch it on before you order it</h1></div>
+  <p class="lead">Mintsy runs your KiCad board with its real firmware, on your computer.</p>
+  <p class="buttons"><a class="button first-choice" href="@/download.html" data-key="d">Download for Linux <kbd>D</kbd></a><x-if online> <a class="button" href="@/{{try}}" data-key="t" data-start>Try it here <kbd>T</kbd></a></x-if></p>
+  <div class="stage"><x-clip name="hero" alt="The app with a circuit board that fills the window: a display with a small game of bricks, a row of lights, three buttons and a knob. The pointer turns the knob and the bat follows; it presses a button and the ball flies; it presses another one and the display shows 25.0 degrees.">The demo board that comes with it.<x-if online> “Try it here” loads {{online_size}} and runs in your browser.</x-if></x-clip></div>
+</section>
+
+<section class="chips wide">
+  <h2>Runs the firmware that you would flash</h2>
+  <x-part name="chips"/>
 </section>
 
 <x-signal name="flash"/>
 
 <section class="idea wide">
   <div class="say">
-    <h2>The netlist decides what a pin touches.</h2>
-    <div class="quiet">
-      <p>Nobody writes down what the board should do. The firmware sets a pin, the pin drives a net, and only what hangs on that net notices. If two lines are crossed on the board, they are crossed here.</p>
+    <div>
+      <p class="tag"><svg viewBox="0 0 14 14" aria-hidden="true"><path d="M7 1v5M4 2.9a5 5 0 1 0 6 0"/></svg>Run</p>
+      <h2>Use it like the real one</h2>
+      <p>The firmware sets a pin, and whatever hangs on that net notices.</p>
     </div>
+    <p class="buttons"><a class="button" href="@/how.html">How it works</a></p>
   </div>
-  <div class="rows">
-    <div><h3>Your project</h3><p>The schematic and the board, straight from the files of KiCad 7 or later. KiCad does not have to be installed, and nothing in your project is changed.</p></div>
-    <div><h3>Your firmware</h3><p>The file that you would flash, instruction by instruction, on a model of the processor or FPGA it was built for.</p></div>
-    <div><h3>Every other chip</h3><p>{{parts}} entries in the library, {{with_sheet}} of them written from a datasheet: registers, supply limits, currents, and how long things take.</p></div>
-  </div>
-  <p><a class="more" href="@/how.html">How it works</a></p>
-</section>
-
-<x-signal name="bounce"/>
-
-<section class="idea beside wide">
-  <div class="say">
-    <h2>What a hand can do, you can do.</h2>
-    <p class="quiet">Buttons press where you press them. Switches slide, jumpers open, cables come out. Pull the USB plug and the board loses its power, unless a battery holds it up.</p>
-    <p class="quiet">Contacts bounce as real ones do. The line above is such a press, recorded on the board beside it.</p>
-  </div>
-  <x-clip name="hands" alt="The iCEBreaker, an FPGA board. The button at the lower left is kept down and a green light beside it is on; then a second button at the right goes down, and the light changes to red.">The iCEBreaker, an open FPGA board, with an example design by its makers that counts the buttons that are down: one is green, two are red. <a href="@/licences.html">Whose it is</a></x-clip>
+  <fieldset class="tabs" style="--n:4"><legend class="unseen">What you can do with a running board</legend>
+    <div class="tab"><input type="radio" name="run" id="run-press" checked>
+      <div class="words"><h3><label for="run-press">Press its buttons</label></h3><p>Turn knobs, pull cables. Contacts bounce as real ones do.</p></div>
+      <div class="stage"><x-clip name="hands" alt="The iCEBreaker, an FPGA board. The button at the lower left is kept down and a green light beside it is on; then a second button at the right goes down, and the light changes to red.">The iCEBreaker, an open FPGA board. <a href="@/licences.html">Whose it is</a></x-clip></div></div>
+    <div class="tab"><input type="radio" name="run" id="run-measure">
+      <div class="words"><h3><label for="run-measure">Measure any net</label></h3><p>Click a pad to record its volts, its levels and the bytes in them.</p></div>
+      <div class="stage"><x-shot name="measure" alt="Below the board, recorded signals of the flash memory with their decoded bytes; at the left the names of the nets.">The FPGA reads its design from the flash memory, 4.5 ms after power-on.</x-shot></div></div>
+    <div class="tab"><input type="radio" name="run" id="run-sheet">
+      <div class="words"><h3><label for="run-sheet">Read the live schematic</label></h3><p>Voltages stand at the nets, currents at the parts.</p></div>
+      <div class="stage"><x-shot name="both" alt="The board and one sheet of its schematic side by side. The same net is highlighted in both.">The clock of the I²C bus, chosen once and bright in both.</x-shot></div></div>
+    <div class="tab"><input type="radio" name="run" id="run-usb">
+      <div class="words"><h3><label for="run-usb">Flash it over USB</label></h3><p>Other programs find a real device in <code>/dev</code>. <a href="@/docs/usb.html">How</a></p></div>
+      <div class="stage"><x-part name="iceprog"/></div></div>
+  </fieldset>
 </section>
 
 <x-signal name="serial"/>
 
-<section class="idea beside turned wide">
-  <x-part name="iceprog"/>
+<section class="idea wide">
   <div class="say">
-    <h2>Every program sees a real board.</h2>
-    <p class="quiet">Install Mintsy on Linux and the simulated USB plug goes into your real computer. It finds a device, loads the usual driver, and gives it the usual name in <code>/dev</code>.</p>
-    <p class="quiet">The maker's flasher, a serial terminal, your own test script: they talk to it as to the real one, and none of them knows about Mintsy.</p>
-    <p class="quiet">Their patience is that of real time, though: if a board runs slower than that here, a tool that waits only for a moment can give up.</p>
-    <p><a class="more" href="@/docs/usb.html">USB and other programs</a></p>
+    <div>
+      <p class="tag"><svg viewBox="0 0 14 14" aria-hidden="true"><circle cx="6" cy="6" r="4.5"/><path d="m9.4 9.4 3.6 3.6"/></svg>Check</p>
+      <h2>Find the fault while it is still a file</h2>
+      <p>Every finding names the parts, the nets and the measured values.</p>
+    </div>
+    <p class="buttons"><a class="button" href="@/review.html">What it checks</a></p>
   </div>
+  <fieldset class="tabs" style="--n:3"><legend class="unseen">What it finds</legend>
+    <div class="tab"><input type="radio" name="check" id="check-copper" checked>
+      <div class="words"><h3><label for="check-copper">Copper is a part</label></h3><p>Traces ring, sag and couple as you drew them, while the firmware runs. <a href="@/physics.html">Physics</a></p></div>
+      <div class="stage"><x-shot name="layout" alt="The app with a board on which one line runs to and fro many times on its way to a small chip. Below it the answer: it comes from the layout, with ideal wires this does not happen.">This board passes the checks of KiCad. Its clock line is too long.</x-shot></div></div>
+    <div class="tab"><input type="radio" name="check" id="check-review">
+      <div class="words"><h3><label for="check-review">Can it be made?</label></h3><p>Checked against the limits of JLCPCB and PCBWay, with the number that decides.</p></div>
+      <div class="stage"><x-shot name="review" alt="The review of the demo board in the app: a list of remarks below the board, each with its measure.">The review of the demo board.</x-shot></div></div>
+    <div class="tab"><input type="radio" name="check" id="check-field">
+      <div class="words"><h3><label for="check-field">What does it radiate?</label></h3><p>The field at three metres against the limits for homes. An estimate, no measurement.</p></div>
+      <div class="stage"><x-shot name="radiation" alt="The demo board in the app; below it the estimated field over frequency as a line in a band, below the lines of the limits CISPR 32 class B and FCC part 15 class B, and a list of the strongest wires.">The line is the estimate, the band its range.</x-shot></div></div>
+  </fieldset>
 </section>
 
 <x-signal name="clock"/>
 
-<section class="idea wide">
-  <div class="say">
-    <h2>Measure anything. Nothing slips off.</h2>
-    <p class="quiet">Point at a pad and read its voltage. Click it to record it: levels, volts, and the bytes in them. Current, power and temperature of the parts, as far as their datasheets tell, the life of the battery, the picture on the monitor and the sound of the speaker are there as well.</p>
-  </div>
-  <x-shot name="measure" alt="Below the board, recorded signals of the flash memory with their decoded bytes; at the right the chosen net with its voltage and every pin on it.">The FPGA of the iCEBreaker reads its design from the flash memory, 4.5 ms after the board was switched on. Recordings open in PulseView and GTKWave.</x-shot>
-</section>
-
-<section class="idea beside wide">
-  <div class="say">
-    <h2>The schematic is live too.</h2>
-    <p class="quiet">Voltages stand at the nets, currents at the parts, and a supply that is dead looks dead. What you choose on the board is chosen in the schematic.</p>
-  </div>
-  <x-shot name="both" alt="The board and one sheet of its schematic side by side. The same net is highlighted in both.">The clock of the I²C bus, chosen once and bright in both.</x-shot>
-</section>
+<x-part name="cards"/>
 
 <section class="idea wide">
   <div class="say">
-    <h2>Copper is a part.</h2>
     <div>
-      <p class="quiet">A trace has resistance, inductance and neighbours. Mintsy works them out from the copper as you drew it and puts them into the circuit that runs. Your firmware decides which clocks and edges there are, so the ringing, the sagging supply and the radiated field belong to this board with this program.</p>
-      <p><a class="more" href="@/physics.html">Physics of the copper</a></p>
+      <h2>Yours to look at all day</h2>
+      <p>The app has {{themes}} themes, and your own is a short file. Choose one and this page wears it.</p>
     </div>
+    <fieldset class="themes"><legend class="unseen">Theme of this page</legend><x-part name="themes"/></fieldset>
   </div>
-  <x-shot name="layout" alt="The app with a board on which one line runs to and fro many times on its way to a small chip. Below it the answer: it comes from the layout, with ideal wires this does not happen.">This board is right on paper, and passes the checks of KiCad. Its clock line is too long.</x-shot>
-  <x-part name="clock"/>
-</section>
-
-<section class="idea wide">
-  <div class="say">
-    <h2>A review that also says what does not matter.</h2>
-    <div>
-      <p class="quiet">Every point has the number that was found, the number that counts, and how sure that is. Advice that is often repeated and does not apply to your board is on the list as well, with the reason.</p>
-      <p><a class="more" href="@/review.html">What the review looks at</a></p>
-    </div>
-  </div>
-  <x-part name="verdicts"/>
-</section>
-
-<section class="idea beside turned wide">
-  <x-part name="quote"/>
-  <div class="say">
-    <h2>Every figure has a page.</h2>
-    <p class="quiet">A number in the library says which document it is from, on which page, and what is printed there. A command reads the datasheet again and compares.</p>
-    <p class="quiet">What nobody could check is marked as such.</p>
-    <p><a class="more" href="@/library.html">The library</a></p>
-  </div>
-</section>
-
-<section class="idea wide">
-  <div class="say">
-    <h2>An unknown sensor, running in seven minutes.</h2>
-    <div>
-      <p class="quiet">What you can do with a board is a command, and every command is a tool for AI agents. This one was given a board with a sensor that the library did not have. It read the datasheet, wrote the model and had it checked. After 6 minutes and 45 seconds the firmware on the board reported the right temperature.</p>
-      <p><a class="more" href="@/agents.html">What it did, call by call</a></p>
-    </div>
-  </div>
-  <x-part name="trial"/>
-</section>
-
-<section class="idea wide">
-  <div class="say">
-    <h2>What it does not know.</h2>
-    <p class="quiet">A simulator that hides its gaps is worth nothing. These are the large ones; for every part of your board, the program names the small ones.</p>
-  </div>
-  <x-part name="gaps"/>
-  <p><a class="more" href="@/limits.html">All of what is not simulated</a></p>
-</section>
-
-<section class="idea wide">
-  <div class="say">
-    <h2>Yours to look at all day.</h2>
-    <p class="quiet">The app comes with {{themes}} themes, and your own is a short file. Choose one here and this page wears it.</p>
-  </div>
-  <x-shot name="themes" alt="The board in the app, cut into strips, each in another theme."></x-shot>
-  <fieldset class="themes"><legend class="unseen">Theme of this page</legend><x-part name="themes"/></fieldset>
+  <div class="stage lined"><x-shot name="themes" alt="The board in the app, cut into strips, each in another theme."></x-shot></div>
 </section>
 
 <section class="last wide">
-  <h2>Open a board that you know.</h2>
-  <p class="quiet">You will see soon enough whether to believe the rest.</p>
-  <p class="buttons"><a class="button" href="@/download.html">Download for Linux</a> <a class="button plain" href="@/{{try}}">Try it in the browser</a></p>
+  <div class="drawing" aria-hidden="true"></div>
+  <h2>Open a board that you know</h2>
+  <p class="buttons"><a class="button first-choice" href="@/download.html">Download for Linux</a> <a class="button" href="@/docs/index.html">Read the documentation</a></p>
 </section>
-
-<x-if online><section class="wide live" data-live="{{live}}">
-  <x-shot name="demo" alt="The demo board of Mintsy: a small display, a knob, buttons and a row of lights."></x-shot>
-  <p class="under"><a class="button" href="@/{{try}}">Switch this one on, here</a> <span>The demo board, in your browser: {{online_size}} to load, compressed. Everything is computed on your computer.</span></p>
-</section></x-if>
